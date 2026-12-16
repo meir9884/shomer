@@ -37,6 +37,7 @@ class GridRenderer(target: Surface) {
     private var overlayH = 0
     private val rearProgram: Int
     private val lineProgram: Int
+    private var maxLineWidth = 1f
     val cameraTexture: Int
     private val gridProgram: Int
     private val textProgram: Int
@@ -117,7 +118,6 @@ class GridRenderer(target: Surface) {
 
     /** Guide lines over the rear view (null = none). Built off this thread, swapped in whole. */
     @Volatile var guides: List<GuideLines.Strip>? = null
-    private var maxLineWidth = 1f
     private val lineBuf: java.nio.FloatBuffer =
         java.nio.ByteBuffer.allocateDirect(4 * 2 * 400).order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer()
 
