@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
-        android:name=".app.ShomerApp"
+        android:name="com.shomer.app.ShomerApp"
         android:label="@string/app_name"
         android:icon="@drawable/ic_shomer"
         android:supportsRtl="true"
@@ -15,7 +15,7 @@
         android:theme="@style/Shomer">
 
         <activity
-            android:name=".app.MainActivity"
+            android:name="com.shomer.app.MainActivity"
             android:exported="true"
             android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|keyboardHidden">
@@ -26,7 +26,7 @@
         </activity>
 
         <receiver
-            android:name=".app.BootReceiver"
+            android:name="com.shomer.app.BootReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
