@@ -58,7 +58,8 @@ class CoreControl(private val ctx: Context) {
             "CLASSPATH=\$CP nohup ${pin}nice -n 10 app_process -Djava.library.path=$libs " +
             "/system/bin --nice-name=shomer.core com.shomer.core.CoreMain $ROOT " +
             ">> $ROOT/logs/stdout.log 2>&1 &"
-        val r = adb.run(cmd)
+        // The first connection waits for the user to approve "Allow debugging?" on the screen.
+        val r = adb.run(cmd, timeoutS = 120)
         if (!r.ok) return "adb: ${r.output}"
         for (i in 0 until 20) {
             Thread.sleep(500)

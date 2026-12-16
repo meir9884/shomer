@@ -13,7 +13,7 @@
     <string name="st_running">פועל</string>
     <string name="st_safe">מצב בטוח: רק הרכיבים החיוניים פועלים</string>
     <string name="st_off">כבוי</string>
-    <string name="st_starting">מפעיל… אם הרכב שואל אם לאשר ניפוי באגים, אשרו</string>
+    <string name="st_starting">מפעיל… אם מופיע חלון "לאפשר ניפוי באגים", סמנו "אפשר תמיד" ואשרו (יש עד 2 דקות)</string>
     <string name="st_stopping">עוצר…</string>
     <string name="dashboard_hint">בטלפון, באותה רשת: http://%1$s:8080</string>
     <string name="pin_title">קוד לדשבורד בטלפון</string>
@@ -27,4 +27,5 @@
     <string name="power_on">דולק</string>
     <string name="power_off">כבוי</string>
     <string name="power_unknown">לא ידוע</string>
+    <string name="start_slow">הרכיב הופעל אבל עוד לא עונה. בודק שוב…</string>
 </resources>

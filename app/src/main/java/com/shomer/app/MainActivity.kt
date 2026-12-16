@@ -64,9 +64,14 @@ class MainActivity : Activity() {
         io.shutdownNow()
     }
 
+    /** The last start failure stays on screen until the next attempt, so it is never missed. */
+    @Volatile private var lastError: String? = null
+
     private fun startCore() {
+        lastError = null
         val r = control.start(userAsked = true)
-        if (r.startsWith("adb")) main.post { toast(getString(R.string.start_failed, r)) }
+        if (r.startsWith("adb")) lastError = getString(R.string.start_failed, r.removePrefix("adb: "))
+        else if (r == "starting") lastError = getString(R.string.start_slow)
     }
 
     private fun act(label: Int, work: () -> Unit) {
@@ -94,10 +99,11 @@ class MainActivity : Activity() {
 
     private fun render(s: JSONObject?) {
         if (s == null || s.optInt("_status") != 200) {
-            banner.setText(R.string.st_off)
+            banner.text = lastError ?: getString(R.string.st_off)
             car.text = "—"; health.text = "—"; modules.text = "—"
             return
         }
+        lastError = null
         banner.setText(if (s.optBoolean("safeMode")) R.string.st_safe else R.string.st_running)
         val v = s.optJSONObject("vehicle") ?: JSONObject()
         val power = when {

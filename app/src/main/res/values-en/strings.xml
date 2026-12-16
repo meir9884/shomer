@@ -26,4 +26,5 @@
     <string name="power_on">On</string>
     <string name="power_off">Off</string>
     <string name="power_unknown">Unknown</string>
+    <string name="start_slow">Started but not answering yet. Checking again…</string>
 </resources>
