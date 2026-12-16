@@ -68,6 +68,25 @@ class CoreControl(private val ctx: Context) {
         return if (isRunning()) "started" else "starting"
     }
 
+    /**
+     * After the app was updated: the running core still uses the old APK. Ask it to shut down for the
+     * update (it keeps no stop flag), wait for it to go, then start the new one.
+     */
+    fun restartAfterUpdate(): String {
+        if (isRunning()) {
+            call("/api/prepare-update", JSONObject())
+            var gone = false
+            for (i in 0 until 20) {
+                Thread.sleep(500)
+                if (!isRunning()) { gone = true; break }
+            }
+            // The token may be missing right after a reinstall; then the core is stopped over ADB instead.
+            if (!gone) adb.run("mkdir -p $ROOT/state && date > $ROOT/state/updating; P=\$(pidof shomer.core) && kill \$P; true", 30)
+            Thread.sleep(1000)
+        }
+        return start(userAsked = false, afterUpdate = true)
+    }
+
     /** Reads the core's local token over ADB (it is created on the core's first start). */
     fun refreshToken(): Boolean {
         val t = adb.run("cat $ROOT/state/token", 5)

@@ -13,6 +13,9 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val afterUpdate = intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
         val app = ctx.applicationContext
-        Thread({ CoreControl(app).start(userAsked = false, afterUpdate = afterUpdate) }, "boot-start").start()
+        Thread({
+            val c = CoreControl(app)
+            if (afterUpdate) c.restartAfterUpdate() else c.start(userAsked = false)
+        }, "boot-start").start()
     }
 }
