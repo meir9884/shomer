@@ -23,6 +23,10 @@ data class RecorderConfig(
     val burnIn: Boolean = true,
     val audio: Boolean = true,
     val reverseView: Boolean = true,
+    /** With the turn signal on: "side" the camera on that side, "rear" the rear camera, "off" nothing. */
+    val signalView: String = "side",
+    /** A parking sensor sees something close (at walking speed): the camera facing it. */
+    val sensorView: Boolean = true,
     val overlayX: Int = 820,
     val overlayY: Int = 84,
     val overlayW: Int = 1100,
@@ -39,6 +43,8 @@ data class RecorderConfig(
             appendLine("burn_in=$burnIn")
             appendLine("audio=$audio")
             appendLine("reverse_view=$reverseView")
+            appendLine("signal_view=$signalView")
+            appendLine("sensor_view=$sensorView")
             appendLine("overlay_x=$overlayX")
             appendLine("overlay_y=$overlayY")
             appendLine("overlay_w=$overlayW")
@@ -62,6 +68,8 @@ data class RecorderConfig(
                 burnIn = bool("burn_in", d.burnIn),
                 audio = bool("audio", d.audio),
                 reverseView = bool("reverse_view", d.reverseView),
+                signalView = p.getProperty("signal_view")?.trim()?.takeIf { it in listOf("side", "rear", "off") } ?: d.signalView,
+                sensorView = bool("sensor_view", d.sensorView),
                 overlayX = int("overlay_x", d.overlayX, 0, 4000),
                 overlayY = int("overlay_y", d.overlayY, 0, 4000),
                 overlayW = int("overlay_w", d.overlayW, 200, 4000),

@@ -23,12 +23,24 @@ enum class Power(val on: Boolean) {
     }
 }
 
+/** The turn indicator as the driver set it (the lamp's blink is smoothed out). */
+enum class Turn { NONE, LEFT, RIGHT, HAZARD }
+
+/**
+ * Parking sensors that see something close: zone → BYD's level (3 yellow, 4 red).
+ * Zones as BYD numbers them: 0 left-front, 1 right-front, 2 left-rear, 3 right-rear,
+ * 4 left side, 5 right side, 6/7 front middle. Empty when nothing is near.
+ */
+typealias Near = Map<Int, Int>
+
 data class VehicleState(
     val power: Power,
     val gear: Gear,
     /** km/h, whole numbers: smaller changes are noise and would only wake observers. */
     val speedKmh: Int,
     val updatedAt: Long,
+    val turn: Turn = Turn.NONE,
+    val near: Near = emptyMap(),
 ) {
     val driving get() = power.on && gear != Gear.P
     val reversing get() = gear == Gear.R

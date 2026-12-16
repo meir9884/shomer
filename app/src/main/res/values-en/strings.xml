@@ -36,4 +36,13 @@
     <string name="mic_off">Microphone: off</string>
     <string name="rev_on">Full reverse: on</string>
     <string name="rev_off">Full reverse: off</string>
+    <string name="views_title">Camera views (full picture, no crop)</string>
+    <string name="views_hint">Close: ✕ at the left corner, or double-tap the picture. It shows again next time.</string>
+    <string name="v_reverse">In reverse (R)</string>
+    <string name="v_signal">With the turn signal</string>
+    <string name="v_sensors">When a parking sensor sees something close</string>
+    <string name="o_on">On</string>
+    <string name="o_off">Off</string>
+    <string name="o_side">Side camera</string>
+    <string name="o_rear">Rear camera</string>
 </resources>

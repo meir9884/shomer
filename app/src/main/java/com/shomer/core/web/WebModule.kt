@@ -115,6 +115,15 @@ class WebModule : Module {
                     "/api/recorder/save" -> Response.json(JSONObject().put("ok", true).put("message", rec.saveClip()).toString())
                     "/api/recorder/audio" -> { rec.setAudio(jsonBody(r).optBoolean("on")); Response.json("{\"ok\":true}") }
                     "/api/recorder/reverse" -> { rec.setReverseView(jsonBody(r).optBoolean("on")); Response.json("{\"ok\":true}") }
+                    "/api/recorder/views" -> {
+                        val b = jsonBody(r)
+                        rec.setViews(
+                            if (b.has("reverse")) b.optBoolean("reverse") else null,
+                            b.optString("signal").takeIf { it.isNotEmpty() },
+                            if (b.has("sensors")) b.optBoolean("sensors") else null,
+                        )
+                        Response.json("{\"ok\":true}")
+                    }
                     else -> Response.error(404, "לא נמצא")
                 }
             }
@@ -152,7 +161,8 @@ class WebModule : Module {
             .put("health", JSONObject().put("level", h.level.name).put("systemCpu", h.systemCpu)
                 .put("ownCpu", h.ownCpu).put("tempC", h.maxTempC).put("rssMb", h.ownRssMb))
             .put("modules", modules)
-            .put("recorder", core.recorder?.let { JSONObject().put("audio", it.audioOn).put("reverseView", it.reverseViewOn) })
+            .put("recorder", core.recorder?.let { JSONObject().put("audio", it.audioOn).put("reverseView", it.reverseViewOn)
+                .put("signalView", it.views.second).put("sensorView", it.views.third) })
     }
 
     private fun asset(core: Core, path: String): Response {

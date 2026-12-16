@@ -110,6 +110,10 @@ class GridRenderer(target: Surface) {
 
     val overlayAttached get() = overlay != null
 
+    /** Which camera the on-screen view shows (index in the strip) and whether it is mirrored. */
+    @Volatile var overlayCamera = Cam.REAR
+    @Volatile var overlayMirror = true
+
     /**
      * Takes the newest camera frame; submits it to the encoder only if [draw] is true, and to the
      * reverse view (every frame, for the smoothest picture) while one is attached.
@@ -158,6 +162,8 @@ class GridRenderer(target: Surface) {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexture)
         GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(rearProgram, "uSt"), 1, false, mtx, 0)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(rearProgram, "uSlice"), overlayCamera.slice.toFloat())
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(rearProgram, "uMirror"), if (overlayMirror) 1f else 0f)
         drawQuad(rearProgram)
         val ok = EGL14.eglSwapBuffers(display, o)
         EGL14.eglMakeCurrent(display, surface, surface, context)
@@ -241,15 +247,18 @@ class GridRenderer(target: Surface) {
                 gl_FragColor = texture2D(uTex, (uSt * vec4(uv, 0.0, 1.0)).xy);
             }
         """
-        // Rear tile = slice 0 of the strip, mirrored horizontally.
+        // One camera tile of the strip (uSlice 0..3), full frame, optionally mirrored horizontally.
         private const val REAR_FS = """
             #extension GL_OES_EGL_image_external : require
             precision mediump float;
             varying vec2 vUv;
             uniform mat4 uSt;
+            uniform float uSlice;
+            uniform float uMirror;
             uniform samplerExternalOES uTex;
             void main() {
-                vec2 uv = vec2((1.0 - vUv.x) / 4.0, vUv.y);
+                float x = mix(vUv.x, 1.0 - vUv.x, uMirror);
+                vec2 uv = vec2((uSlice + x) / 4.0, vUv.y);
                 gl_FragColor = texture2D(uTex, (uSt * vec4(uv, 0.0, 1.0)).xy);
             }
         """

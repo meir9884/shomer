@@ -10,4 +10,8 @@ interface RecorderControl {
 
     val reverseViewOn: Boolean
     fun setReverseView(on: Boolean)
+
+    /** (full reverse view, turn-signal view "side"|"rear"|"off", parking-sensor view). */
+    val views: Triple<Boolean, String, Boolean>
+    fun setViews(reverse: Boolean?, signal: String?, sensors: Boolean?)
 }

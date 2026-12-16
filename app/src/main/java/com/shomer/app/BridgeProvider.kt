@@ -36,6 +36,7 @@ class BridgeProvider : ContentProvider() {
                 var result: Bundle? = null
                 main.post {
                     ReverseOverlay.show(ctx.applicationContext, e.getInt("x"), e.getInt("y"), e.getInt("w"), e.getInt("h")) { surface ->
+                        e.getString("label")?.let { ReverseOverlay.label(it) }
                         result = Bundle().apply { putParcelable("surface", surface) }
                         latch.countDown()
                     }
@@ -43,6 +44,7 @@ class BridgeProvider : ContentProvider() {
                 latch.await(1500, TimeUnit.MILLISECONDS)
                 result
             }
+            "overlayLabel" -> { val t = extras?.getString("label"); main.post { if (t != null) ReverseOverlay.label(t) }; Bundle() }
             "overlayHide" -> { main.post { ReverseOverlay.hide() }; Bundle() }
             "audioStart" -> {
                 ctx.startForegroundService(Intent(ctx, AudioBridgeService::class.java))

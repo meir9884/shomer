@@ -31,9 +31,11 @@ class MainActivity : Activity() {
     private lateinit var modules: TextView
     private lateinit var hint: TextView
     private lateinit var mic: Button
-    private lateinit var rev: Button
     private var micOn = true
-    private var revOn = true
+    private lateinit var viewRows: android.widget.LinearLayout
+    /** Current camera-view settings: key → selected value ("on"/"off", "side"/"rear"/"off"). */
+    private val viewValues = mutableMapOf("reverse" to "on", "signal" to "side", "sensors" to "on")
+    private val viewButtons = mutableMapOf<String, List<Pair<String, Button>>>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,7 +51,10 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.stop).setOnClickListener { act(R.string.st_stopping) { control.stop() } }
         findViewById<Button>(R.id.pin).setOnClickListener { askPin() }
         mic = findViewById(R.id.mic)
-        rev = findViewById(R.id.rev)
+        viewRows = findViewById(R.id.views)
+        addViewRow("reverse", R.string.v_reverse, listOf("on" to R.string.o_on, "off" to R.string.o_off))
+        addViewRow("signal", R.string.v_signal, listOf("side" to R.string.o_side, "rear" to R.string.o_rear, "off" to R.string.o_off))
+        addViewRow("sensors", R.string.v_sensors, listOf("on" to R.string.o_on, "off" to R.string.o_off))
         findViewById<Button>(R.id.save).setOnClickListener {
             io.execute {
                 val r = control.call("/api/recorder/save", JSONObject())
@@ -60,10 +65,7 @@ class MainActivity : Activity() {
             val on = !micOn
             io.execute { control.call("/api/recorder/audio", JSONObject().put("on", on)); main.post { refresh() } }
         }
-        rev.setOnClickListener {
-            val on = !revOn
-            io.execute { control.call("/api/recorder/reverse", JSONObject().put("on", on)); main.post { refresh() } }
-        }
+
         localIp()?.let { hint.text = getString(R.string.dashboard_hint, it) }
     }
 
@@ -137,9 +139,11 @@ class MainActivity : Activity() {
         else "${h.optInt("systemCpu")}% · ${h.optInt("tempC")}°C"
         s.optJSONObject("recorder")?.let { r ->
             micOn = r.optBoolean("audio", true)
-            revOn = r.optBoolean("reverseView", true)
             mic.setText(if (micOn) R.string.mic_on else R.string.mic_off)
-            rev.setText(if (revOn) R.string.rev_on else R.string.rev_off)
+            viewValues["reverse"] = if (r.optBoolean("reverseView", true)) "on" else "off"
+            viewValues["signal"] = r.optString("signalView", "side")
+            viewValues["sensors"] = if (r.optBoolean("sensorView", true)) "on" else "off"
+            paintViews()
         }
         val arr = s.optJSONArray("modules")
         modules.text = buildString {
@@ -151,6 +155,51 @@ class MainActivity : Activity() {
                 if (i < arr.length() - 1) append('\n')
             }
         }
+    }
+
+    /** One setting row: a label and large segmented buttons, the chosen one filled. */
+    private fun addViewRow(key: String, label: Int, options: List<Pair<String, Int>>) {
+        val d = resources.displayMetrics.density
+        val title = TextView(this).apply {
+            setText(label); textSize = 16f; setTextColor(getColor(R.color.ink))
+            setPadding(0, (14 * d).toInt(), 0, (6 * d).toInt())
+        }
+        val row = android.widget.LinearLayout(this)
+        val buttons = options.mapIndexed { i, (value, text) ->
+            val b = Button(this, null, 0, R.style.Btn).apply {
+                setText(text)
+                setOnClickListener { chooseView(key, value) }
+            }
+            row.addView(b, android.widget.LinearLayout.LayoutParams(0, (56 * d).toInt(), 1f).apply {
+                if (i < options.size - 1) marginEnd = (10 * d).toInt()
+            })
+            value to b
+        }
+        viewButtons[key] = buttons
+        viewRows.addView(title)
+        viewRows.addView(row)
+        paintViews()
+    }
+
+    private fun paintViews() {
+        for ((key, buttons) in viewButtons) for ((value, b) in buttons) {
+            val on = viewValues[key] == value
+            b.setBackgroundResource(if (on) R.drawable.btn_primary else R.drawable.btn_plain)
+            b.setTextColor(if (on) 0xFFFFFFFF.toInt() else getColor(R.color.ink))
+        }
+    }
+
+    private fun chooseView(key: String, value: String) {
+        viewValues[key] = value
+        paintViews()
+        val body = JSONObject().apply {
+            when (key) {
+                "reverse" -> put("reverse", value == "on")
+                "signal" -> put("signal", value)
+                "sensors" -> put("sensors", value == "on")
+            }
+        }
+        io.execute { control.call("/api/recorder/views", body); main.post { refresh() } }
     }
 
     private fun askPin() {

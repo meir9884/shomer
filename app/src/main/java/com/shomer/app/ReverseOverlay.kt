@@ -71,7 +71,8 @@ object ReverseOverlay {
         }
         val size = (88 * density).toInt()
         val margin = (16 * density).toInt()
-        frame.addView(close, FrameLayout.LayoutParams(size, size, Gravity.TOP or Gravity.START).apply {
+        // Fixed to the left side (Gravity.LEFT, not START: the app runs right-to-left in Hebrew).
+        frame.addView(close, FrameLayout.LayoutParams(size, size, Gravity.TOP or Gravity.LEFT).apply {
             leftMargin = margin; topMargin = margin
         })
 
@@ -82,9 +83,18 @@ object ReverseOverlay {
             setPadding(margin, margin / 3, margin, margin / 3)
             background = GradientDrawable().apply { cornerRadius = 999f; setColor(0x99000000.toInt()) }
         }
+        badgeView = badge
         frame.addView(badge, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.RIGHT
         ).apply { rightMargin = margin; bottomMargin = margin })
+
+        // Double tap anywhere on the picture: hide until the next time (the core keeps it hidden
+        // until the gear or signal that opened it ends).
+        val taps = android.view.GestureDetector(ctx, object : android.view.GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: android.view.MotionEvent) = true
+            override fun onDoubleTap(e: android.view.MotionEvent): Boolean { hide(); return true }
+        })
+        texture.setOnTouchListener { _, e -> taps.onTouchEvent(e) }
 
         texture.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(st: SurfaceTexture, sw: Int, sh: Int) {
@@ -111,7 +121,7 @@ object ReverseOverlay {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
+            gravity = Gravity.TOP or Gravity.LEFT
             this.x = x
             this.y = y
             title = "ShomerReverse"
@@ -125,6 +135,10 @@ object ReverseOverlay {
     }
 
     private var startedAt = 0L
+    private var badgeView: TextView? = null
+
+    /** The label in the corner: which camera is shown. */
+    fun label(text: String) { badgeView?.text = text }
 
     fun hide() {
         main.removeCallbacks(watchdog)

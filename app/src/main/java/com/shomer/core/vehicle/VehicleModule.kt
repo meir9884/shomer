@@ -92,6 +92,7 @@ class VehicleModule : Module {
         override fun run() {
             if (!running || !state.power.on) return
             guarded { gearbox?.gearboxAutoModeType }?.let { apply(state.copy(gear = Gear.of(it))) }
+            readSignals()
             handler?.postDelayed(this, 250)
         }
     }
@@ -104,10 +105,51 @@ class VehicleModule : Module {
         }
     }
 
+    // ---- turn indicator and parking sensors (camera views) ----
+    // Their classes have no stubs here, so they are reached by reflection, methods looked up once.
+    private var light: Any? = null
+    private var radar: Any? = null
+    private var turnGetter: java.lang.reflect.Method? = null
+    private var radarGetter: java.lang.reflect.Method? = null
+    private var signalsReady = false
+    private var turnSeen = Turn.NONE
+    private var turnSeenAt = 0L
+
+    private fun initSignals() {
+        signalsReady = true
+        val ctx = CarContext.get() ?: return
+        try {
+            val c = Class.forName("android.hardware.bydauto.light.BYDAutoLightDevice")
+            light = c.getMethod("getInstance", android.content.Context::class.java).invoke(null, ctx)
+            turnGetter = c.getMethod("getTurnLightFlashState")
+        } catch (t: Throwable) { Log.w(TAG, "turn indicator unavailable: ${t.message}") }
+        try {
+            val c = Class.forName("android.hardware.bydauto.radar.BYDAutoRadarDevice")
+            radar = c.getMethod("getInstance", android.content.Context::class.java).invoke(null, ctx)
+            radarGetter = c.getMethod("getAllRadarProbeStates")
+        } catch (t: Throwable) { Log.w(TAG, "parking sensors unavailable: ${t.message}") }
+    }
+
+    /** Called with the gear read, 4 times a second while the car is on. Cheap: two getters. */
+    private fun readSignals() {
+        if (!signalsReady) initSignals()
+        val now = android.os.SystemClock.elapsedRealtime()
+        // Flash state: 1 off, 2/3 left, 4/5 right, 6/7 hazard. Held 1.2 s so the blink's dark phase
+        // and short gaps between flashes don't close and reopen the camera view.
+        val raw = guarded { turnGetter?.invoke(light) as? Int }
+        val t = when (raw) { 2, 3 -> Turn.LEFT; 4, 5 -> Turn.RIGHT; 6, 7 -> Turn.HAZARD; else -> Turn.NONE }
+        if (t != Turn.NONE) { turnSeen = t; turnSeenAt = now }
+        val turn = if (now - turnSeenAt < 1_200) turnSeen else Turn.NONE
+        val states = guarded { radarGetter?.invoke(radar) as? IntArray }
+        val near = HashMap<Int, Int>()
+        states?.forEachIndexed { i, st -> if (i < 8 && (st == 3 || st == 4)) near[i] = st }
+        if (turn != state.turn || near != state.near) apply(state.copy(turn = turn, near = near))
+    }
+
     private fun applyPower(p: Power) {
         if (p == Power.UNKNOWN) return // bogus reading: keep what we know
         val wasOn = state.power.on
-        apply(if (p.on) state.copy(power = p) else state.copy(power = p, gear = Gear.P, speedKmh = 0))
+        apply(if (p.on) state.copy(power = p) else state.copy(power = p, gear = Gear.P, speedKmh = 0, turn = Turn.NONE, near = emptyMap()))
         if (p.on && !wasOn) {
             handler?.removeCallbacks(gearTick)
             handler?.post(gearTick)

@@ -44,9 +44,18 @@
         <Button android:id="@+id/save" style="@style/Btn" android:layout_width="0dp" android:layout_weight="1"
             android:background="@drawable/btn_plain" android:textColor="@color/ink" android:text="@string/save_clip" android:layout_marginEnd="12dp" />
         <Button android:id="@+id/mic" style="@style/Btn" android:layout_width="0dp" android:layout_weight="1"
-            android:background="@drawable/btn_plain" android:textColor="@color/ink" android:text="@string/mic_on" android:layout_marginEnd="12dp" />
-        <Button android:id="@+id/rev" style="@style/Btn" android:layout_width="0dp" android:layout_weight="1"
-            android:background="@drawable/btn_plain" android:textColor="@color/ink" android:text="@string/rev_on" />
+            android:background="@drawable/btn_plain" android:textColor="@color/ink" android:text="@string/mic_on" />
+    </LinearLayout>
+
+    <!-- Camera views: one clear row per trigger, filled in by MainActivity. -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp"
+        android:orientation="vertical" android:background="@drawable/card" android:padding="18dp">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/views_title"
+            android:textSize="20sp" android:textStyle="bold" android:textColor="@color/ink" />
+        <LinearLayout android:id="@+id/views" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp"
+            android:text="@string/views_hint" style="@style/Label" />
     </LinearLayout>
 
     <TextView android:id="@+id/hint" android:layout_width="match_parent" android:layout_height="wrap_content"

@@ -14,6 +14,7 @@ import com.shomer.core.Module
 import com.shomer.core.health.Health
 import com.shomer.core.health.Level
 import com.shomer.core.vehicle.Gear
+import com.shomer.core.vehicle.Turn
 import com.shomer.core.vehicle.VehicleState
 import java.io.File
 import java.io.FileWriter
@@ -81,9 +82,6 @@ class RecorderModule : Module, RecorderControl {
     @Volatile private var status = "ממתין"
     private var sessionsStarted = 0
 
-    // Reverse view state (module thread).
-    private var reverseShown = false
-    private var reverseAsked = false
 
     // Saving clips: the last closed segment, and files to move to "saved" once they close.
     @Volatile private var lastClosed: File? = null
@@ -148,7 +146,7 @@ class RecorderModule : Module, RecorderControl {
 
     override fun setReverseView(on: Boolean) {
         config = config.copy(reverseView = on).also { it.save(configFile) }
-        if (!on) h?.post { hideReverse() }
+        h?.post { updateView(core.vehicle.value) }
     }
 
     override fun saveClip(): String {
@@ -179,7 +177,7 @@ class RecorderModule : Module, RecorderControl {
         val v = core.vehicle.value
         val health = core.health.value
         if (v.gear != lastGear) { lastGear = v.gear; gearChangedAt = SystemClock.elapsedRealtime() }
-        updateReverseView(v)
+        updateView(v)
         val want = wanted(v, health)
         when {
             want && session == null && pendingStart == null -> {
@@ -216,50 +214,106 @@ class RecorderModule : Module, RecorderControl {
         }
     }
 
-    // ---------- reverse view ----------
+    // ---------- camera view (reverse, turn signal, parking sensors) ----------
 
-    /** In R: ask the app for a window over the car's reverse pane, and draw the rear camera into it. */
-    private fun updateReverseView(v: VehicleState) {
-        if (v.reversing && config.reverseView && session != null && !reverseAsked) {
-            reverseAsked = true
-            val c = config
-            ui.execute {
-                val extras = Bundle().apply {
-                    putInt("x", c.overlayX); putInt("y", c.overlayY); putInt("w", c.overlayW); putInt("h", c.overlayH)
+    /** Why a view is wanted; the driver's dismissal (X / double tap) lasts until the reason ends. */
+    private data class Want(val reason: String, val cam: Cam)
+
+    private var viewShown: Want? = null
+    private var viewAsked = false
+    private var dismissed: String? = null
+
+    /** What the screen should show now, by priority: R, then the turn signal, then a near obstacle. */
+    private fun wantedView(v: VehicleState): Want? {
+        val c = config
+        if (!v.power.on) return null
+        if (v.reversing) return if (c.reverseView) Want("R", Cam.REAR) else null
+        if (c.signalView != "off" && (v.turn == Turn.LEFT || v.turn == Turn.RIGHT)) {
+            val cam = if (c.signalView == "rear") Cam.REAR else if (v.turn == Turn.LEFT) Cam.LEFT else Cam.RIGHT
+            return Want("turn-${v.turn}", cam)
+        }
+        if (c.sensorView && v.near.isNotEmpty() && v.speedKmh <= 15) {
+            // The closest (red before yellow) sensor decides which camera looks at it.
+            val zone = v.near.maxByOrNull { it.value }!!.key
+            val cam = when (zone) { 0, 1, 6, 7 -> Cam.FRONT; 2, 3 -> Cam.REAR; 4 -> Cam.LEFT; 5 -> Cam.RIGHT; else -> Cam.FRONT }
+            return Want("near", cam)
+        }
+        return null
+    }
+
+    private fun updateView(v: VehicleState) {
+        val w = wantedView(v)
+        if (dismissed != null && w?.reason != dismissed) dismissed = null // the reason ended: next time shows again
+        val target = w?.takeIf { it.reason != dismissed }
+        val s = session
+        if (target == null || s == null) { if (viewAsked || viewShown != null) hideView(); return }
+        val shown = viewShown
+        if (shown != null) {
+            if (shown.cam != target.cam) {
+                s.renderer.overlayCamera = target.cam
+                s.renderer.overlayMirror = target.cam == Cam.REAR
+                ui.execute { AppBridge.call("overlayLabel", token, Bundle().apply { putString("label", label(target.cam)) }) }
+            }
+            viewShown = target
+            return
+        }
+        if (viewAsked) return
+        viewAsked = true
+        val c = config
+        ui.execute {
+            val extras = Bundle().apply {
+                putInt("x", c.overlayX); putInt("y", c.overlayY); putInt("w", c.overlayW); putInt("h", c.overlayH)
+                putString("label", label(target.cam))
+            }
+            val r = AppBridge.call("overlayShow", token, extras)
+            @Suppress("DEPRECATION")
+            val surface = r?.getParcelable<Surface>("surface")
+            h?.post {
+                val now = session
+                val still = wantedView(core.vehicle.value)
+                if (surface == null || now == null || still == null || !viewAsked) {
+                    if (surface == null) Log.w(TAG, "camera view: the app gave no window")
+                    if (surface != null) hideView()
+                    viewAsked = false
+                    return@post
                 }
-                val r = AppBridge.call("overlayShow", token, extras)
-                @Suppress("DEPRECATION")
-                val surface = r?.getParcelable<Surface>("surface")
-                h?.post {
-                    val s = session
-                    if (surface == null || s == null || !core.vehicle.value.reversing) {
-                        if (surface == null) Log.w(TAG, "reverse view: the app gave no window")
-                        return@post
-                    }
-                    try {
-                        s.renderer.attachOverlay(surface, c.overlayW, c.overlayH)
-                        reverseShown = true
-                        Log.i(TAG, "reverse view on")
-                    } catch (t: Throwable) {
-                        Log.w(TAG, "reverse view failed: ${Deadline.rootCause(t)}")
-                    }
+                try {
+                    now.renderer.overlayCamera = still.cam
+                    now.renderer.overlayMirror = still.cam == Cam.REAR
+                    now.renderer.attachOverlay(surface, c.overlayW, c.overlayH)
+                    viewShown = still
+                    Log.i(TAG, "camera view on: ${still.reason} → ${still.cam}")
+                } catch (t: Throwable) {
+                    Log.w(TAG, "camera view failed: ${Deadline.rootCause(t)}")
                 }
             }
-        } else if (!v.reversing && (reverseAsked || reverseShown)) {
-            hideReverse()
         }
     }
 
-    private fun hideReverse() {
-        val wasAsked = reverseAsked
-        reverseAsked = false
-        if (reverseShown) {
-            reverseShown = false
+    private fun label(cam: Cam) = "Shomer · מצלמה ${cam.label} · תמונה מלאה"
+
+    private fun hideView() {
+        val wasAsked = viewAsked || viewShown != null
+        viewAsked = false
+        if (viewShown != null) {
+            viewShown = null
             session?.renderer?.detachOverlay()
-            Log.i(TAG, "reverse view off")
+            Log.i(TAG, "camera view off")
         }
         if (wasAsked) ui.execute { AppBridge.call("overlayHide", token) }
     }
+
+    /** Settings from the app or the dashboard, applied right away. */
+    override fun setViews(reverse: Boolean?, signal: String?, sensors: Boolean?) {
+        var c = config
+        if (reverse != null) c = c.copy(reverseView = reverse)
+        if (signal != null && signal in listOf("side", "rear", "off")) c = c.copy(signalView = signal)
+        if (sensors != null) c = c.copy(sensorView = sensors)
+        config = c.also { it.save(configFile) }
+        h?.post { updateView(core.vehicle.value) }
+    }
+
+    override val views get() = Triple(config.reverseView, config.signalView, config.sensorView)
 
     // ---------- audio ----------
 
@@ -303,7 +357,7 @@ class RecorderModule : Module, RecorderControl {
             Log.i(TAG, "recording started in ${SystemClock.elapsedRealtime() - t0}ms → ${st.base} (${encoder.mime})")
             askAudio(s)
             handler.post(tick)
-            updateReverseView(core.vehicle.value)
+            updateView(core.vehicle.value)
         } catch (t: Throwable) {
             Log.e(TAG, "could not start recording: ${Deadline.rootCause(t)}", t)
             endSession("start failed")
@@ -324,7 +378,7 @@ class RecorderModule : Module, RecorderControl {
 
     private fun endSession(reason: String) {
         val s = session ?: return
-        hideReverse()
+        hideView()
         session = null
         h?.removeCallbacks(tick)
         val t0 = SystemClock.elapsedRealtime()
@@ -355,9 +409,13 @@ class RecorderModule : Module, RecorderControl {
         if (draw) s.lastDrawNs = maxOf(s.lastDrawNs + interval, now - interval)
         try {
             val overlayOk = s.renderer.frame(s.texture, draw, now)
-            if (!overlayOk && reverseShown) {
-                reverseShown = false // closed with X: stay closed until the next time in R
-                Log.i(TAG, "reverse view closed by the driver")
+            val shown = viewShown
+            if (!overlayOk && shown != null) {
+                // Closed with X or a double tap: stays closed until its reason ends (leaving R, signal off).
+                viewShown = null
+                viewAsked = false
+                dismissed = shown.reason
+                Log.i(TAG, "camera view closed by the driver (${shown.reason})")
             }
         } catch (t: Throwable) {
             Log.e(TAG, "GPU pass failed", t)
