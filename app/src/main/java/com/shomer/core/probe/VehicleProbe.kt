@@ -16,6 +16,16 @@ import java.lang.reflect.Modifier
 object VehicleProbe {
     @JvmStatic
     fun main(args: Array<String>) {
+        // The car context must be built on a Looper thread: this one becomes the main Looper.
+        android.os.Looper.prepareMainLooper()
+        Thread {
+            try { run(args) } catch (t: Throwable) { t.printStackTrace() }
+            System.exit(0)
+        }.start()
+        android.os.Looper.loop()
+    }
+
+    private fun run(args: Array<String>) {
         val mode = args.getOrElse(0) { "list" }
         val re = Regex(args.getOrElse(1) { "steer|wheel|angle|turn|radar|probe" }, RegexOption.IGNORE_CASE)
         val ctx = CarContext.get() ?: run { println("no context"); return }
