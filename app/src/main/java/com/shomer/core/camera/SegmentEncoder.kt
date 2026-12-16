@@ -9,12 +9,17 @@ import android.os.Bundle
 import android.view.Surface
 import com.shomer.core.Log
 import java.io.File
+import java.nio.ByteBuffer
 
 /**
- * The hardware H.265 encoder (H.264 if H.265 is refused) writing back-to-back MP4 segments.
+ * The hardware H.265 encoder (H.264 if H.265 is refused) writing back-to-back MP4 segments,
+ * with an optional AAC audio track fed from outside ([audioFormat] / [writeAudio]).
+ *
  * The encoder runs without pause; a new file starts on the first key frame after [rotate] is asked,
- * so no frame is lost between segments and every file starts cleanly.
- * Output is drained on its own thread ([drainLoop]); frames come in through [inputSurface].
+ * so no frame is lost between segments and every file starts cleanly. Audio joins at a file start:
+ * MP4 tracks are fixed when a file opens, so audio switched on mid-file appears from the next file.
+ * Video output is drained on its own thread ([drainLoop]); audio arrives on another; the muxer is
+ * guarded by this object's lock.
  */
 class SegmentEncoder(
     width: Int,
@@ -30,15 +35,25 @@ class SegmentEncoder(
 
     @Volatile private var rotateAsked = false
     @Volatile private var ending = false
-    private var format: MediaFormat? = null
+    private var videoFormat: MediaFormat? = null
+    private var audioFmt: MediaFormat? = null
     private var muxer: MediaMuxer? = null
-    private var track = -1
+    private var videoTrack = -1
+    private var audioTrack = -1
+    private var fileStartUs = 0L
+    private var lastAudioUs = -1L
     private var file: File? = null
     private var frames = 0
+    private var idleAfterEnd = 0
+
+    /** Include an audio track in files opened from now on (once its format is known). */
+    @Volatile var audioWanted = false
 
     @Volatile var totalFrames = 0L
         private set
     @Volatile var currentFile: File? = null
+        private set
+    @Volatile var currentHasAudio = false
         private set
 
     init {
@@ -82,6 +97,27 @@ class SegmentEncoder(
         try { codec.signalEndOfInputStream() } catch (_: Throwable) {}
     }
 
+    // ---------- audio, from the audio thread ----------
+
+    @Synchronized
+    fun audioFormat(f: MediaFormat) { audioFmt = f }
+
+    @Synchronized
+    fun writeAudio(data: ByteBuffer, info: MediaCodec.BufferInfo) {
+        val m = muxer ?: return
+        if (audioTrack < 0) return
+        // Only audio that belongs to this file, and always moving forward in time.
+        if (info.presentationTimeUs < fileStartUs || info.presentationTimeUs <= lastAudioUs) return
+        try {
+            m.writeSampleData(audioTrack, data, info)
+            lastAudioUs = info.presentationTimeUs
+        } catch (t: Throwable) {
+            Log.w(TAG, "audio sample dropped", t)
+        }
+    }
+
+    // ---------- video ----------
+
     /** Runs on the encoder thread until the stream ends or the thread is interrupted. */
     fun drainLoop() {
         val info = MediaCodec.BufferInfo()
@@ -89,53 +125,56 @@ class SegmentEncoder(
             while (!Thread.currentThread().isInterrupted) {
                 val i = codec.dequeueOutputBuffer(info, 200_000)
                 when {
-                    i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> format = codec.outputFormat
+                    i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> synchronized(this) { videoFormat = codec.outputFormat }
                     i >= 0 -> {
                         val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                         val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
-                        if (!config && info.size > 0) write(i, info)
+                        if (!config && info.size > 0) codec.getOutputBuffer(i)?.let { writeVideo(it, info) }
                         codec.releaseOutputBuffer(i, false)
                         if (eos) break
                     }
-                    ending && i == MediaCodec.INFO_TRY_AGAIN_LATER -> {
-                        // EOS normally arrives within a frame or two; don't wait forever for it.
-                        if (++idleAfterEnd > 10) break
-                    }
+                    // EOS normally arrives within a frame or two; don't wait forever for it.
+                    ending && i == MediaCodec.INFO_TRY_AGAIN_LATER -> if (++idleAfterEnd > 10) break
                 }
             }
         } finally {
-            closeFile()
+            synchronized(this) { closeFile() }
             try { codec.stop() } catch (_: Throwable) {}
             codec.release()
             inputSurface.release()
         }
     }
 
-    private var idleAfterEnd = 0
-
-    private fun write(index: Int, info: MediaCodec.BufferInfo) {
+    @Synchronized
+    private fun writeVideo(buf: ByteBuffer, info: MediaCodec.BufferInfo) {
         val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
         if (muxer == null || (rotateAsked && key)) {
             if (!key) return // a file must start on a key frame
             rotateAsked = false
             closeFile()
-            openFile()
+            openFile(info.presentationTimeUs)
         }
-        val buf = codec.getOutputBuffer(index) ?: return
-        muxer?.writeSampleData(track, buf, info)
+        muxer?.writeSampleData(videoTrack, buf, info) ?: return
         frames++
         totalFrames++
     }
 
-    private fun openFile() {
-        val fmt = format ?: return
+    private fun openFile(startUs: Long) {
+        val vf = videoFormat ?: return
         val f = nextFile()
         val m = MediaMuxer(f.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-        track = m.addTrack(fmt)
+        videoTrack = m.addTrack(vf)
+        val af = audioFmt
+        audioTrack = if (audioWanted && af != null) {
+            try { m.addTrack(af) } catch (t: Throwable) { Log.w(TAG, "audio track refused", t); -1 }
+        } else -1
         m.start()
         muxer = m
         file = f
         currentFile = f
+        currentHasAudio = audioTrack >= 0
+        fileStartUs = startUs
+        lastAudioUs = -1
         frames = 0
     }
 

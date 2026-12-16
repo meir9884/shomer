@@ -46,6 +46,26 @@ object CarContext {
         return "${c.javaClass.simpleName}: ${c.message}"
     }
 
+    @Volatile
+    private var shellCtx: Context? = null
+
+    /**
+     * A context of the system's shell package (com.android.shell), which belongs to our user (2000).
+     * System services that check "does this package belong to the caller" accept it, and it holds the
+     * shell's own permissions (location included). Built from the car context's system context.
+     */
+    @Synchronized
+    fun shell(): Context? {
+        shellCtx?.let { return it }
+        val base = get() ?: return null
+        return try {
+            base.createPackageContext("com.android.shell", 0).also { shellCtx = it }
+        } catch (t: Throwable) {
+            Log.e("CarContext", "no shell context: " + rootCause(t), t)
+            null
+        }
+    }
+
     private fun create(): Context? {
         val at = Class.forName("android.app.ActivityThread")
         val thread = at.getMethod("currentActivityThread").invoke(null)

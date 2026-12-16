@@ -30,6 +30,10 @@ class MainActivity : Activity() {
     private lateinit var health: TextView
     private lateinit var modules: TextView
     private lateinit var hint: TextView
+    private lateinit var mic: Button
+    private lateinit var rev: Button
+    private var micOn = true
+    private var revOn = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,6 +48,22 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.start).setOnClickListener { act(R.string.st_starting) { startCore() } }
         findViewById<Button>(R.id.stop).setOnClickListener { act(R.string.st_stopping) { control.stop() } }
         findViewById<Button>(R.id.pin).setOnClickListener { askPin() }
+        mic = findViewById(R.id.mic)
+        rev = findViewById(R.id.rev)
+        findViewById<Button>(R.id.save).setOnClickListener {
+            io.execute {
+                val r = control.call("/api/recorder/save", JSONObject())
+                main.post { toast(r?.optString("message")?.takeIf { it.isNotEmpty() } ?: r?.optString("error") ?: getString(R.string.pin_failed)) }
+            }
+        }
+        mic.setOnClickListener {
+            val on = !micOn
+            io.execute { control.call("/api/recorder/audio", JSONObject().put("on", on)); main.post { refresh() } }
+        }
+        rev.setOnClickListener {
+            val on = !revOn
+            io.execute { control.call("/api/recorder/reverse", JSONObject().put("on", on)); main.post { refresh() } }
+        }
         localIp()?.let { hint.text = getString(R.string.dashboard_hint, it) }
     }
 
@@ -115,6 +135,12 @@ class MainActivity : Activity() {
         val h = s.optJSONObject("health") ?: JSONObject()
         health.text = if (h.optInt("systemCpu", -1) < 0) "—"
         else "${h.optInt("systemCpu")}% · ${h.optInt("tempC")}°C"
+        s.optJSONObject("recorder")?.let { r ->
+            micOn = r.optBoolean("audio", true)
+            revOn = r.optBoolean("reverseView", true)
+            mic.setText(if (micOn) R.string.mic_on else R.string.mic_off)
+            rev.setText(if (revOn) R.string.rev_on else R.string.rev_off)
+        }
         val arr = s.optJSONArray("modules")
         modules.text = buildString {
             for (i in 0 until (arr?.length() ?: 0)) {

@@ -109,6 +109,16 @@ class WebModule : Module {
 
             r.path == "/api/status" -> Response.json(status(core).toString())
 
+            r.path.startsWith("/api/recorder/") && r.method == "POST" -> {
+                val rec = core.recorder ?: return Response.error(409, "ההקלטה לא פעילה")
+                when (r.path) {
+                    "/api/recorder/save" -> Response.json(JSONObject().put("ok", true).put("message", rec.saveClip()).toString())
+                    "/api/recorder/audio" -> { rec.setAudio(jsonBody(r).optBoolean("on")); Response.json("{\"ok\":true}") }
+                    "/api/recorder/reverse" -> { rec.setReverseView(jsonBody(r).optBoolean("on")); Response.json("{\"ok\":true}") }
+                    else -> Response.error(404, "לא נמצא")
+                }
+            }
+
             r.path == "/api/stop" && r.method == "POST" -> {
                 core.paths.stopFlag.parentFile?.mkdirs()
                 core.paths.stopFlag.writeText(System.currentTimeMillis().toString())
@@ -142,6 +152,7 @@ class WebModule : Module {
             .put("health", JSONObject().put("level", h.level.name).put("systemCpu", h.systemCpu)
                 .put("ownCpu", h.ownCpu).put("tempC", h.maxTempC).put("rssMb", h.ownRssMb))
             .put("modules", modules)
+            .put("recorder", core.recorder?.let { JSONObject().put("audio", it.audioOn).put("reverseView", it.reverseViewOn) })
     }
 
     private fun asset(core: Core, path: String): Response {

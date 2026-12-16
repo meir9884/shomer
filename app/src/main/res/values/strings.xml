@@ -28,4 +28,13 @@
     <string name="power_off">כבוי</string>
     <string name="power_unknown">לא ידוע</string>
     <string name="start_slow">הרכיב הופעל אבל עוד לא עונה. בודק שוב…</string>
+    <string name="reverse_close">סגירת תצוגת הרוורס המלאה</string>
+    <string name="reverse_badge">Shomer · תמונה מלאה</string>
+    <string name="audio_channel">הקלטת קול</string>
+    <string name="audio_note">Shomer מקליט קול בנסיעה</string>
+    <string name="save_clip">שמירת קליפ</string>
+    <string name="mic_on">מיקרופון: פועל</string>
+    <string name="mic_off">מיקרופון: כבוי</string>
+    <string name="rev_on">רוורס מלא: פועל</string>
+    <string name="rev_off">רוורס מלא: כבוי</string>
 </resources>

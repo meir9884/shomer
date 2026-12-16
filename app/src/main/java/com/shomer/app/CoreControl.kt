@@ -49,6 +49,8 @@ class CoreControl(private val ctx: Context) {
         val pin = if (mask != null) "taskset $mask " else ""
         val prep = buildList {
             add("mkdir -p $ROOT/logs $ROOT/state")
+            // One-time grants the app needs for the cabin microphone and the reverse-camera window.
+            add("(pm grant ${ctx.packageName} android.permission.RECORD_AUDIO; appops set ${ctx.packageName} SYSTEM_ALERT_WINDOW allow) >/dev/null 2>&1; true")
             if (userAsked) add("rm -f $ROOT/state/stopped")
             if (afterUpdate || userAsked) add("rm -f $ROOT/state/updating")
         }.joinToString(" && ")
@@ -108,6 +110,9 @@ class CoreControl(private val ctx: Context) {
     fun setPin(pin: String): JSONObject? = call("/api/pin", JSONObject().put("pin", pin))
 
     private fun token(): String? = prefs.getString("token", null)
+
+    /** The core's token as the app last read it (used to check calls from the core). */
+    fun currentToken(): String? = token()
 
     companion object {
         const val ROOT = "/data/local/tmp/shomer"

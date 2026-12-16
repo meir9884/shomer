@@ -31,6 +31,11 @@ class GridRenderer(target: Surface) {
     private val display: EGLDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
     private val context: EGLContext
     private val surface: EGLSurface
+    private val config: EGLConfig
+    private var overlay: EGLSurface? = null
+    private var overlayW = 0
+    private var overlayH = 0
+    private val rearProgram: Int
     val cameraTexture: Int
     private val gridProgram: Int
     private val textProgram: Int
@@ -60,6 +65,7 @@ class GridRenderer(target: Surface) {
         val cfgs = arrayOfNulls<EGLConfig>(1)
         val n = IntArray(1)
         check(EGL14.eglChooseConfig(display, attrs, 0, cfgs, 0, 1, n, 0) && n[0] > 0) { "no EGL config" }
+        config = cfgs[0]!!
         context = EGL14.eglCreateContext(display, cfgs[0], EGL14.EGL_NO_CONTEXT,
             intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
         surface = EGL14.eglCreateWindowSurface(display, cfgs[0], target, intArrayOf(EGL14.EGL_NONE), 0)
@@ -69,6 +75,7 @@ class GridRenderer(target: Surface) {
         textTexture = texture(GLES20.GL_TEXTURE_2D)
         gridProgram = link(VS, GRID_FS)
         textProgram = link(VS, TEXT_FS)
+        rearProgram = link(VS, REAR_FS)
         quad = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).apply {
             asFloatBuffer().put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
         }
@@ -84,12 +91,39 @@ class GridRenderer(target: Surface) {
         textReady = true
     }
 
-    /** Takes the newest camera frame; draws and submits it to the encoder only if [draw] is true. */
-    fun frame(st: SurfaceTexture, draw: Boolean, timeNs: Long) {
+    /** Starts drawing the full rear camera into an on-screen window surface (the reverse view). */
+    fun attachOverlay(target: Surface, w: Int, h: Int) {
+        detachOverlay()
+        overlay = EGL14.eglCreateWindowSurface(display, config, target, intArrayOf(EGL14.EGL_NONE), 0)
+            .takeIf { it != EGL14.EGL_NO_SURFACE }
+        overlayW = w
+        overlayH = h
+        EGL14.eglMakeCurrent(display, surface, surface, context)
+    }
+
+    fun detachOverlay() {
+        val o = overlay ?: return
+        overlay = null
+        EGL14.eglMakeCurrent(display, surface, surface, context)
+        EGL14.eglDestroySurface(display, o)
+    }
+
+    val overlayAttached get() = overlay != null
+
+    /**
+     * Takes the newest camera frame; submits it to the encoder only if [draw] is true, and to the
+     * reverse view (every frame, for the smoothest picture) while one is attached.
+     * Returns false if the reverse view's window went away (closed with X): it is detached then.
+     */
+    fun frame(st: SurfaceTexture, draw: Boolean, timeNs: Long): Boolean {
         val t0 = System.nanoTime()
         st.updateTexImage() // always: frees the camera's buffer even when the frame is skipped
-        if (!draw) return
+        val o = overlay
+        if (!draw && o == null) return true
         st.getTransformMatrix(mtx)
+        var overlayOk = true
+        if (o != null) overlayOk = drawRear(o)
+        if (!draw) return overlayOk
 
         GLES20.glViewport(0, 0, GRID_W, GRID_H)
         GLES20.glDisable(GLES20.GL_BLEND)
@@ -112,9 +146,34 @@ class GridRenderer(target: Surface) {
         EGLExt.eglPresentationTimeANDROID(display, surface, timeNs)
         EGL14.eglSwapBuffers(display, surface)
         slowestMs = maxOf(slowestMs, (System.nanoTime() - t0) / 1_000_000)
+        return overlayOk
+    }
+
+    /** The rear camera tile, full frame, mirrored like a rear-view mirror (as the car shows reverse). */
+    private fun drawRear(o: EGLSurface): Boolean {
+        if (!EGL14.eglMakeCurrent(display, o, o, context)) { dropOverlay(); return false }
+        GLES20.glViewport(0, 0, overlayW, overlayH)
+        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glUseProgram(rearProgram)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexture)
+        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(rearProgram, "uSt"), 1, false, mtx, 0)
+        drawQuad(rearProgram)
+        val ok = EGL14.eglSwapBuffers(display, o)
+        EGL14.eglMakeCurrent(display, surface, surface, context)
+        if (!ok) { dropOverlay(); return false }
+        return true
+    }
+
+    private fun dropOverlay() {
+        val o = overlay ?: return
+        overlay = null
+        EGL14.eglMakeCurrent(display, surface, surface, context)
+        EGL14.eglDestroySurface(display, o)
     }
 
     fun release() {
+        detachOverlay()
         EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
         EGL14.eglDestroySurface(display, surface)
         EGL14.eglDestroyContext(display, context)
@@ -179,6 +238,18 @@ class GridRenderer(target: Surface) {
                 float slice = top * mix(3.0, 0.0, col) + (1.0 - top) * mix(1.0, 2.0, col);
                 vec2 local = fract(vUv * 2.0);
                 vec2 uv = vec2((slice + local.x) / 4.0, local.y);
+                gl_FragColor = texture2D(uTex, (uSt * vec4(uv, 0.0, 1.0)).xy);
+            }
+        """
+        // Rear tile = slice 0 of the strip, mirrored horizontally.
+        private const val REAR_FS = """
+            #extension GL_OES_EGL_image_external : require
+            precision mediump float;
+            varying vec2 vUv;
+            uniform mat4 uSt;
+            uniform samplerExternalOES uTex;
+            void main() {
+                vec2 uv = vec2((1.0 - vUv.x) / 4.0, vUv.y);
                 gl_FragColor = texture2D(uTex, (uSt * vec4(uv, 0.0, 1.0)).xy);
             }
         """

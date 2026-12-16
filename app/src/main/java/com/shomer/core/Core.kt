@@ -13,6 +13,11 @@ class Core(
     val host = ModuleHost(this)
     val vehicle = Topic("vehicle", VehicleState.UNKNOWN)
     val health = Topic("health", Health.UNKNOWN)
+    val location = Topic<com.shomer.core.vehicle.Fix?>("location", null)
+
+    /** Set by the recorder while it runs; the web API uses it for "save clip" and the microphone switch. */
+    @Volatile
+    var recorder: com.shomer.core.camera.RecorderControl? = null
 
     /** Set by [CoreMain]; ends the process in an orderly way. */
     @Volatile

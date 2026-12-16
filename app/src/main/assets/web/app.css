@@ -33,3 +33,5 @@ button{font:600 15px inherit;font-family:inherit;border-radius:12px;height:46px;
 .sheet .card{width:min(520px,100%);margin:0 0 env(safe-area-inset-bottom)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 [hidden]{display:none!important}
+
+.row.rec{flex-wrap:wrap}.row.rec button{flex:1 1 30%}

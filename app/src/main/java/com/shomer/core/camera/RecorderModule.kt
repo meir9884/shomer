@@ -1,43 +1,55 @@
 package com.shomer.core.camera
 
 import android.graphics.SurfaceTexture
+import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 import android.view.Surface
+import com.shomer.core.AppBridge
 import com.shomer.core.Core
 import com.shomer.core.Deadline
 import com.shomer.core.Log
 import com.shomer.core.Module
 import com.shomer.core.health.Health
 import com.shomer.core.health.Level
+import com.shomer.core.vehicle.Gear
 import com.shomer.core.vehicle.VehicleState
 import java.io.File
 import java.io.FileWriter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 
 /**
  * Drive recording: while the car is on, the four surround cameras are recorded as one 2x2 grid,
- * in back-to-back segments, with time/speed/gear burned in and a per-second data file beside each clip.
+ * in back-to-back segments, with time/speed/gear/GPS burned in, cabin audio, and a per-second
+ * data file beside each clip. In R it also shows the full, uncropped rear camera over the car's
+ * own reverse picture (the reverse view).
  *
  * The car comes first:
- * - It records only while the car is on, and stops at once when it turns off.
+ * - It records only while the car is on, and stops when it turns off.
  * - The camera is never closed in R or within [QUIET_MS] of a gear change: closing it while the car
  *   opens its own reverse view crashed BYD's camera service on this car (black reverse screen).
  *   The service serves both clients at once, so recording simply continues through R.
+ * - The reverse view is drawn from frames we already have (no second camera client), its window stays
+ *   invisible until a frame arrives, and the app hides it by itself if frames stop.
  * - When the head unit is under strain the frame rate drops to 10; when critical, recording pauses.
- * All camera and GPU work runs on this module's own thread; encoder output on a second one.
+ * Camera and GPU work runs on this module's thread; encoder output, audio and app calls on others.
  */
-class RecorderModule : Module {
+class RecorderModule : Module, RecorderControl {
     override val id = "recorder"
 
     private lateinit var core: Core
-    private lateinit var config: RecorderConfig
+    @Volatile private lateinit var config: RecorderConfig
+    private lateinit var configFile: File
     private var storage: Storage? = null
     private var thread: HandlerThread? = null
     private var h: Handler? = null
+    private val ui = Executors.newSingleThreadExecutor { r -> Thread(r, "mod-recorder-app").apply { isDaemon = true } }
+    private var audio: AudioIngest? = null
+    private var token = ""
     private val unsubscribe = mutableListOf<() -> Unit>()
 
     // One recording session (null when idle). Touched only on the module thread.
@@ -58,31 +70,49 @@ class RecorderModule : Module {
         var fileStartedAt = 0L
         var rotating = false
         var data: FileWriter? = null
+        var audioAskedAt = 0L
     }
 
     private var session: Session? = null
     private var pendingStart: Runnable? = null
-    private var lastGear = com.shomer.core.vehicle.Gear.UNKNOWN
+    private var lastGear = Gear.UNKNOWN
     private var gearChangedAt = 0L
     private val retryDecide = Runnable { decide() }
     @Volatile private var status = "ממתין"
     private var sessionsStarted = 0
 
+    // Reverse view state (module thread).
+    private var reverseShown = false
+    private var reverseAsked = false
+
+    // Saving clips: the last closed segment, and files to move to "saved" once they close.
+    @Volatile private var lastClosed: File? = null
+    private val saveWhenClosed = java.util.Collections.synchronizedSet(HashSet<File>())
+
     override fun start(core: Core) {
         this.core = core
-        config = RecorderConfig.load(File(core.paths.state, "recorder.conf"))
+        configFile = File(core.paths.state, "recorder.conf")
+        config = RecorderConfig.load(configFile)
+        token = try { core.paths.tokenFile.readText().trim() } catch (_: Throwable) { "" }
         if (!config.enabled) { status = "כבוי בהגדרות"; return }
         storage = Storage()
         val t = HandlerThread("mod-recorder").apply { start() }
         thread = t
         val handler = Handler(t.looper)
         h = handler
+        audio = try {
+            AudioIngest(token) { session?.encoder }.also { it.start() }
+        } catch (e: Throwable) {
+            Log.w(TAG, "audio link unavailable: ${e.message}"); null
+        }
+        core.recorder = this
         unsubscribe += core.vehicle.observe { handler.post { decide() } }
         unsubscribe += core.health.observe { handler.post { decide() } }
         handler.post { decide() }
     }
 
     override fun stop() {
+        core.recorder = null
         unsubscribe.forEach { it() }
         unsubscribe.clear()
         val handler = h ?: return
@@ -93,11 +123,51 @@ class RecorderModule : Module {
             handler.post { endSession("stop"); done.countDown() }
             done.await()
         }
+        audio?.stop()
+        audio = null
         thread?.quitSafely()
         thread = null
     }
 
     override fun detail(): String = status
+
+    // ---------- control (any thread) ----------
+
+    override val audioOn get() = config.audio
+    override val reverseViewOn get() = config.reverseView
+
+    override fun setAudio(on: Boolean) {
+        config = config.copy(audio = on).also { it.save(configFile) }
+        h?.post {
+            val s = session ?: return@post
+            s.encoder.audioWanted = on
+            if (on) askAudio(s) else stopAudio()
+            s.encoder.rotate() // the new choice applies from a fresh file, right away
+        }
+    }
+
+    override fun setReverseView(on: Boolean) {
+        config = config.copy(reverseView = on).also { it.save(configFile) }
+        if (!on) h?.post { hideReverse() }
+    }
+
+    override fun saveClip(): String {
+        val st = storage ?: return "ההקלטה לא פעילה"
+        val prev = lastClosed
+        val cur = session?.encoder?.currentFile
+        var n = 0
+        if (prev != null && prev.exists()) { if (moveToSaved(prev, st)) n++ }
+        if (cur != null) { saveWhenClosed += cur; n++ }
+        Log.i(TAG, "save clip: ${prev?.name} + ${cur?.name}")
+        return if (n == 0) "אין עדיין הקלטה לשמור" else "נשמר: ${n} קטעים (כ-${n * config.segmentSeconds / 60} דקות)"
+    }
+
+    private fun moveToSaved(f: File, st: Storage): Boolean {
+        val dest = File(st.saved, f.parentFile?.name + "_" + f.name)
+        val ok = f.renameTo(dest)
+        File(f.path.removeSuffix(".mp4") + ".jsonl").renameTo(File(dest.path.removeSuffix(".mp4") + ".jsonl"))
+        return ok
+    }
 
     // ---------- decisions ----------
 
@@ -109,10 +179,11 @@ class RecorderModule : Module {
         val v = core.vehicle.value
         val health = core.health.value
         if (v.gear != lastGear) { lastGear = v.gear; gearChangedAt = SystemClock.elapsedRealtime() }
+        updateReverseView(v)
         val want = wanted(v, health)
         when {
             want && session == null && pendingStart == null -> {
-                // Short settle time after switching on or leaving R, so a quick flip does not churn the camera.
+                // Short settle time after switching on, so a quick flip does not churn the camera.
                 val delay = if (sessionsStarted == 0) 2_000L else 800L
                 val r = Runnable { pendingStart = null; if (wanted(core.vehicle.value, core.health.value)) beginSession() }
                 pendingStart = r
@@ -145,6 +216,64 @@ class RecorderModule : Module {
         }
     }
 
+    // ---------- reverse view ----------
+
+    /** In R: ask the app for a window over the car's reverse pane, and draw the rear camera into it. */
+    private fun updateReverseView(v: VehicleState) {
+        if (v.reversing && config.reverseView && session != null && !reverseAsked) {
+            reverseAsked = true
+            val c = config
+            ui.execute {
+                val extras = Bundle().apply {
+                    putInt("x", c.overlayX); putInt("y", c.overlayY); putInt("w", c.overlayW); putInt("h", c.overlayH)
+                }
+                val r = AppBridge.call("overlayShow", token, extras)
+                @Suppress("DEPRECATION")
+                val surface = r?.getParcelable<Surface>("surface")
+                h?.post {
+                    val s = session
+                    if (surface == null || s == null || !core.vehicle.value.reversing) {
+                        if (surface == null) Log.w(TAG, "reverse view: the app gave no window")
+                        return@post
+                    }
+                    try {
+                        s.renderer.attachOverlay(surface, c.overlayW, c.overlayH)
+                        reverseShown = true
+                        Log.i(TAG, "reverse view on")
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "reverse view failed: ${Deadline.rootCause(t)}")
+                    }
+                }
+            }
+        } else if (!v.reversing && (reverseAsked || reverseShown)) {
+            hideReverse()
+        }
+    }
+
+    private fun hideReverse() {
+        val wasAsked = reverseAsked
+        reverseAsked = false
+        if (reverseShown) {
+            reverseShown = false
+            session?.renderer?.detachOverlay()
+            Log.i(TAG, "reverse view off")
+        }
+        if (wasAsked) ui.execute { AppBridge.call("overlayHide", token) }
+    }
+
+    // ---------- audio ----------
+
+    private fun askAudio(s: Session) {
+        if (audio == null || !config.audio) return
+        s.audioAskedAt = SystemClock.elapsedRealtime()
+        ui.execute { AppBridge.call("audioStart", token) }
+    }
+
+    private fun stopAudio() {
+        audio?.disconnect()
+        ui.execute { AppBridge.call("audioStop", token) }
+    }
+
     // ---------- session ----------
 
     private fun beginSession() {
@@ -155,8 +284,9 @@ class RecorderModule : Module {
             val encoder = SegmentEncoder(
                 GridRenderer.GRID_W, GridRenderer.GRID_H, config.fps, config.bitrateMbps * 1_000_000,
                 nextFile = { st.makeRoom(); st.newSegment() },
-                onClosed = { f, n -> Log.i(TAG, "saved ${f.name}: $n frames, ${f.length() / 1024 / 1024}MB") },
+                onClosed = { f, n -> segmentClosed(f, n) },
             )
+            encoder.audioWanted = config.audio && audio != null
             val renderer = GridRenderer(encoder.inputSurface)
             val texture = SurfaceTexture(renderer.cameraTexture).apply {
                 setDefaultBufferSize(AvmCamera.STRIP_W, AvmCamera.STRIP_H)
@@ -171,7 +301,9 @@ class RecorderModule : Module {
             camera.start(cameraSurface)
             sessionsStarted++
             Log.i(TAG, "recording started in ${SystemClock.elapsedRealtime() - t0}ms → ${st.base} (${encoder.mime})")
+            askAudio(s)
             handler.post(tick)
+            updateReverseView(core.vehicle.value)
         } catch (t: Throwable) {
             Log.e(TAG, "could not start recording: ${Deadline.rootCause(t)}", t)
             endSession("start failed")
@@ -179,14 +311,27 @@ class RecorderModule : Module {
         }
     }
 
+    private fun segmentClosed(f: File, frames: Int) {
+        Log.i(TAG, "saved ${f.name}: $frames frames, ${f.length() / 1024 / 1024}MB")
+        val st = storage
+        if (st != null && saveWhenClosed.remove(f)) {
+            moveToSaved(f, st)
+            Log.i(TAG, "kept ${f.name} in saved/")
+        } else {
+            lastClosed = f
+        }
+    }
+
     private fun endSession(reason: String) {
         val s = session ?: return
+        hideReverse()
         session = null
         h?.removeCallbacks(tick)
         val t0 = SystemClock.elapsedRealtime()
-        s.camera.stop() // first: the car gets its cameras back before anything else is tidied up
+        s.camera.stop()
         val released = SystemClock.elapsedRealtime() - t0
         s.texture.setOnFrameAvailableListener(null)
+        stopAudio()
         s.encoder.finish()
         s.drain.join(4_000)
         if (s.drain.isAlive) s.drain.interrupt()
@@ -194,7 +339,7 @@ class RecorderModule : Module {
         try { s.renderer.release() } catch (_: Throwable) {}
         s.cameraSurface.release()
         s.texture.release()
-        Log.i(TAG, "recording stopped ($reason): cameras released in ${released}ms, " +
+        Log.i(TAG, "recording stopped ($reason): camera closed in ${released}ms, " +
             "${s.drawn} frames, slowest GPU pass ${s.renderer.slowestMs}ms")
     }
 
@@ -209,7 +354,11 @@ class RecorderModule : Module {
         val draw = now >= s.lastDrawNs
         if (draw) s.lastDrawNs = maxOf(s.lastDrawNs + interval, now - interval)
         try {
-            s.renderer.frame(s.texture, draw, now)
+            val overlayOk = s.renderer.frame(s.texture, draw, now)
+            if (!overlayOk && reverseShown) {
+                reverseShown = false // closed with X: stay closed until the next time in R
+                Log.i(TAG, "reverse view closed by the driver")
+            }
         } catch (t: Throwable) {
             Log.e(TAG, "GPU pass failed", t)
             endSession("gpu error")
@@ -220,15 +369,17 @@ class RecorderModule : Module {
         if (draw) s.drawn++
     }
 
-    /** Once a second: burned-in line, data file, segment rotation, stall check, status. */
+    /** Once a second: burned-in line, data file, segment rotation, audio and stall checks, status. */
     private val tick = object : Runnable {
         override fun run() {
             val s = session ?: return
             val now = System.currentTimeMillis()
             val v = core.vehicle.value
+            val fix = core.location.value?.takeIf { it.fresh(now) }
 
             if (config.burnIn) {
-                s.renderer.setText("${STAMP.format(Date(now))}   ${"%3d".format(v.speedKmh)} km/h   ${v.gear.label}")
+                val gps = if (fix != null) "   %.5f %.5f".format(Locale.US, fix.lat, fix.lon) else ""
+                s.renderer.setText("${STAMP.format(Date(now))}   ${"%3d".format(v.speedKmh)} km/h   ${v.gear.label}$gps")
             }
 
             val f = s.encoder.currentFile
@@ -241,7 +392,8 @@ class RecorderModule : Module {
             }
             try {
                 s.data?.apply {
-                    write("{\"t\":$now,\"speed\":${v.speedKmh},\"gear\":\"${v.gear.label}\",\"power\":\"${v.power.name}\"}\n")
+                    val loc = if (fix != null) ",\"lat\":${fix.lat},\"lon\":${fix.lon},\"acc\":${fix.accuracyM}" else ""
+                    write("{\"t\":$now,\"speed\":${v.speedKmh},\"gear\":\"${v.gear.label}\",\"power\":\"${v.power.name}\"$loc}\n")
                     flush()
                 }
             } catch (_: Throwable) {}
@@ -252,6 +404,11 @@ class RecorderModule : Module {
                 s.encoder.rotate()
             }
 
+            // The app's audio service may have been stopped by the system: ask again, at most every 30 s.
+            val a = audio
+            if (config.audio && a != null && !a.connected &&
+                SystemClock.elapsedRealtime() - s.audioAskedAt > 30_000) askAudio(s)
+
             if (SystemClock.elapsedRealtime() - s.lastFrameAt > 10_000) {
                 Log.w(TAG, "no camera frames for 10s")
                 endSession("camera stalled")
@@ -261,7 +418,12 @@ class RecorderModule : Module {
 
             val mins = (SystemClock.elapsedRealtime() - s.startedAt) / 60_000
             val fps = if (core.health.value.level == Level.STRAINED) minOf(config.fps, 10) else config.fps
-            status = "מקליט ${mins}ד׳ · ${fps}fps · ${if (storage?.isCard == true) "כרטיס" else "פנימי"} ${storage?.freeGb()}GB פנוי"
+            val mic = when {
+                !config.audio -> "בלי קול"
+                a?.connected == true && System.currentTimeMillis() - a.lastSampleAt < 3_000 -> "עם קול"
+                else -> "קול: מתחבר"
+            }
+            status = "מקליט ${mins}ד׳ · ${fps}fps · $mic · ${if (storage?.isCard == true) "כרטיס" else "פנימי"} ${storage?.freeGb()}GB פנוי"
             h?.postDelayed(this, 1000)
         }
     }

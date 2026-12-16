@@ -27,4 +27,13 @@
     <string name="power_off">Off</string>
     <string name="power_unknown">Unknown</string>
     <string name="start_slow">Started but not answering yet. Checking again…</string>
+    <string name="reverse_close">Close the full reverse view</string>
+    <string name="reverse_badge">Shomer · full view</string>
+    <string name="audio_channel">Audio recording</string>
+    <string name="audio_note">Shomer is recording cabin audio</string>
+    <string name="save_clip">Save clip</string>
+    <string name="mic_on">Microphone: on</string>
+    <string name="mic_off">Microphone: off</string>
+    <string name="rev_on">Full reverse: on</string>
+    <string name="rev_off">Full reverse: off</string>
 </resources>

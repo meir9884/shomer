@@ -4,6 +4,11 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Cabin audio for recordings: granted once over ADB when the core starts. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- The full reverse-camera window over the car's reverse screen. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:name="com.shomer.app.ShomerApp"
@@ -33,5 +38,14 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <!-- The core's way into the app; accepts only the shell user and our own app, with the core's token. -->
+        <provider
+            android:name="com.shomer.app.BridgeProvider"
+            android:authorities="com.shomer.app.bridge"
+            android:exported="true" />
+
+        <service
+            android:name="com.shomer.app.AudioBridgeService"
+            android:exported="false" />
     </application>
 </manifest>

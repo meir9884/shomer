@@ -1,7 +1,8 @@
 {
 const $ = id => document.getElementById(id);
 const STATE = {RUNNING:'פועל', STARTING:'מופעל…', WAITING_RETRY:'ממתין לניסיון חוזר', FAILED_OFF:'כבוי אחרי תקלות', DISABLED:'כבוי', OFF:'כבוי'};
-const NAMES = {vehicle:'נתוני רכב', health:'שומר בריאות', web:'דשבורד'};
+const NAMES = {vehicle:'נתוני רכב', health:'שומר בריאות', web:'דשבורד', recorder:'הקלטה', location:'מיקום'};
+let rec = null;
 const POWER = {ON:'דולק', ACCESSORY:'אביזרים', OFF:'כבוי', UNKNOWN:'לא ידוע'};
 let timer = 0;
 
@@ -45,6 +46,12 @@ function render(s) {
     const d = document.createElement('span'); d.className = 'v'; d.textContent = m.detail || '';
     li.append(a, d); ul.append(li);
   }
+  rec = s.recorder || null;
+  $('rec').hidden = !rec;
+  if (rec) {
+    $('mic').textContent = 'מיקרופון: ' + (rec.audio ? 'פועל' : 'כבוי');
+    $('rev').textContent = 'רוורס מלא: ' + (rec.reverseView ? 'פועל' : 'כבוי');
+  }
   const up = s.uptimeS, hh = Math.floor(up / 3600), mm = Math.floor(up % 3600 / 60);
   $('foot').textContent = 'פועל ' + (hh ? hh + ' שע׳ ' : '') + mm + ' דק׳';
 }
@@ -69,6 +76,13 @@ $('loginForm').addEventListener('submit', async e => {
   else { $('loginErr').textContent = r.error || 'לא הצליח'; $('loginErr').hidden = false; }
 });
 $('logout').addEventListener('click', async () => { await api('/api/logout', {}); clearTimeout(timer); show('login'); });
+function recMsg(t) { const m = $('recMsg'); m.textContent = t; m.hidden = !t; }
+$('saveClip').addEventListener('click', async () => {
+  const r = await api('/api/recorder/save', {});
+  recMsg(r.message || r.error || 'לא הצליח');
+});
+$('mic').addEventListener('click', async () => { if (rec) { await api('/api/recorder/audio', {on: !rec.audio}); poll(); } });
+$('rev').addEventListener('click', async () => { if (rec) { await api('/api/recorder/reverse', {on: !rec.reverseView}); poll(); } });
 $('stop').addEventListener('click', () => { $('confirm').hidden = false; });
 $('stopNo').addEventListener('click', () => { $('confirm').hidden = true; });
 $('stopYes').addEventListener('click', async () => {

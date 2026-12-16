@@ -10,6 +10,9 @@ import java.util.Properties
  * - releaseOnReverse false: measured on the car (2026-12-16), closing our camera while the car opens its
  *   reverse view crashed BYD's camera service (bmmcameraserver SIGSEGV in BMMCamDevice::close) and the
  *   reverse screen stayed black for seconds. The service serves both clients at once, so we keep recording.
+ * - audio on: cabin microphone, recorded by the app (see AudioIngest). The user chose on by default.
+ * - reverseView on: in R, the full uncropped rear camera is shown over the right pane of the car's own
+ *   reverse screen. overlay* is that pane in screen pixels (Seal U DM-i, 1920x1080 head unit).
  */
 data class RecorderConfig(
     val enabled: Boolean = true,
@@ -18,7 +21,31 @@ data class RecorderConfig(
     val segmentSeconds: Int = 120,
     val releaseOnReverse: Boolean = false,
     val burnIn: Boolean = true,
+    val audio: Boolean = true,
+    val reverseView: Boolean = true,
+    val overlayX: Int = 820,
+    val overlayY: Int = 84,
+    val overlayW: Int = 1100,
+    val overlayH: Int = 821,
 ) {
+    fun save(file: File) {
+        file.parentFile?.mkdirs()
+        file.writeText(buildString {
+            appendLine("enabled=$enabled")
+            appendLine("fps=$fps")
+            appendLine("bitrate_mbps=$bitrateMbps")
+            appendLine("segment_seconds=$segmentSeconds")
+            appendLine("release_on_reverse=$releaseOnReverse")
+            appendLine("burn_in=$burnIn")
+            appendLine("audio=$audio")
+            appendLine("reverse_view=$reverseView")
+            appendLine("overlay_x=$overlayX")
+            appendLine("overlay_y=$overlayY")
+            appendLine("overlay_w=$overlayW")
+            appendLine("overlay_h=$overlayH")
+        })
+    }
+
     companion object {
         fun load(file: File): RecorderConfig {
             val d = RecorderConfig()
@@ -33,6 +60,12 @@ data class RecorderConfig(
                 segmentSeconds = int("segment_seconds", d.segmentSeconds, 30, 600),
                 releaseOnReverse = bool("release_on_reverse", d.releaseOnReverse),
                 burnIn = bool("burn_in", d.burnIn),
+                audio = bool("audio", d.audio),
+                reverseView = bool("reverse_view", d.reverseView),
+                overlayX = int("overlay_x", d.overlayX, 0, 4000),
+                overlayY = int("overlay_y", d.overlayY, 0, 4000),
+                overlayW = int("overlay_w", d.overlayW, 200, 4000),
+                overlayH = int("overlay_h", d.overlayH, 150, 4000),
             )
         }
     }

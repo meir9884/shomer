@@ -58,6 +58,7 @@ object CoreMain {
         core.host.add(HealthModule())
         core.host.add(WebModule())
         core.host.add(VehicleModule())
+        core.host.add(com.shomer.core.vehicle.LocationModule())
         core.host.add(com.shomer.core.camera.RecorderModule())
 
         core.shutdown = { reason ->
