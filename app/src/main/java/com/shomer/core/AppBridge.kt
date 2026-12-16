@@ -36,14 +36,15 @@ object AppBridge {
         } ?: error("the app's bridge is not available")
         try {
             val provider = holder.javaClass.getField("provider").get(holder)!!
-            val call = provider.javaClass.methods.first { it.name == "call" }
-            val result = when (call.parameterTypes.size) {
-                5 -> call.invoke(provider, "com.android.shell", AUTHORITY, method, token, extras)
-                4 -> call.invoke(provider, "com.android.shell", method, token, extras)
-                else -> error("unknown provider call signature")
-            } as Bundle?
-            result?.classLoader = android.view.Surface::class.java.classLoader
-            return result
+            // Android 10 also has a deprecated 4-argument call() that sends authority "unknown",
+            // which the provider rejects: take the one that names the authority.
+            val calls = provider.javaClass.methods.filter { it.name == "call" }
+            val five = calls.firstOrNull { it.parameterTypes.size == 5 && it.parameterTypes[1] == String::class.java }
+            val result = if (five != null) five.invoke(provider, "com.android.shell", AUTHORITY, method, token, extras)
+            else calls.first { it.parameterTypes.size == 4 }.invoke(provider, "com.android.shell", method, token, extras)
+            result as Bundle?
+            (result as Bundle?)?.classLoader = android.view.Surface::class.java.classLoader
+            return result as Bundle?
         } finally {
             try {
                 iam.methods.first { it.name == "removeContentProviderExternal" }.invoke(am, AUTHORITY, binderToken)
