@@ -17,12 +17,26 @@ android {
         versionName = "0.1.0"
     }
 
+    // Fixed signing key (GitHub secret) so every build updates in place.
+    val ksFile = System.getenv("SHOMER_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
+    signingConfigs {
+        if (ksFile != null) create("shomer") {
+            storeFile = ksFile
+            storeType = "pkcs12"
+            storePassword = System.getenv("SHOMER_KEYSTORE_PASSWORD")
+            keyAlias = "shomer"
+            keyPassword = System.getenv("SHOMER_KEYSTORE_PASSWORD")
+        }
+    }
+
     buildTypes {
+        debug {
+            if (ksFile != null) signingConfig = signingConfigs.getByName("shomer")
+        }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Until we have a release key, sign release with the debug key so it installs.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (ksFile != null) "shomer" else "debug")
         }
     }
 

@@ -17,9 +17,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10.2"
+      - name: Signing key
+        env:
+          KS_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/shomer.p12"
+            echo "SHOMER_KEYSTORE=$RUNNER_TEMP/shomer.p12" >> "$GITHUB_ENV"
+          fi
       - name: Unit tests
         run: gradle :app:testDebugUnitTest --stacktrace
       - name: Build APK
+        env:
+          SHOMER_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: gradle :app:assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
