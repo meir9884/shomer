@@ -17,6 +17,7 @@ import com.shomer.core.vehicle.Gear
 import com.shomer.core.vehicle.Turn
 import com.shomer.core.vehicle.VehicleState
 import java.io.File
+import kotlin.math.abs
 import java.io.FileWriter
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -104,6 +105,8 @@ class RecorderModule : Module, RecorderControl {
             Log.w(TAG, "audio link unavailable: ${e.message}"); null
         }
         core.recorder = this
+        steerRunning = true
+        steerThread = Thread({ steerLoop() }, "mod-recorder-steer").apply { isDaemon = true; start() }
         unsubscribe += core.vehicle.observe { handler.post { decide() } }
         unsubscribe += core.health.observe { handler.post { decide() } }
         handler.post { decide() }
@@ -111,6 +114,8 @@ class RecorderModule : Module, RecorderControl {
 
     override fun stop() {
         core.recorder = null
+        steerRunning = false
+        steerThread?.interrupt()
         unsubscribe.forEach { it() }
         unsubscribe.clear()
         val handler = h ?: return
@@ -232,7 +237,8 @@ class RecorderModule : Module, RecorderControl {
             val cam = if (c.signalView == "rear") Cam.REAR else if (v.turn == Turn.LEFT) Cam.LEFT else Cam.RIGHT
             return Want("turn-${v.turn}", cam)
         }
-        if (c.sensorView && v.near.isNotEmpty() && v.speedKmh <= 15) {
+        // Only while manoeuvring (not parked in P: a wall or pole next to a parked car is not news).
+        if (c.sensorView && v.near.isNotEmpty() && v.gear != Gear.P && v.speedKmh <= 15) {
             // The closest (red before yellow) sensor decides which camera looks at it.
             val zone = v.near.maxByOrNull { it.value }!!.key
             val cam = when (zone) { 0, 1, 6, 7 -> Cam.FRONT; 2, 3 -> Cam.REAR; 4 -> Cam.LEFT; 5 -> Cam.RIGHT; else -> Cam.FRONT }
@@ -304,8 +310,9 @@ class RecorderModule : Module, RecorderControl {
     }
 
     /** Settings from the app or the dashboard, applied right away. */
-    override fun setViews(reverse: Boolean?, signal: String?, sensors: Boolean?) {
+    override fun setViews(reverse: Boolean?, signal: String?, sensors: Boolean?, guides: Boolean?) {
         var c = config
+        if (guides != null) c = c.copy(guides = guides)
         if (reverse != null) c = c.copy(reverseView = reverse)
         if (signal != null && signal in listOf("side", "rear", "off")) c = c.copy(signalView = signal)
         if (sensors != null) c = c.copy(sensorView = sensors)
@@ -314,6 +321,38 @@ class RecorderModule : Module, RecorderControl {
     }
 
     override val views get() = Triple(config.reverseView, config.signalView, config.sensorView)
+    override val guidesOn get() = config.guides
+
+    // ---------- guide lines: steering read 10 times a second, only while the rear view is on screen ----------
+
+    @Volatile private var steerRunning = false
+    private var steerThread: Thread? = null
+
+    private fun steerLoop() {
+        val dev = try {
+            val ctx = com.shomer.core.vehicle.CarContext.get()
+            val c = Class.forName("android.hardware.bydauto.bodywork.BYDAutoBodyworkDevice")
+            val d = c.getMethod("getInstance", android.content.Context::class.java).invoke(null, ctx)
+            d to c.getMethod("getSteeringWheelValue", Int::class.javaPrimitiveType)
+        } catch (t: Throwable) { Log.w(TAG, "steering unavailable: ${t.message}"); null }
+        var last = Double.NaN
+        while (steerRunning) {
+            val s = session
+            val showRear = viewShown?.cam == Cam.REAR && config.guides
+            if (s != null) {
+                if (!showRear || dev == null) { s.renderer.guides = null; last = Double.NaN }
+                else {
+                    val a = try { (dev.second.invoke(dev.first, 1) as Double) } catch (_: Throwable) { Double.NaN }
+                    if (!a.isNaN() && abs(a) < 800 && (last.isNaN() || abs(a - last) >= 0.5)) {
+                        s.renderer.guides = GuideLines.build(a)
+                        last = a
+                    }
+                }
+            }
+            try { Thread.sleep(if (showRear) 100 else 400) } catch (_: InterruptedException) { break }
+        }
+    }
+
 
     // ---------- audio ----------
 

@@ -34,7 +34,7 @@ class MainActivity : Activity() {
     private var micOn = true
     private lateinit var viewRows: android.widget.LinearLayout
     /** Current camera-view settings: key → selected value ("on"/"off", "side"/"rear"/"off"). */
-    private val viewValues = mutableMapOf("reverse" to "on", "signal" to "side", "sensors" to "on")
+    private val viewValues = mutableMapOf("reverse" to "on", "guides" to "on", "signal" to "side", "sensors" to "on")
     private val viewButtons = mutableMapOf<String, List<Pair<String, Button>>>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,6 +53,7 @@ class MainActivity : Activity() {
         mic = findViewById(R.id.mic)
         viewRows = findViewById(R.id.views)
         addViewRow("reverse", R.string.v_reverse, listOf("on" to R.string.o_on, "off" to R.string.o_off))
+        addViewRow("guides", R.string.v_guides, listOf("on" to R.string.o_on, "off" to R.string.o_off))
         addViewRow("signal", R.string.v_signal, listOf("side" to R.string.o_side, "rear" to R.string.o_rear, "off" to R.string.o_off))
         addViewRow("sensors", R.string.v_sensors, listOf("on" to R.string.o_on, "off" to R.string.o_off))
         findViewById<Button>(R.id.save).setOnClickListener {
@@ -142,6 +143,7 @@ class MainActivity : Activity() {
             mic.setText(if (micOn) R.string.mic_on else R.string.mic_off)
             viewValues["reverse"] = if (r.optBoolean("reverseView", true)) "on" else "off"
             viewValues["signal"] = r.optString("signalView", "side")
+            viewValues["guides"] = if (r.optBoolean("guides", true)) "on" else "off"
             viewValues["sensors"] = if (r.optBoolean("sensorView", true)) "on" else "off"
             paintViews()
         }
@@ -197,6 +199,7 @@ class MainActivity : Activity() {
                 "reverse" -> put("reverse", value == "on")
                 "signal" -> put("signal", value)
                 "sensors" -> put("sensors", value == "on")
+                "guides" -> put("guides", value == "on")
             }
         }
         io.execute { control.call("/api/recorder/views", body); main.post { refresh() } }

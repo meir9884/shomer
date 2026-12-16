@@ -121,6 +121,7 @@ class WebModule : Module {
                             if (b.has("reverse")) b.optBoolean("reverse") else null,
                             b.optString("signal").takeIf { it.isNotEmpty() },
                             if (b.has("sensors")) b.optBoolean("sensors") else null,
+                            if (b.has("guides")) b.optBoolean("guides") else null,
                         )
                         Response.json("{\"ok\":true}")
                     }
@@ -162,7 +163,7 @@ class WebModule : Module {
                 .put("ownCpu", h.ownCpu).put("tempC", h.maxTempC).put("rssMb", h.ownRssMb))
             .put("modules", modules)
             .put("recorder", core.recorder?.let { JSONObject().put("audio", it.audioOn).put("reverseView", it.reverseViewOn)
-                .put("signalView", it.views.second).put("sensorView", it.views.third) })
+                .put("signalView", it.views.second).put("sensorView", it.views.third).put("guides", it.guidesOn) })
     }
 
     private fun asset(core: Core, path: String): Response {

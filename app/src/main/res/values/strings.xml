@@ -46,4 +46,5 @@
     <string name="o_off">כבוי</string>
     <string name="o_side">מצלמת הצד</string>
     <string name="o_rear">מצלמה אחורית</string>
+    <string name="v_guides">קווי הנחיה ברוורס (זזים עם ההגה)</string>
 </resources>

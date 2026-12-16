@@ -45,4 +45,5 @@
     <string name="o_off">Off</string>
     <string name="o_side">Side camera</string>
     <string name="o_rear">Rear camera</string>
+    <string name="v_guides">Reverse guide lines (follow the wheel)</string>
 </resources>

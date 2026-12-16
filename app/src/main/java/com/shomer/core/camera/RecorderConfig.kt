@@ -27,6 +27,8 @@ data class RecorderConfig(
     val signalView: String = "side",
     /** A parking sensor sees something close (at walking speed): the camera facing it. */
     val sensorView: Boolean = true,
+    /** Guide lines that follow the steering wheel, over the full rear view. */
+    val guides: Boolean = true,
     val overlayX: Int = 820,
     val overlayY: Int = 84,
     val overlayW: Int = 1100,
@@ -45,6 +47,7 @@ data class RecorderConfig(
             appendLine("reverse_view=$reverseView")
             appendLine("signal_view=$signalView")
             appendLine("sensor_view=$sensorView")
+            appendLine("guides=$guides")
             appendLine("overlay_x=$overlayX")
             appendLine("overlay_y=$overlayY")
             appendLine("overlay_w=$overlayW")
@@ -70,6 +73,7 @@ data class RecorderConfig(
                 reverseView = bool("reverse_view", d.reverseView),
                 signalView = p.getProperty("signal_view")?.trim()?.takeIf { it in listOf("side", "rear", "off") } ?: d.signalView,
                 sensorView = bool("sensor_view", d.sensorView),
+                guides = bool("guides", d.guides),
                 overlayX = int("overlay_x", d.overlayX, 0, 4000),
                 overlayY = int("overlay_y", d.overlayY, 0, 4000),
                 overlayW = int("overlay_w", d.overlayW, 200, 4000),
