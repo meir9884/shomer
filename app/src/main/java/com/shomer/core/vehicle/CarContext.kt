@@ -4,7 +4,9 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import com.shomer.core.Log
-import java.util.concurrent.Executors
+import android.os.Handler
+import android.os.Looper
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
 /**
@@ -18,19 +20,30 @@ object CarContext {
     @Volatile
     private var cached: Context? = null
 
-    /** Builds the context once. Returns null if the system does not answer within [timeoutS]. */
+    /**
+     * Builds the context once. ActivityThread must be created on the core's main thread (it makes
+     * Handlers bound to the calling thread's Looper), so the work is posted there and awaited with a
+     * deadline. Returns null if the system does not answer within [timeoutS].
+     */
     @Synchronized
     fun get(timeoutS: Long = 10): Context? {
         cached?.let { return it }
-        val ex = Executors.newSingleThreadExecutor { r -> Thread(r, "mod-vehicle-ctx").apply { isDaemon = true } }
+        val task = FutureTask<Context?> { create() }
         return try {
-            ex.submit<Context?> { create() }.get(timeoutS, TimeUnit.SECONDS).also { cached = it }
+            if (Looper.myLooper() == Looper.getMainLooper()) task.run()
+            else Handler(Looper.getMainLooper()).post(task)
+            task.get(timeoutS, TimeUnit.SECONDS).also { cached = it }
         } catch (t: Throwable) {
-            Log.e("CarContext", "could not create a context", t)
+            Log.e("CarContext", "could not create a context: " + rootCause(t), t)
+            task.cancel(false)
             null
-        } finally {
-            ex.shutdownNow()
         }
+    }
+
+    private fun rootCause(t: Throwable): String {
+        var c: Throwable = t
+        while (c.cause != null && c.cause !== c) c = c.cause!!
+        return "${c.javaClass.simpleName}: ${c.message}"
     }
 
     private fun create(): Context? {
