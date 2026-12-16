@@ -52,10 +52,11 @@ class CoreControl(private val ctx: Context) {
             if (userAsked) add("rm -f $ROOT/state/stopped")
             if (afterUpdate || userAsked) add("rm -f $ROOT/state/updating")
         }.joinToString(" && ")
+        // System library dirs stay on the path: BYD camera classes load libbmmcamera_jni.so from /system/lib64.
         // Low priority (nice 10) and efficient cores: under load the OS gives the car's own apps the CPU first.
         val cmd = "$prep && " +
             "CP=$apk; [ -f $BMM ] && CP=$BMM:$apk; " +
-            "CLASSPATH=\$CP nohup ${pin}nice -n 10 app_process -Djava.library.path=$libs " +
+            "CLASSPATH=\$CP nohup ${pin}nice -n 10 app_process -Djava.library.path=$libs:/system/lib64:/vendor/lib64 " +
             "/system/bin --nice-name=shomer.core com.shomer.core.CoreMain $ROOT " +
             ">> $ROOT/logs/stdout.log 2>&1 &"
         // The first connection waits for the user to approve "Allow debugging?" on the screen.
