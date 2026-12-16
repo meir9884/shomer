@@ -39,13 +39,14 @@ object RecordProbe {
     private const val STRIP_H = 960
     private const val GRID_W = 2560
     private const val GRID_H = 1920
-    private const val FPS = 24
+    private var FPS = 24
 
     @JvmStatic
     fun main(args: Array<String>) {
         val out = File(args.getOrElse(0) { "/data/local/tmp/shomer/probe" }).apply { mkdirs() }
         val mode = args.getOrElse(1) { "caps" }
         val seconds = (args.getOrNull(2)?.toIntOrNull() ?: 60).coerceIn(5, 120)
+        args.getOrNull(3)?.toIntOrNull()?.let { FPS = it.coerceIn(5, 30) }
         Thread({ Thread.sleep((seconds + 30) * 1000L); say("TIMEOUT: probe capped"); exitProcess(3) }, "cap")
             .apply { isDaemon = true }.start()
         val code = try {
@@ -191,6 +192,7 @@ object RecordProbe {
 
         val cam = Avm(0)
         if (!cam.open()) { say("open failed"); return 2 }
+        try { say("setCameraFps($FPS)=" + cam.call("setCameraFps", arrayOf(Int::class.javaPrimitiveType!!), FPS)) } catch (t: Throwable) { say("setCameraFps: " + root(t)) }
         val file = File(out, "gpu.mp4")
         val cpu0 = ownCpuTicks()
         try {
