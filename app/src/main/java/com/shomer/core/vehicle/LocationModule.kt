@@ -37,8 +37,8 @@ class LocationModule : Module {
             core.location.publish(Fix(l.latitude, l.longitude, (l.speed * 3.6f).toInt(), l.accuracy.toInt(), System.currentTimeMillis()))
         }
         override fun onStatusChanged(p: String?, s: Int, b: Bundle?) {}
-        override fun onProviderEnabled(p: String?) {}
-        override fun onProviderDisabled(p: String?) {}
+        override fun onProviderEnabled(p: String) {}
+        override fun onProviderDisabled(p: String) {}
     }
 
     override fun start(core: Core) {
