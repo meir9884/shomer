@@ -41,7 +41,7 @@ object ReverseOverlay {
             val r = root ?: return
             val gotFrames = lastFrameAt > 0
             val idle = SystemClock.elapsedRealtime() - if (gotFrames) lastFrameAt else startedAt
-            if (gotFrames && idle > 500) r.alpha = 0f
+            if (gotFrames && idle > 500) { r.alpha = 0f; r.setBackgroundColor(Color.TRANSPARENT) }
             if (idle > if (gotFrames) 3000 else 5000) { hide(); return }
             main.postDelayed(this, 150)
         }
@@ -50,7 +50,8 @@ object ReverseOverlay {
     fun show(ctx: Context, x: Int, y: Int, w: Int, h: Int, onSurface: (Surface) -> Unit) {
         hide()
         val windowManager = ctx.getSystemService(WindowManager::class.java)
-        val frame = FrameLayout(ctx).apply { alpha = 0f; setBackgroundColor(Color.BLACK) }
+        // Fully transparent (and the window translucent) until the first camera frame: never a black box.
+        val frame = FrameLayout(ctx).apply { alpha = 0f; setBackgroundColor(Color.TRANSPARENT) }
         val texture = TextureView(ctx)
         frame.addView(texture, FrameLayout.LayoutParams(w, h))
 
@@ -94,7 +95,7 @@ object ReverseOverlay {
             }
             override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
                 lastFrameAt = SystemClock.elapsedRealtime()
-                frame.alpha = 1f
+                if (frame.alpha < 1f) { frame.setBackgroundColor(Color.BLACK); frame.alpha = 1f }
             }
             override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, sw: Int, sh: Int) {}
             override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
@@ -108,7 +109,7 @@ object ReverseOverlay {
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.OPAQUE,
+            PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             this.x = x
