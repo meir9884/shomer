@@ -24,7 +24,9 @@ import java.util.Locale
  *
  * The car comes first:
  * - It records only while the car is on, and stops at once when it turns off.
- * - Shifting into R hands the cameras back to the car immediately (unless the config says otherwise).
+ * - The camera is never closed in R or within [QUIET_MS] of a gear change: closing it while the car
+ *   opens its own reverse view crashed BYD's camera service on this car (black reverse screen).
+ *   The service serves both clients at once, so recording simply continues through R.
  * - When the head unit is under strain the frame rate drops to 10; when critical, recording pauses.
  * All camera and GPU work runs on this module's own thread; encoder output on a second one.
  */
@@ -60,6 +62,9 @@ class RecorderModule : Module {
 
     private var session: Session? = null
     private var pendingStart: Runnable? = null
+    private var lastGear = com.shomer.core.vehicle.Gear.UNKNOWN
+    private var gearChangedAt = 0L
+    private val retryDecide = Runnable { decide() }
     @Volatile private var status = "ממתין"
     private var sessionsStarted = 0
 
@@ -103,6 +108,7 @@ class RecorderModule : Module {
         val handler = h ?: return
         val v = core.vehicle.value
         val health = core.health.value
+        if (v.gear != lastGear) { lastGear = v.gear; gearChangedAt = SystemClock.elapsedRealtime() }
         val want = wanted(v, health)
         when {
             want && session == null && pendingStart == null -> {
@@ -116,6 +122,13 @@ class RecorderModule : Module {
             !want -> {
                 pendingStart?.let { handler.removeCallbacks(it) }
                 pendingStart = null
+                // Don't close the camera while the car may be opening or closing its own camera view.
+                val quietFor = SystemClock.elapsedRealtime() - gearChangedAt
+                if (session != null && (v.reversing && !config.releaseOnReverse || quietFor < QUIET_MS)) {
+                    handler.removeCallbacks(retryDecide)
+                    handler.postDelayed(retryDecide, QUIET_MS - quietFor.coerceAtMost(QUIET_MS) + 100)
+                    return
+                }
                 if (session != null) {
                     endSession(when {
                         v.reversing -> "reverse"
@@ -255,6 +268,7 @@ class RecorderModule : Module {
 
     companion object {
         private const val TAG = "Recorder"
+        private const val QUIET_MS = 3_000L
         private val STAMP = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
     }
 }

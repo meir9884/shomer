@@ -7,15 +7,16 @@ import java.util.Properties
  * Recorder settings, read from state/recorder.conf (key=value). Missing keys use these defaults.
  * - fps 15: plenty for a dashcam; the camera itself sends ~25, we encode only what we need.
  * - bitrate 5 Mbps for the 2560x1920 grid ≈ 2.2 GB per hour of driving.
- * - releaseOnReverse: until a real reverse test on this car proves both can run together,
- *   we hand the cameras back to the car the moment it shifts into R.
+ * - releaseOnReverse false: measured on the car (2026-12-16), closing our camera while the car opens its
+ *   reverse view crashed BYD's camera service (bmmcameraserver SIGSEGV in BMMCamDevice::close) and the
+ *   reverse screen stayed black for seconds. The service serves both clients at once, so we keep recording.
  */
 data class RecorderConfig(
     val enabled: Boolean = true,
     val fps: Int = 15,
     val bitrateMbps: Int = 5,
     val segmentSeconds: Int = 120,
-    val releaseOnReverse: Boolean = true,
+    val releaseOnReverse: Boolean = false,
     val burnIn: Boolean = true,
 ) {
     companion object {
