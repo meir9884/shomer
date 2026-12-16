@@ -4,3 +4,4 @@
 -keep class * extends android.hardware.bydauto.** { *; }
 -dontwarn android.hardware.bydauto.**
 -dontwarn android.hardware.IBYDAutoListener
+-keep class com.shomer.core.probe.** { *; }
