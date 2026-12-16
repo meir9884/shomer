@@ -48,6 +48,7 @@ class RecorderModule : Module {
         val drain: Thread,
         val startedAt: Long,
     ) {
+        /** When the next recorded frame is due (System.nanoTime). */
         var lastDrawNs = 0L
         var lastFrameAt = SystemClock.elapsedRealtime()
         var drawn = 0L
@@ -190,7 +191,10 @@ class RecorderModule : Module {
         val now = System.nanoTime()
         val fps = if (core.health.value.level == Level.STRAINED) minOf(config.fps, 10) else config.fps
         val interval = 1_000_000_000L / fps
-        val draw = now - s.lastDrawNs >= interval - 4_000_000L
+        // Steady budget: the next frame is due one interval after the last one was due (not after it was
+        // drawn), so picking from the camera's ~25 fps averages exactly the target rate.
+        val draw = now >= s.lastDrawNs
+        if (draw) s.lastDrawNs = maxOf(s.lastDrawNs + interval, now - interval)
         try {
             s.renderer.frame(s.texture, draw, now)
         } catch (t: Throwable) {
@@ -200,7 +204,7 @@ class RecorderModule : Module {
             return
         }
         s.lastFrameAt = SystemClock.elapsedRealtime()
-        if (draw) { s.lastDrawNs = now; s.drawn++ }
+        if (draw) s.drawn++
     }
 
     /** Once a second: burned-in line, data file, segment rotation, stall check, status. */
