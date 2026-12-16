@@ -86,11 +86,16 @@ class HealthModule : Module {
         if (ownCpu > 15 * cores) Log.w("Health", "Shomer is above its budget: $ownCpu%")
     }
 
+    private val NOT_TEMPERATURE = Regex("lmh|dcvs|bcl|ibat|vbat|soc|limit|cdev")
+
     /** Highest reading among thermal zones, in °C. Zones report millidegrees (most) or degrees. */
     private fun maxTemp(): Int {
         val zones = File("/sys/class/thermal").listFiles { f -> f.name.startsWith("thermal_zone") } ?: return -1
         var max = -1
         for (z in zones) {
+            // Skip zones that are limits or battery values, not temperatures (e.g. lmh-dcvs reports a throttle cap).
+            val type = try { File(z, "type").readText().trim().lowercase() } catch (_: Exception) { "" }
+            if (NOT_TEMPERATURE.containsMatchIn(type)) continue
             val raw = try { File(z, "temp").readText().trim().toInt() } catch (_: Exception) { continue }
             val c = if (raw > 1000) raw / 1000 else raw
             if (c in 1..150 && c > max) max = c
