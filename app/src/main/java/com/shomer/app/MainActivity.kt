@@ -1,0 +1,160 @@
+package com.shomer.app
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.widget.Button
+import android.widget.EditText
+import android.widget.TextView
+import android.widget.Toast
+import org.json.JSONObject
+import java.net.NetworkInterface
+import java.util.concurrent.Executors
+
+/**
+ * The screen in the car: is Shomer running, what it sees, how loaded the head unit is,
+ * and the two buttons that matter (start, stop now). It refreshes only while visible.
+ */
+class MainActivity : Activity() {
+    private lateinit var control: CoreControl
+    private val io = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private var visible = false
+    private var busy = false
+
+    private lateinit var banner: TextView
+    private lateinit var car: TextView
+    private lateinit var health: TextView
+    private lateinit var modules: TextView
+    private lateinit var hint: TextView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+        control = CoreControl(applicationContext)
+        banner = findViewById(R.id.banner)
+        car = findViewById(R.id.car)
+        health = findViewById(R.id.health)
+        modules = findViewById(R.id.modules)
+        hint = findViewById(R.id.hint)
+
+        findViewById<Button>(R.id.start).setOnClickListener { act(R.string.st_starting) { startCore() } }
+        findViewById<Button>(R.id.stop).setOnClickListener { act(R.string.st_stopping) { control.stop() } }
+        findViewById<Button>(R.id.pin).setOnClickListener { askPin() }
+        localIp()?.let { hint.text = getString(R.string.dashboard_hint, it) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        visible = true
+        refresh()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        visible = false
+        main.removeCallbacksAndMessages(null)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        io.shutdownNow()
+    }
+
+    private fun startCore() {
+        val r = control.start(userAsked = true)
+        if (r.startsWith("adb")) main.post { toast(getString(R.string.start_failed, r)) }
+    }
+
+    private fun act(label: Int, work: () -> Unit) {
+        if (busy) return
+        busy = true
+        banner.setText(label)
+        io.execute {
+            try { work() } finally {
+                main.post { busy = false; refresh() }
+            }
+        }
+    }
+
+    private fun refresh() {
+        if (!visible) return
+        io.execute {
+            if (control.isRunning() && control.needsToken()) control.refreshToken()
+            val s = control.call("/api/status")
+            main.post {
+                if (!busy) render(s)
+                if (visible) main.postDelayed({ refresh() }, 2000)
+            }
+        }
+    }
+
+    private fun render(s: JSONObject?) {
+        if (s == null || s.optInt("_status") != 200) {
+            banner.setText(R.string.st_off)
+            car.text = "—"; health.text = "—"; modules.text = "—"
+            return
+        }
+        banner.setText(if (s.optBoolean("safeMode")) R.string.st_safe else R.string.st_running)
+        val v = s.optJSONObject("vehicle") ?: JSONObject()
+        val power = when {
+            v.optString("power") == "UNKNOWN" -> getString(R.string.power_unknown)
+            v.optBoolean("on") -> getString(R.string.power_on)
+            else -> getString(R.string.power_off)
+        }
+        car.text = "$power · ${v.optString("gear", "?")} · ${getString(R.string.kmh, v.optInt("speed"))}"
+        val h = s.optJSONObject("health") ?: JSONObject()
+        health.text = if (h.optInt("systemCpu", -1) < 0) "—"
+        else "${h.optInt("systemCpu")}% · ${h.optInt("tempC")}°C"
+        val arr = s.optJSONArray("modules")
+        modules.text = buildString {
+            for (i in 0 until (arr?.length() ?: 0)) {
+                val m = arr!!.getJSONObject(i)
+                val dot = if (m.optString("state") == "RUNNING") "●" else "○"
+                append(dot).append(' ').append(m.optString("id"))
+                m.optString("detail").takeIf { it.isNotEmpty() }?.let { append("  ·  ").append(it) }
+                if (i < arr.length() - 1) append('\n')
+            }
+        }
+    }
+
+    private fun askPin() {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            hint = getString(R.string.pin_hint)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.pin_title)
+            .setView(input)
+            .setPositiveButton(R.string.save) { _, _ ->
+                val pin = input.text.toString()
+                io.execute {
+                    val r = control.setPin(pin)
+                    val msg = when {
+                        r?.optBoolean("ok") == true -> getString(R.string.pin_saved)
+                        r?.has("error") == true -> r.optString("error")
+                        else -> getString(R.string.pin_failed)
+                    }
+                    main.post { toast(msg) }
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+
+    /** The head unit's Wi-Fi address, for the dashboard hint. */
+    private fun localIp(): String? = try {
+        NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }
+            .firstOrNull { it is java.net.Inet4Address }
+            ?.hostAddress
+    } catch (_: Exception) {
+        null
+    }
+}

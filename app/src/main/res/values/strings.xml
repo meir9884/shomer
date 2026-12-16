@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Shomer</string>
+    <string name="tagline">שומר על הרכב, בלי להעמיס עליו</string>
+    <string name="status">מצב</string>
+    <string name="car">רכב</string>
+    <string name="health">עומס על המערכת</string>
+    <string name="modules">רכיבים</string>
+    <string name="start">הפעלה</string>
+    <string name="stop">עצירה מיידית</string>
+    <string name="set_pin">קוד לטלפון</string>
+    <string name="st_checking">בודק…</string>
+    <string name="st_running">פועל</string>
+    <string name="st_safe">מצב בטוח: רק הרכיבים החיוניים פועלים</string>
+    <string name="st_off">כבוי</string>
+    <string name="st_starting">מפעיל… אם הרכב שואל אם לאשר ניפוי באגים, אשרו</string>
+    <string name="st_stopping">עוצר…</string>
+    <string name="dashboard_hint">בטלפון, באותה רשת: http://%1$s:8080</string>
+    <string name="pin_title">קוד לדשבורד בטלפון</string>
+    <string name="pin_hint">4 עד 8 ספרות</string>
+    <string name="save">שמירה</string>
+    <string name="cancel">ביטול</string>
+    <string name="pin_saved">הקוד נשמר</string>
+    <string name="pin_failed">לא נשמר. Shomer צריך לפעול כדי לקבוע קוד</string>
+    <string name="start_failed">ההפעלה לא הצליחה: %1$s</string>
+    <string name="kmh">%1$d קמ״ש</string>
+    <string name="power_on">דולק</string>
+    <string name="power_off">כבוי</string>
+    <string name="power_unknown">לא ידוע</string>
+</resources>

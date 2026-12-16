@@ -1,0 +1,181 @@
+package com.shomer.core.web
+
+import com.shomer.core.Core
+import com.shomer.core.Log
+import com.shomer.core.Module
+import com.shomer.core.ModuleHost
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.zip.ZipFile
+
+/**
+ * The dashboard and API on port 8080. Small and bounded: 4 worker threads, a short queue,
+ * 10 s socket timeouts, capped request sizes. The page itself is read straight from the APK,
+ * so there is nothing to unpack or keep in sync on disk.
+ */
+class WebModule : Module {
+    override val id = "web"
+    override val essential = true
+
+    private var core: Core? = null
+    private var server: ServerSocket? = null
+    private var acceptThread: Thread? = null
+    private var pool: ThreadPoolExecutor? = null
+    private lateinit var auth: Auth
+    private var served = 0L
+
+    override fun start(core: Core) {
+        this.core = core
+        auth = Auth(core.paths.tokenFile, core.paths.pinFile)
+        val s = ServerSocket()
+        s.reuseAddress = true
+        s.bind(InetSocketAddress(PORT), 16)
+        server = s
+        pool = ThreadPoolExecutor(1, 4, 30, TimeUnit.SECONDS, ArrayBlockingQueue(16), ModuleHost.named("web-worker"))
+        acceptThread = Thread({ acceptLoop(s) }, "mod-web").apply { isDaemon = true; start() }
+    }
+
+    override fun stop() {
+        try { server?.close() } catch (_: Exception) {}
+        pool?.shutdownNow()
+        server = null; pool = null; acceptThread = null
+    }
+
+    override fun detail() = "פורט $PORT · $served בקשות"
+
+    private fun acceptLoop(s: ServerSocket) {
+        while (!s.isClosed) {
+            val c = try { s.accept() } catch (_: Exception) { break }
+            try {
+                pool?.execute { serve(c) } ?: c.close()
+            } catch (_: RejectedExecutionException) {
+                c.close() // busy: drop rather than queue without limit
+            }
+        }
+    }
+
+    private fun serve(c: Socket) {
+        c.use { sock ->
+            sock.soTimeout = 10_000
+            val resp = try {
+                handle(Http.read(sock.getInputStream(), sock.inetAddress.hostAddress ?: ""))
+            } catch (e: Http.BadRequest) {
+                Response.error(400, e.message ?: "bad request")
+            } catch (t: Throwable) {
+                Log.w(TAG, "request failed", t)
+                Response.error(500, "שגיאה פנימית")
+            }
+            served++
+            try { Http.write(sock.getOutputStream(), resp) } catch (_: Exception) {}
+        }
+    }
+
+    private fun handle(r: Request): Response {
+        val core = core ?: return Response.error(503, "לא מוכן")
+        return when {
+            r.method == "GET" && !r.path.startsWith("/api/") -> asset(core, r.path)
+
+            r.path == "/api/session" -> Response.json(
+                JSONObject().put("signedIn", auth.allowed(r)).put("hasPin", auth.hasPin).toString()
+            )
+
+            r.path == "/api/login" && r.method == "POST" -> {
+                val pin = jsonBody(r).optString("pin")
+                val id = auth.login(pin)
+                if (id != null) Response.json("{\"ok\":true}", headers = mapOf("Set-Cookie" to auth.cookieHeader(id)))
+                else if (!auth.limiter.mayTry()) Response.error(429, "יותר מדי ניסיונות. נסו שוב בעוד ${auth.limiter.waitSeconds()} שניות")
+                else Response.error(401, "קוד שגוי")
+            }
+
+            r.path == "/api/logout" && r.method == "POST" -> {
+                auth.logout(r)
+                Response.json("{\"ok\":true}")
+            }
+
+            // Setting the PIN is only possible from the app in the car.
+            r.path == "/api/pin" && r.method == "POST" ->
+                if (!auth.isAppCall(r)) Response.error(403, "אפשר לקבוע קוד רק מהמסך ברכב")
+                else if (auth.setPin(jsonBody(r).optString("pin"))) Response.json("{\"ok\":true}")
+                else Response.error(400, "הקוד צריך להיות 4 עד 8 ספרות")
+
+            !auth.allowed(r) -> Response.error(401, "נדרשת התחברות")
+
+            r.path == "/api/status" -> Response.json(status(core).toString())
+
+            r.path == "/api/stop" && r.method == "POST" -> {
+                core.paths.stopFlag.parentFile?.mkdirs()
+                core.paths.stopFlag.writeText(System.currentTimeMillis().toString())
+                later { core.shutdown("stopped from ${if (auth.isAppCall(r)) "app" else "dashboard"}") }
+                Response.json("{\"ok\":true}")
+            }
+
+            r.path == "/api/prepare-update" && r.method == "POST" && auth.isAppCall(r) -> {
+                core.paths.updateFlag.writeText(System.currentTimeMillis().toString())
+                later { core.shutdown("update") }
+                Response.json("{\"ok\":true}")
+            }
+
+            else -> Response.error(404, "לא נמצא")
+        }
+    }
+
+    private fun status(core: Core): JSONObject {
+        val v = core.vehicle.value
+        val h = core.health.value
+        val modules = JSONArray()
+        for ((mid, state, detail) in core.host.snapshot()) {
+            modules.put(JSONObject().put("id", mid).put("state", state.name).put("detail", detail))
+        }
+        return JSONObject()
+            .put("version", VERSION)
+            .put("uptimeS", (System.currentTimeMillis() - core.startedAt) / 1000)
+            .put("safeMode", core.safeMode)
+            .put("vehicle", JSONObject().put("power", v.power.name).put("on", v.power.on)
+                .put("gear", v.gear.label).put("speed", v.speedKmh))
+            .put("health", JSONObject().put("level", h.level.name).put("systemCpu", h.systemCpu)
+                .put("ownCpu", h.ownCpu).put("tempC", h.maxTempC).put("rssMb", h.ownRssMb))
+            .put("modules", modules)
+    }
+
+    private fun asset(core: Core, path: String): Response {
+        val name = if (path == "/") "index.html" else path.removePrefix("/")
+        if (!name.matches(Regex("[a-z0-9_-]+\\.(html|js|css|svg|json|png|webmanifest)"))) return Response.error(404, "לא נמצא")
+        val bytes = try {
+            ZipFile(core.apkPath).use { z ->
+                val e = z.getEntry("assets/web/$name") ?: return Response.error(404, "לא נמצא")
+                z.getInputStream(e).use { it.readBytes() }
+            }
+        } catch (t: Throwable) {
+            return Response.error(500, "שגיאה בקריאת קובץ")
+        }
+        val type = when (name.substringAfterLast('.')) {
+            "html" -> "text/html; charset=utf-8"
+            "js" -> "text/javascript; charset=utf-8"
+            "css" -> "text/css; charset=utf-8"
+            "svg" -> "image/svg+xml"
+            "png" -> "image/png"
+            else -> "application/json; charset=utf-8"
+        }
+        return Response(200, type, bytes, mapOf("Cache-Control" to "no-cache"))
+    }
+
+    private fun jsonBody(r: Request) = try { JSONObject(r.bodyText) } catch (_: Exception) { JSONObject() }
+
+    /** Runs after the response is sent. */
+    private fun later(block: () -> Unit) {
+        Thread({ Thread.sleep(300); block() }, "web-later").apply { isDaemon = true; start() }
+    }
+
+    companion object {
+        const val PORT = 8080
+        const val VERSION = "0.1.0"
+        private const val TAG = "Web"
+    }
+}

@@ -1,0 +1,20 @@
+package com.shomer.core
+
+import com.shomer.core.health.Health
+import com.shomer.core.vehicle.VehicleState
+
+/** What every module can reach: files, shared state and the host. */
+class Core(
+    val paths: Paths,
+    val apkPath: String,
+    val safeMode: Boolean,
+    val startedAt: Long,
+) {
+    val host = ModuleHost(this)
+    val vehicle = Topic("vehicle", VehicleState.UNKNOWN)
+    val health = Topic("health", Health.UNKNOWN)
+
+    /** Set by [CoreMain]; ends the process in an orderly way. */
+    @Volatile
+    var shutdown: (reason: String) -> Unit = {}
+}
