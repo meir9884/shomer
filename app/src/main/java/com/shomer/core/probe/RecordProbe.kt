@@ -221,6 +221,7 @@ object RecordProbe {
         private val quad: ByteBuffer
         private val mtx = FloatArray(16)
         var slowestMs = 0L
+        private var samples = 0
 
         init {
             val v = IntArray(2)
@@ -257,7 +258,9 @@ object RecordProbe {
             GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, quad)
             GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "uSt"), 1, false, mtx, 0)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-            EGLExt.eglPresentationTimeANDROID(display, surface, st.timestamp)
+            // The camera HAL's own timestamps are not usable for the encoder; use the monotonic clock.
+            if (samples < 3) { samples++; say("camera ts=${st.timestamp} now=${System.nanoTime()}") }
+            EGLExt.eglPresentationTimeANDROID(display, surface, System.nanoTime())
             EGL14.eglSwapBuffers(display, surface)
             slowestMs = maxOf(slowestMs, SystemClock.elapsedRealtime() - t0)
         }
