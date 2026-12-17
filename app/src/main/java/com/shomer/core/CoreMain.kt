@@ -60,6 +60,7 @@ object CoreMain {
         core.host.add(VehicleModule())
         core.host.add(com.shomer.core.vehicle.LocationModule())
         core.host.add(com.shomer.core.camera.RecorderModule())
+        core.host.add(com.shomer.core.telegram.TelegramModule())
 
         core.shutdown = { reason ->
             Log.i(TAG, "shutdown: $reason")

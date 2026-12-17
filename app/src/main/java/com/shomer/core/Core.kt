@@ -19,6 +19,13 @@ class Core(
     @Volatile
     var recorder: com.shomer.core.camera.RecorderControl? = null
 
+    /** Set by the Telegram module while it is linked to the owner's chat. */
+    @Volatile
+    var notifier: Notifier? = null
+
+    @Volatile
+    var telegram: com.shomer.core.telegram.TelegramModule? = null
+
     /** Set by [CoreMain]; ends the process in an orderly way. */
     @Volatile
     var shutdown: (reason: String) -> Unit = {}

@@ -15,4 +15,13 @@ interface RecorderControl {
     val views: Triple<Boolean, String, Boolean>
     fun setViews(reverse: Boolean?, signal: String?, sensors: Boolean?, guides: Boolean?)
     val guidesOn: Boolean
+
+    val sentryOn: Boolean
+    fun setSentry(on: Boolean)
+    /** One-line Sentry state for the screens ("פעיל", "כבוי", "אירוע: …"). */
+    val sentryState: String
+    /** Latest events, newest first: (file name, time ms, camera name). */
+    fun events(limit: Int = 20): List<Triple<String, Long, String>>
+    /** A picture of all four cameras now (JPEG), or null; the callback runs on another thread. */
+    fun snapshot(done: (ByteArray?) -> Unit)
 }

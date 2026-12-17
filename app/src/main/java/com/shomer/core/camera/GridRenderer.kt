@@ -125,14 +125,15 @@ class GridRenderer(target: Surface) {
      * reverse view (every frame, for the smoothest picture) while one is attached.
      * Returns false if the reverse view's window went away (closed with X): it is detached then.
      */
-    fun frame(st: SurfaceTexture, draw: Boolean, timeNs: Long): Boolean {
+    fun frame(st: SurfaceTexture, draw: Boolean, timeNs: Long, probes: List<Probe> = emptyList()): Boolean {
         val t0 = System.nanoTime()
         st.updateTexImage() // always: frees the camera's buffer even when the frame is skipped
         val o = overlay
-        if (!draw && o == null) return true
+        if (!draw && o == null && probes.isEmpty()) return true
         st.getTransformMatrix(mtx)
         var overlayOk = true
         if (o != null) overlayOk = drawRear(o)
+        for (p in probes) drawProbe(p)
         if (!draw) return overlayOk
 
         GLES20.glViewport(0, 0, GRID_W, GRID_H)
@@ -157,6 +158,34 @@ class GridRenderer(target: Surface) {
         EGL14.eglSwapBuffers(display, surface)
         slowestMs = maxOf(slowestMs, (System.nanoTime() - t0) / 1_000_000)
         return overlayOk
+    }
+
+    /**
+     * A small extra copy of the grid into an ImageReader (Sentry's motion picture, a snapshot for an alert).
+     * Drawn asynchronously like everything else: the reader gets the picture when the GPU is done, nobody waits.
+     */
+    class Probe(val target: Surface, val w: Int, val h: Int) { internal var egl: EGLSurface? = null }
+
+    private fun drawProbe(p: Probe) {
+        val e = p.egl ?: EGL14.eglCreateWindowSurface(display, config, p.target, intArrayOf(EGL14.EGL_NONE), 0)
+            .takeIf { it != EGL14.EGL_NO_SURFACE }?.also { p.egl = it } ?: return
+        if (!EGL14.eglMakeCurrent(display, e, e, context)) return
+        GLES20.glViewport(0, 0, p.w, p.h)
+        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glUseProgram(gridProgram)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexture)
+        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(gridProgram, "uSt"), 1, false, mtx, 0)
+        drawQuad(gridProgram)
+        EGL14.eglSwapBuffers(display, e)
+        EGL14.eglMakeCurrent(display, surface, surface, context)
+    }
+
+    fun releaseProbe(p: Probe) {
+        val e = p.egl ?: return
+        p.egl = null
+        EGL14.eglMakeCurrent(display, surface, surface, context)
+        EGL14.eglDestroySurface(display, e)
     }
 
     /** The rear camera tile, full frame, mirrored like a rear-view mirror (as the car shows reverse). */

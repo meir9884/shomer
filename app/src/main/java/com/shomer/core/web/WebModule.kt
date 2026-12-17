@@ -129,6 +129,42 @@ class WebModule : Module {
                 }
             }
 
+            r.path == "/api/sentry" && r.method == "POST" -> {
+                val rec = core.recorder ?: return Response.error(409, "ההקלטה לא פעילה")
+                rec.setSentry(jsonBody(r).optBoolean("on"))
+                Response.json("{\"ok\":true}")
+            }
+
+            r.path == "/api/snapshot" -> {
+                val rec = core.recorder ?: return Response.error(409, "המצלמות לא פעילות")
+                val latch = java.util.concurrent.CountDownLatch(1)
+                var jpg: ByteArray? = null
+                rec.snapshot { jpg = it; latch.countDown() }
+                latch.await(6, java.util.concurrent.TimeUnit.SECONDS)
+                val bytes = jpg ?: return Response.error(503, "המצלמות לא פעילות עכשיו")
+                Response(200, "image/jpeg", bytes, mapOf("Cache-Control" to "no-store"))
+            }
+
+            r.path == "/api/events" -> {
+                val arr = JSONArray()
+                core.recorder?.events(30)?.forEach { (name, t, _) -> arr.put(JSONObject().put("name", name).put("t", t)) }
+                Response.json(JSONObject().put("events", arr).toString())
+            }
+
+            r.path == "/api/telegram" && r.method == "POST" -> {
+                val tg = core.telegram ?: return Response.error(409, "מודול הטלגרם לא פעיל")
+                val b = jsonBody(r)
+                if (b.optBoolean("unlink")) { tg.unlink(); return Response.json(tg.state.toString()) }
+                val code = tg.setToken(b.optString("token")) ?: return Response.error(400, "הטוקן לא תקין או שאין חיבור לאינטרנט")
+                Response.json(tg.state.put("code", code).toString())
+            }
+
+            r.path == "/api/telegram/test" && r.method == "POST" -> {
+                val n = core.notifier ?: return Response.error(409, "טלגרם עוד לא מקושר")
+                n.send("בדיקה מ-Shomer 👋")
+                Response.json("{\"ok\":true}")
+            }
+
             r.path == "/api/stop" && r.method == "POST" -> {
                 core.paths.stopFlag.parentFile?.mkdirs()
                 core.paths.stopFlag.writeText(System.currentTimeMillis().toString())
@@ -163,7 +199,9 @@ class WebModule : Module {
                 .put("ownCpu", h.ownCpu).put("tempC", h.maxTempC).put("rssMb", h.ownRssMb))
             .put("modules", modules)
             .put("recorder", core.recorder?.let { JSONObject().put("audio", it.audioOn).put("reverseView", it.reverseViewOn)
-                .put("signalView", it.views.second).put("sensorView", it.views.third).put("guides", it.guidesOn) })
+                .put("signalView", it.views.second).put("sensorView", it.views.third).put("guides", it.guidesOn)
+                .put("sentry", it.sentryOn).put("sentryState", it.sentryState) })
+            .put("telegram", core.telegram?.state)
     }
 
     private fun asset(core: Core, path: String): Response {
@@ -197,7 +235,7 @@ class WebModule : Module {
 
     companion object {
         const val PORT = 8080
-        const val VERSION = "0.1.0"
+        const val VERSION = "0.8.0"
         private const val TAG = "Web"
     }
 }

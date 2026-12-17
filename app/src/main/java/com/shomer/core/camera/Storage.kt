@@ -18,16 +18,18 @@ class Storage {
     val base: File = pickRoot()
     val rec = File(base, "rec")
     val saved = File(base, "saved")
+    val events = File(base, "events")
     val isCard: Boolean = !base.path.startsWith("/storage/emulated") && !base.path.startsWith("/sdcard")
 
     init {
-        rec.mkdirs(); saved.mkdirs()
+        rec.mkdirs(); saved.mkdirs(); events.mkdirs()
         Log.i(TAG, "recordings go to $base (${if (isCard) "SD card" else "internal"}), free ${freeGb()}GB")
     }
 
-    fun newSegment(now: Long = System.currentTimeMillis()): File {
+    /** Parked (Sentry) segments end in _p, so the library can tell them from driving. */
+    fun newSegment(parked: Boolean = false, now: Long = System.currentTimeMillis()): File {
         val day = File(rec, DAY.format(Date(now))).apply { mkdirs() }
-        return File(day, TIME.format(Date(now)) + ".mp4")
+        return File(day, TIME.format(Date(now)) + (if (parked) "_p" else "") + ".mp4")
     }
 
     fun freeBytes(): Long = try { StatFs(base.path).availableBytes } catch (_: Throwable) { -1 }

@@ -86,6 +86,15 @@ class SegmentEncoder(
     }
 
     /** Ask for a new file: it starts at the next key frame, which we request right away. */
+    private var bitrateNow = -1
+
+    /** Changes the target bitrate on the fly (Sentry idles at a fraction of the driving rate). */
+    fun setBitrate(bps: Int) {
+        if (bps == bitrateNow) return
+        bitrateNow = bps
+        try { codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bps) }) } catch (_: Throwable) {}
+    }
+
     fun rotate() {
         rotateAsked = true
         try { codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }) } catch (_: Throwable) {}

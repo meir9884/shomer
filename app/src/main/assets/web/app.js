@@ -21,7 +21,7 @@ function show(which) {
 async function boot() {
   try {
     const s = await api('/api/session');
-    if (s.signedIn) { show('app'); poll(); }
+    if (s.signedIn) { show('app'); poll(); loadEvents(); }
     else {
       show('login');
       $('sub').textContent = 'מחובר לרכב';
@@ -48,7 +48,13 @@ function render(s) {
     li.append(a, d); ul.append(li);
   }
   rec = s.recorder || null;
-  $('rec').hidden = !rec; $('views').hidden = !rec;
+  $('rec').hidden = !rec; $('views').hidden = !rec; $('sentry').hidden = !rec; $('tg').hidden = !s.telegram;
+  if (rec) { painting = true; $('sentryOn').checked = !!rec.sentry; painting = false; $('sentryState').textContent = 'מצב: ' + (rec.sentryState || '—'); }
+  const tg = s.telegram;
+  if (tg) {
+    $('tgSetup').hidden = tg.configured; $('tgLink').hidden = !tg.configured || tg.linked; $('tgDone').hidden = !tg.linked;
+    if (tg.code) $('tgCode').textContent = '/start ' + tg.code;
+  }
   if (rec) {
     painting = true;
     $('mic').checked = !!rec.audio;
@@ -93,6 +99,33 @@ document.querySelectorAll('#signal button').forEach(b => b.addEventListener('cli
   document.querySelectorAll('#signal button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
   await api('/api/recorder/views', {signal: b.dataset.s}); poll();
 }));
+$('sentryOn').addEventListener('change', async e => { if (!painting) { await api('/api/sentry', {on: e.target.checked}); poll(); } });
+$('snap').addEventListener('click', async () => {
+  $('snap').textContent = 'מצלם…';
+  try {
+    const r = await fetch('/api/snapshot');
+    if (!r.ok) { const j = await r.json().catch(() => ({})); hint(j.error || 'לא הצליח'); }
+    else { const img = $('snapImg'); img.src = URL.createObjectURL(await r.blob()); img.hidden = false; }
+  } finally { $('snap').textContent = 'תמונה עכשיו מכל המצלמות'; }
+});
+async function loadEvents() {
+  const r = await api('/api/events'); const ul = $('events');
+  if (!r.events || !r.events.length) return;
+  ul.textContent = '';
+  for (const e of r.events.slice(0, 10)) {
+    const li = document.createElement('li');
+    const a = document.createElement('span'); a.textContent = 'תנועה ליד הרכב';
+    const d = document.createElement('span'); d.className = 'v';
+    d.textContent = new Date(e.t).toLocaleString('he-IL', {day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'});
+    li.append(a, d); ul.append(li);
+  }
+}
+$('tgSave').addEventListener('click', async () => {
+  const r = await api('/api/telegram', {token: $('tgToken').value});
+  if (r.error) hint(r.error); else { $('tgToken').value = ''; poll(); }
+});
+$('tgTest').addEventListener('click', async () => { const r = await api('/api/telegram/test', {}); hint(r.error || 'נשלח'); });
+$('tgUnlink').addEventListener('click', async () => { await api('/api/telegram', {unlink: true}); poll(); });
 $('stop').addEventListener('click', () => { $('confirm').hidden = false; });
 $('stopNo').addEventListener('click', () => { $('confirm').hidden = true; });
 $('confirm').addEventListener('click', e => { if (e.target === $('confirm')) $('confirm').hidden = true; });

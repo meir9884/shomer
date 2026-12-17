@@ -1,6 +1,9 @@
 package com.shomer.core.camera
 
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
 import android.graphics.SurfaceTexture
+import android.media.ImageReader
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
@@ -165,8 +168,13 @@ class RecorderModule : Module, RecorderControl {
         return if (n == 0) "אין עדיין הקלטה לשמור" else "נשמר: ${n} קטעים (כ-${n * config.segmentSeconds / 60} דקות)"
     }
 
-    private fun moveToSaved(f: File, st: Storage): Boolean {
-        val dest = File(st.saved, f.parentFile?.name + "_" + f.name)
+    private fun moveToSaved(f: File, st: Storage): Boolean = moveTo(f, st.saved)
+
+    private val eventWhenClosed = java.util.Collections.synchronizedSet(HashSet<File>())
+
+    private fun moveTo(f: File, dir: File): Boolean {
+        dir.mkdirs()
+        val dest = File(dir, f.parentFile?.name + "_" + f.name)
         val ok = f.renameTo(dest)
         File(f.path.removeSuffix(".mp4") + ".jsonl").renameTo(File(dest.path.removeSuffix(".mp4") + ".jsonl"))
         return ok
@@ -175,12 +183,118 @@ class RecorderModule : Module, RecorderControl {
     // ---------- decisions ----------
 
     private fun wanted(v: VehicleState, health: Health): Boolean =
-        v.power.on && !(config.releaseOnReverse && v.reversing) && health.level != Level.CRITICAL
+        health.level != Level.CRITICAL &&
+            (v.power.on && !(config.releaseOnReverse && v.reversing) || sentryWanted(v))
+
+    // ---------- Sentry (parked) ----------
+
+    /** When the car was switched off (0 = it is on or unknown). */
+    private var parkedSince = 0L
+    /** The car powered the cameras down while parked: wait for the next switch-on. */
+    private var cameraLost = false
+    @Volatile private var eventUntil = 0L
+    @Volatile private var eventCam = ""
+    private var lastAlertAt = 0L
+    private var lastProbeAt = 0L
+    private var motion: Motion? = null
+    private var motionReader: ImageReader? = null
+    private var motionProbe: GridRenderer.Probe? = null
+    private var motionThread: HandlerThread? = null
+    private val snapWaiters = java.util.concurrent.CopyOnWriteArrayList<(ByteArray?) -> Unit>()
+    private var snapProbe: GridRenderer.Probe? = null
+    private var snapReader: ImageReader? = null
+    private var snapNeeded = false
+    private var sentryOverAnnounced = false
+
+    private fun parked(v: VehicleState) = v.power == com.shomer.core.vehicle.Power.OFF || v.power == com.shomer.core.vehicle.Power.ACCESSORY
+
+    private fun sentryWanted(v: VehicleState): Boolean {
+        if (!config.sentry || !parked(v) || cameraLost || parkedSince == 0L) return false
+        return SystemClock.elapsedRealtime() - parkedSince < config.sentryHours * 3_600_000L
+    }
+
+    private fun inEvent() = SystemClock.elapsedRealtime() < eventUntil
+
+    private fun trackPower(v: VehicleState) {
+        if (parked(v)) {
+            if (parkedSince == 0L) {
+                parkedSince = SystemClock.elapsedRealtime()
+                sentryOverAnnounced = false
+                if (config.sentry) core.notifier?.send("🅿️ הרכב כבוי. Sentry פעיל ל-${config.sentryHours} שעות.")
+            }
+        } else if (v.power.on) {
+            parkedSince = 0L; cameraLost = false; eventUntil = 0L
+        }
+        if (config.sentry && parkedSince != 0L && !sentryOverAnnounced &&
+            SystemClock.elapsedRealtime() - parkedSince >= config.sentryHours * 3_600_000L) {
+            sentryOverAnnounced = true
+            core.notifier?.send("Sentry הסתיים אחרי ${config.sentryHours} שעות חניה, כדי לשמור על המצבר.")
+        }
+    }
+
+    private fun startMotion(s: Session) {
+        if (motionReader != null) return
+        val t = HandlerThread("mod-recorder-motion").apply { start() }
+        motionThread = t
+        val m = Motion(); motion = m
+        val reader = ImageReader.newInstance(Motion.W, Motion.H, PixelFormat.RGBA_8888, 2)
+        val luma = IntArray(Motion.W * Motion.H)
+        reader.setOnImageAvailableListener({ r ->
+            val img = try { r.acquireLatestImage() } catch (_: Throwable) { null } ?: return@setOnImageAvailableListener
+            try {
+                val pl = img.planes[0]; val buf = pl.buffer; val rs = pl.rowStride; val ps = pl.pixelStride
+                for (y in 0 until Motion.H) for (x in 0 until Motion.W) {
+                    val o = y * rs + x * ps
+                    val rr = buf.get(o).toInt() and 255; val gg = buf.get(o + 1).toInt() and 255; val bb = buf.get(o + 2).toInt() and 255
+                    luma[y * Motion.W + x] = (rr * 77 + gg * 150 + bb * 29) shr 8
+                }
+            } finally { img.close() }
+            val look = m.look(luma)
+            if (look.cam >= 0) h?.post { onMotion(look.cam, look.share[look.cam]) }
+        }, Handler(t.looper))
+        motionReader = reader
+        motionProbe = GridRenderer.Probe(reader.surface, Motion.W, Motion.H)
+        Log.i(TAG, "sentry: watching for motion")
+    }
+
+    private fun stopMotion(s: Session?) {
+        motionProbe?.let { p -> try { s?.renderer?.releaseProbe(p) } catch (_: Throwable) {} }
+        motionProbe = null
+        try { motionReader?.close() } catch (_: Throwable) {}
+        motionReader = null
+        motionThread?.quitSafely(); motionThread = null
+        motion = null
+    }
+
+    /** Motion confirmed on one camera (module thread). */
+    private fun onMotion(tile: Int, share: Float) {
+        val s = session ?: return
+        if (!parked(core.vehicle.value)) return
+        val now = SystemClock.elapsedRealtime()
+        val name = Motion.TILE_NAMES[tile]
+        val fresh = !inEvent()
+        eventUntil = now + config.eventSeconds * 1000L
+        if (!fresh) return
+        eventCam = name
+        Log.i(TAG, "sentry event: motion at the $name camera (${"%.1f".format(share * 100)}%)")
+        // Keep this segment and the one before it (the quiet minutes leading up to the event).
+        val st = storage
+        if (st != null) {
+            lastClosed?.takeIf { it.exists() }?.let { moveTo(it, st.events) }
+            s.encoder.currentFile?.let { eventWhenClosed += it }
+        }
+        if (now - lastAlertAt > ALERT_GAP_MS) {
+            lastAlertAt = now
+            val when_ = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+            snapshot { jpg -> core.notifier?.send("🚨 תנועה ליד הרכב · מצלמה $name · $when_", jpg) }
+        }
+    }
 
     private fun decide() {
         val handler = h ?: return
         val v = core.vehicle.value
         val health = core.health.value
+        trackPower(v)
         if (v.gear != lastGear) { lastGear = v.gear; gearChangedAt = SystemClock.elapsedRealtime() }
         updateView(v)
         val want = wanted(v, health)
@@ -211,6 +325,8 @@ class RecorderModule : Module, RecorderControl {
                     })
                 }
                 status = when {
+                    !v.power.on && cameraLost -> "חונה: הרכב כיבה את המצלמות"
+                    !v.power.on && config.sentry && parkedSince != 0L -> "Sentry הסתיים (מגבלת שעות)"
                     !v.power.on -> "ממתין (הרכב כבוי)"
                     v.reversing -> "מושהה ברוורס"
                     else -> "מושהה: עומס על המערכת"
@@ -381,7 +497,7 @@ class RecorderModule : Module, RecorderControl {
             st.makeRoom()
             val encoder = SegmentEncoder(
                 GridRenderer.GRID_W, GridRenderer.GRID_H, config.fps, config.bitrateMbps * 1_000_000,
-                nextFile = { st.makeRoom(); st.newSegment() },
+                nextFile = { st.makeRoom(); st.newSegment(parked = !core.vehicle.value.power.on) },
                 onClosed = { f, n -> segmentClosed(f, n) },
             )
             encoder.audioWanted = config.audio && audio != null
@@ -412,7 +528,10 @@ class RecorderModule : Module, RecorderControl {
     private fun segmentClosed(f: File, frames: Int) {
         Log.i(TAG, "saved ${f.name}: $frames frames, ${f.length() / 1024 / 1024}MB")
         val st = storage
-        if (st != null && saveWhenClosed.remove(f)) {
+        if (st != null && eventWhenClosed.remove(f)) {
+            moveTo(f, st.events)
+            Log.i(TAG, "kept ${f.name} in events/")
+        } else if (st != null && saveWhenClosed.remove(f)) {
             moveToSaved(f, st)
             Log.i(TAG, "kept ${f.name} in saved/")
         } else {
@@ -423,6 +542,8 @@ class RecorderModule : Module, RecorderControl {
     private fun endSession(reason: String) {
         val s = session ?: return
         hideView()
+        stopMotion(s)
+        finishSnapshot(s, null)
         session = null
         h?.removeCallbacks(tick)
         val t0 = SystemClock.elapsedRealtime()
@@ -445,14 +566,21 @@ class RecorderModule : Module, RecorderControl {
     private fun onFrame() {
         val s = session ?: return
         val now = System.nanoTime()
-        val fps = if (core.health.value.level == Level.STRAINED) minOf(config.fps, 10) else config.fps
+        val fps = currentFps()
         val interval = 1_000_000_000L / fps
         // Steady budget: the next frame is due one interval after the last one was due (not after it was
         // drawn), so picking from the camera's ~25 fps averages exactly the target rate.
         val draw = now >= s.lastDrawNs
         if (draw) s.lastDrawNs = maxOf(s.lastDrawNs + interval, now - interval)
         try {
-            val overlayOk = s.renderer.frame(s.texture, draw, now)
+            val probes = ArrayList<GridRenderer.Probe>(2)
+            if (parked(core.vehicle.value)) {
+                if (motionReader == null) startMotion(s)
+                val t = SystemClock.elapsedRealtime()
+                if (t - lastProbeAt >= PROBE_MS) { lastProbeAt = t; motionProbe?.let { probes += it } }
+            } else if (motionReader != null) stopMotion(s)
+            if (snapNeeded) { snapNeeded = false; snapProbe?.let { probes += it } }
+            val overlayOk = s.renderer.frame(s.texture, draw, now, probes)
             val shown = viewShown
             if (!overlayOk && shown != null) {
                 // Closed with X or a double tap: stays closed until its reason ends (leaving R, signal off).
@@ -511,6 +639,15 @@ class RecorderModule : Module, RecorderControl {
             if (config.audio && a != null && !a.connected &&
                 SystemClock.elapsedRealtime() - s.audioAskedAt > 30_000) askAudio(s)
 
+            if (SystemClock.elapsedRealtime() - s.lastFrameAt > 10_000 && parked(v)) {
+                // The car powers its cameras down some time after switch-off: that's normal, not a fault.
+                Log.i(TAG, "sentry: the car stopped the cameras while parked")
+                cameraLost = true
+                core.notifier?.send("Sentry נעצר: הרכב כיבה את המצלמות בחניה.")
+                endSession("cameras off while parked")
+                decide()
+                return
+            }
             if (SystemClock.elapsedRealtime() - s.lastFrameAt > 10_000) {
                 Log.w(TAG, "no camera frames for 10s")
                 endSession("camera stalled")
@@ -519,18 +656,95 @@ class RecorderModule : Module, RecorderControl {
             }
 
             val mins = (SystemClock.elapsedRealtime() - s.startedAt) / 60_000
-            val fps = if (core.health.value.level == Level.STRAINED) minOf(config.fps, 10) else config.fps
+            val fps = currentFps()
+            s.encoder.setBitrate(if (parked(v) && !inEvent()) config.bitrateMbps * 250_000 else config.bitrateMbps * 1_000_000)
             val mic = when {
                 !config.audio -> "בלי קול"
                 a?.connected == true && System.currentTimeMillis() - a.lastSampleAt < 3_000 -> "עם קול"
                 else -> "קול: מתחבר"
             }
-            status = "מקליט ${mins}ד׳ · ${fps}fps · $mic · ${if (storage?.isCard == true) "כרטיס" else "פנימי"} ${storage?.freeGb()}GB פנוי"
+            status = if (parked(v)) {
+                val left = (config.sentryHours * 60 - (SystemClock.elapsedRealtime() - parkedSince) / 60_000).coerceAtLeast(0)
+                if (inEvent()) "Sentry: אירוע במצלמה $eventCam · מקליט ${fps}fps" else "Sentry: שומר · עוד ${left / 60}:${"%02d".format(left % 60)} שע׳"
+            } else "מקליט ${mins}ד׳ · ${fps}fps · $mic · ${if (storage?.isCard == true) "כרטיס" else "פנימי"} ${storage?.freeGb()}GB פנוי"
             h?.postDelayed(this, 1000)
         }
     }
 
+    private fun currentFps(): Int {
+        val v = core.vehicle.value
+        if (parked(v) && !inEvent()) return 1
+        return if (core.health.value.level == Level.STRAINED) minOf(config.fps, 10) else config.fps
+    }
+
+    // ---------- Sentry control (any thread) ----------
+
+    override val sentryOn get() = config.sentry
+
+    override fun setSentry(on: Boolean) {
+        config = config.copy(sentry = on).also { it.save(configFile) }
+        h?.post { if (on) { cameraLost = false; sentryOverAnnounced = false; if (parked(core.vehicle.value)) parkedSince = SystemClock.elapsedRealtime() }; decide() }
+    }
+
+    override val sentryState: String get() = when {
+        !config.sentry -> "כבוי"
+        !parked(core.vehicle.value) -> "יופעל כשהרכב ייכבה"
+        inEvent() -> "אירוע: מצלמה $eventCam"
+        session != null -> "שומר"
+        cameraLost -> "נעצר: המצלמות כבויות"
+        else -> "הסתיים"
+    }
+
+    override fun events(limit: Int): List<Triple<String, Long, String>> {
+        val dir = storage?.events ?: return emptyList()
+        return dir.listFiles { f -> f.name.endsWith(".mp4") }.orEmpty()
+            .sortedByDescending { it.lastModified() }.take(limit)
+            .map { Triple(it.name, it.lastModified(), "") }
+    }
+
+    override fun snapshot(done: (ByteArray?) -> Unit) {
+        val handler = h ?: return done(null)
+        snapWaiters += done
+        handler.post {
+            val s = session ?: return@post finishSnapshot(null, null)
+            if (snapReader != null) return@post // one already on its way
+            val reader = ImageReader.newInstance(SNAP_W, SNAP_H, PixelFormat.RGBA_8888, 1)
+            val t = HandlerThread("mod-recorder-snap").apply { start() }
+            reader.setOnImageAvailableListener({ r ->
+                val jpg = try {
+                    r.acquireLatestImage()?.use { img ->
+                        val pl = img.planes[0]
+                        val padded = pl.rowStride / pl.pixelStride
+                        val bmp = Bitmap.createBitmap(padded, SNAP_H, Bitmap.Config.ARGB_8888)
+                        bmp.copyPixelsFromBuffer(pl.buffer)
+                        val crop = Bitmap.createBitmap(bmp, 0, 0, SNAP_W, SNAP_H)
+                        java.io.ByteArrayOutputStream().also { o -> crop.compress(Bitmap.CompressFormat.JPEG, 82, o); bmp.recycle(); crop.recycle() }.toByteArray()
+                    }
+                } catch (e: Throwable) { Log.w(TAG, "snapshot failed: ${e.message}"); null }
+                h?.post { finishSnapshot(session, jpg) }
+                t.quitSafely()
+            }, Handler(t.looper))
+            snapReader = reader
+            snapProbe = GridRenderer.Probe(reader.surface, SNAP_W, SNAP_H)
+            snapNeeded = true
+            handler.postDelayed({ if (snapReader === reader) finishSnapshot(session, null) }, 5_000)
+        }
+    }
+
+    private fun finishSnapshot(s: Session?, jpg: ByteArray?) {
+        snapProbe?.let { p -> try { (s ?: session)?.renderer?.releaseProbe(p) } catch (_: Throwable) {} }
+        snapProbe = null; snapNeeded = false
+        try { snapReader?.close() } catch (_: Throwable) {}
+        snapReader = null
+        val waiting = snapWaiters.toList(); snapWaiters.clear()
+        if (waiting.isNotEmpty()) ui.execute { waiting.forEach { try { it(jpg) } catch (_: Throwable) {} } }
+    }
+
     companion object {
+        private const val PROBE_MS = 333L
+        private const val ALERT_GAP_MS = 120_000L
+        private const val SNAP_W = 1280
+        private const val SNAP_H = 960
         private const val TAG = "Recorder"
         private const val QUIET_MS = 3_000L
         private val STAMP = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)

@@ -33,6 +33,8 @@ class MainActivity : Activity() {
     private lateinit var modules: TextView
     private lateinit var hint: TextView
     private lateinit var mic: Switch
+    private lateinit var sentry: Switch
+    private lateinit var sentryState: TextView
     private lateinit var viewRows: LinearLayout
     /** Current camera-view settings: key → selected value ("on"/"off", "side"/"rear"/"off"). */
     private val viewValues = mutableMapOf("reverse" to "on", "guides" to "on", "signal" to "side", "sensors" to "on")
@@ -55,6 +57,8 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.stop).setOnClickListener { act(R.string.st_stopping) { control.stop() } }
         findViewById<Button>(R.id.pin).setOnClickListener { askPin() }
         mic = findViewById(R.id.mic)
+        sentry = findViewById(R.id.sentry)
+        sentryState = findViewById(R.id.sentryState)
         viewRows = findViewById(R.id.views)
         addViewRow("reverse", R.string.v_reverse, listOf("on" to R.string.o_on, "off" to R.string.o_off))
         addViewRow("guides", R.string.v_guides, listOf("on" to R.string.o_on, "off" to R.string.o_off))
@@ -68,6 +72,10 @@ class MainActivity : Activity() {
         }
         mic.setOnCheckedChangeListener { _, on ->
             if (!painting) io.execute { control.call("/api/recorder/audio", JSONObject().put("on", on)); main.post { refresh() } }
+        }
+
+        sentry.setOnCheckedChangeListener { _, on ->
+            if (!painting) io.execute { control.call("/api/sentry", JSONObject().put("on", on)); main.post { refresh() } }
         }
 
         localIp()?.let { hint.text = getString(R.string.dashboard_hint, it) }
@@ -144,7 +152,9 @@ class MainActivity : Activity() {
         s.optJSONObject("recorder")?.let { r ->
             painting = true
             mic.isChecked = r.optBoolean("audio", true)
+            sentry.isChecked = r.optBoolean("sentry", false)
             painting = false
+            sentryState.text = r.optString("sentryState", "—")
             viewValues["reverse"] = if (r.optBoolean("reverseView", true)) "on" else "off"
             viewValues["signal"] = r.optString("signalView", "side")
             viewValues["guides"] = if (r.optBoolean("guides", true)) "on" else "off"

@@ -73,3 +73,8 @@ background:rgba(255,255,255,.95)}
 .grab{width:40px;height:5px;border-radius:99px;background:rgba(17,24,39,.22);margin:0 auto 12px}
 .sheet .sec{margin:4px 0 14px}
 .btns{display:flex;gap:10px}.btns>*{flex:1}
+
+input.txt{font-size:16px;letter-spacing:0;text-align:left;direction:ltr;height:46px}
+#snapImg{width:100%;border-radius:12px;border:1px solid var(--line);margin-top:4px}
+.tip{background:#eef6ff;color:#1e3a8a;border-radius:10px;padding:10px 12px;font-size:14px;margin:0}
+.tip b{font-size:18px;user-select:all}

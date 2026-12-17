@@ -49,6 +49,34 @@
       <label class="row"><span>הקלטת קול מהתא</span><input type="checkbox" class="sw" id="mic"></label>
     </div>
 
+    <div class="panel glass" id="sentry" hidden>
+      <h2>Sentry · שמירה בחניה</h2>
+      <p class="sec" id="sentryState">—</p>
+      <label class="row"><span>לשמור על הרכב כשהוא כבוי</span><input type="checkbox" class="sw" id="sentryOn"></label>
+      <div class="row col">
+        <button class="btn" id="snap" type="button">תמונה עכשיו מכל המצלמות</button>
+        <img id="snapImg" alt="תמונה מהמצלמות" hidden>
+      </div>
+      <h3 style="margin-top:6px">אירועים אחרונים</h3>
+      <ul class="list" id="events"><li class="muted">אין עדיין אירועים</li></ul>
+    </div>
+
+    <div class="panel glass" id="tg" hidden>
+      <h2>התראות לטלגרם</h2>
+      <div id="tgSetup">
+        <p class="sec">1. בטלגרם, פתחו את <b>@BotFather</b>, שלחו <span class="num">/newbot</span> ובחרו שם.<br>2. העתיקו לכאן את הטוקן שהוא נותן.</p>
+        <input id="tgToken" class="txt" placeholder="123456789:AA…" autocomplete="off" spellcheck="false">
+        <button class="primary" id="tgSave" type="button">חיבור</button>
+      </div>
+      <div id="tgLink" hidden>
+        <p class="tip">שלחו לבוט שלכם בטלגרם את ההודעה:<br><b class="num" id="tgCode"></b></p>
+      </div>
+      <div id="tgDone" hidden>
+        <p class="sec">מקושר ✅ התראות על תנועה ליד הרכב יגיעו לטלגרם, עם תמונה.</p>
+        <div class="btns"><button class="btn" id="tgTest" type="button">שליחת בדיקה</button><button class="btn" id="tgUnlink" type="button">ניתוק</button></div>
+      </div>
+    </div>
+
     <div class="panel glass" id="views" hidden>
       <h2>תצוגות מצלמה</h2>
       <p class="sec">תמונה מלאה, בלי חיתוך, במקום התצוגה של BYD</p>
