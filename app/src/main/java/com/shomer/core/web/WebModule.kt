@@ -136,6 +136,14 @@ class WebModule : Module {
                 else Response.error(409, res.message)
             }
 
+            r.path == "/api/trips" -> Response.json((core.trips?.history() ?: JSONObject()).toString())
+
+            r.path == "/api/energy" && r.method == "POST" -> {
+                val b = jsonBody(r)
+                core.trips?.setConf(b.optDouble("battery_kwh").takeIf { !it.isNaN() }, b.optDouble("price_kwh").takeIf { !it.isNaN() })
+                Response.json("{\"ok\":true}")
+            }
+
             r.path == "/api/climate" -> Response.json(core.controls.climate().toString())
 
             r.path == "/api/sentry" && r.method == "POST" -> {
@@ -240,6 +248,9 @@ class WebModule : Module {
                 .put("signalView", it.views.second).put("sensorView", it.views.third).put("guides", it.guidesOn)
                 .put("sentry", it.sentryOn).put("sentryState", it.sentryState) })
             .put("telegram", core.telegram?.state)
+            .put("car", core.stats.value.let { st -> JSONObject().put("soc", if (st.socPct.isNaN()) null else st.socPct)
+                .put("evRange", st.evRangeKm).put("fuel", st.fuelPct).put("odo", if (st.odometerKm.isNaN()) null else st.odometerKm)
+                .put("volt12", if (st.volt12.isNaN()) null else st.volt12).put("tyres", JSONArray(st.tyres)) })
     }
 
     private fun asset(core: Core, path: String): Response {

@@ -112,6 +112,7 @@ class RecorderModule : Module, RecorderControl {
         steerThread = Thread({ steerLoop() }, "mod-recorder-steer").apply { isDaemon = true; start() }
         unsubscribe += core.vehicle.observe { handler.post { decide() } }
         unsubscribe += core.health.observe { handler.post { decide() } }
+        unsubscribe += core.stats.observe { handler.post { decide() } }
         handler.post { decide() }
     }
 
@@ -209,9 +210,12 @@ class RecorderModule : Module, RecorderControl {
     private fun parked(v: VehicleState) = v.power == com.shomer.core.vehicle.Power.OFF || v.power == com.shomer.core.vehicle.Power.ACCESSORY
 
     private fun sentryWanted(v: VehicleState): Boolean {
-        if (!config.sentry || !parked(v) || cameraLost || parkedSince == 0L) return false
+        if (!config.sentry || !parked(v) || cameraLost || parkedSince == 0L || lowVoltage) return false
         return SystemClock.elapsedRealtime() - parkedSince < config.sentryHours * 3_600_000L
     }
+
+    /** Latched when the 12V battery reads under [LOW_VOLT] while parked; cleared at the next switch-on. */
+    private var lowVoltage = false
 
     private fun inEvent() = SystemClock.elapsedRealtime() < eventUntil
 
@@ -223,7 +227,13 @@ class RecorderModule : Module, RecorderControl {
                 if (config.sentry) core.notifier?.send("🅿️ הרכב כבוי. Sentry פעיל ל-${config.sentryHours} שעות.")
             }
         } else if (v.power.on) {
-            parkedSince = 0L; cameraLost = false; eventUntil = 0L
+            parkedSince = 0L; cameraLost = false; eventUntil = 0L; lowVoltage = false
+        }
+        val volt = core.stats.value.volt12
+        if (parkedSince != 0L && !lowVoltage && !volt.isNaN() && volt < LOW_VOLT) {
+            lowVoltage = true
+            Log.w(TAG, "sentry: 12V battery at $volt V, stopping to protect it")
+            if (config.sentry) core.notifier?.send("🔋 מצבר ה-12V ירד ל-${"%.1f".format(volt)}V. Sentry נעצר כדי לשמור עליו.")
         }
         if (config.sentry && parkedSince != 0L && !sentryOverAnnounced &&
             SystemClock.elapsedRealtime() - parkedSince >= config.sentryHours * 3_600_000L) {
@@ -743,6 +753,7 @@ class RecorderModule : Module, RecorderControl {
 
     companion object {
         private const val PROBE_MS = 333L
+        private const val LOW_VOLT = 11.9
         private const val ALERT_GAP_MS = 120_000L
         private const val SNAP_W = 1280
         private const val SNAP_H = 960

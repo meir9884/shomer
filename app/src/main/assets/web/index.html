@@ -36,6 +36,7 @@
     <div class="seg tabs" id="tabs">
       <button type="button" data-tab="home" aria-pressed="true">בית</button>
       <button type="button" data-tab="lib" aria-pressed="false">הקלטות</button>
+      <button type="button" data-tab="trips" aria-pressed="false">נסיעות</button>
       <button type="button" data-tab="live" aria-pressed="false">חי</button>
     </div>
 
@@ -46,6 +47,33 @@
         <button type="button" data-k="days" aria-pressed="false">כל ההקלטות</button>
       </div>
       <div class="panel glass" style="margin-top:12px"><ul class="list clips" id="clips"><li class="muted">טוען…</li></ul></div>
+    </div>
+
+    <div id="tab-trips" hidden>
+      <div class="me">
+        <span class="lbl">7 הימים האחרונים</span>
+        <div class="pair" style="grid-template-columns:repeat(3,1fr)">
+          <div><span class="lbl">נסיעות</span><b class="num" id="wTrips">—</b></div>
+          <div><span class="lbl">ק״מ</span><b class="num" id="wKm">—</b></div>
+          <div><span class="lbl">עלות טעינה</span><b class="num" id="wCost">—</b></div>
+        </div>
+      </div>
+      <div class="panel glass">
+        <h3>הרכב עכשיו</h3>
+        <ul class="list" id="carNow"></ul>
+      </div>
+      <div class="panel glass">
+        <h3>נסיעות אחרונות</h3>
+        <ul class="list" id="tripList"><li class="muted">עוד אין נסיעות. הן יופיעו כאן אחרי הנסיעה הבאה.</li></ul>
+      </div>
+      <div class="panel glass">
+        <h3>טעינות</h3>
+        <ul class="list" id="chargeList"><li class="muted">עוד אין טעינות</li></ul>
+        <div class="row"><span>קיבולת סוללה (קוט״ש)</span><input class="txt small" id="capKwh" inputmode="decimal"></div>
+        <div class="row"><span>מחיר לקוט״ש (₪)</span><input class="txt small" id="priceKwh" inputmode="decimal"></div>
+        <button class="btn" id="saveEnergy" type="button" style="width:100%;margin-top:6px">שמירה</button>
+        <p class="foot">ההערכה לפי אחוזי הסוללה שהרכב מדווח. ברירת מחדל: 26.6 קוט״ש, 0.64 ₪ (תעריף ביתי כולל מע״מ).</p>
+      </div>
     </div>
 
     <div id="tab-live" hidden>

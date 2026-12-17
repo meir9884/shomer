@@ -146,10 +146,11 @@ let lib = null, kind = 'events', liveT = 0;
 
 function tab(name) {
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === name)));
-  for (const t of ['home', 'lib', 'live']) $('tab-' + t).hidden = t !== name;
+  for (const t of ['home', 'lib', 'trips', 'live']) $('tab-' + t).hidden = t !== name;
   clearTimeout(liveT);
   if (name === 'lib') loadLib();
   if (name === 'live') live();
+  if (name === 'trips') window.loadTrips && window.loadTrips();
 }
 document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => tab(b.dataset.tab)));
 
@@ -285,4 +286,40 @@ document.querySelectorAll('#car [data-seat]').forEach(seg => seg.querySelectorAl
 })));
 $('wheelHeat').addEventListener('change', e => control('wheel_heat', e.target.checked ? 1 : 0));
 setTimeout(climate, 800);
+}
+
+// ---------- trips & charging ----------
+{
+const $ = id => document.getElementById(id);
+const day = t => new Date(t).toLocaleString('he-IL', {weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'});
+const dur = ms => { const m = Math.round(ms / 60000); return m < 60 ? m + ' דק׳' : Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0') + ' שע׳'; };
+function li(a, b) { const l = document.createElement('li'); const x = document.createElement('span'); x.textContent = a; const y = document.createElement('span'); y.className = 'v'; y.textContent = b; l.append(x, y); return l; }
+window.loadTrips = async function () {
+  const [h, s] = await Promise.all([fetch('/api/trips').then(r => r.json()).catch(() => ({})), fetch('/api/status').then(r => r.json()).catch(() => ({}))]);
+  const week = Date.now() - 7 * 864e5;
+  const trips = h.trips || [], charges = h.charges || [];
+  const wt = trips.filter(t => t.start > week);
+  $('wTrips').textContent = wt.length;
+  $('wKm').textContent = Math.round(wt.reduce((a, t) => a + (t.km || 0), 0));
+  $('wCost').textContent = '₪' + Math.round(charges.filter(c => c.start > week).reduce((a, c) => a + (c.cost || 0), 0));
+  const c = s.car || {}, cn = $('carNow'); cn.textContent = '';
+  if (c.soc != null) cn.append(li('סוללה', Math.round(c.soc) + '%' + (c.evRange >= 0 ? ' · ' + c.evRange + ' ק״מ' : '')));
+  if (c.fuel >= 0) cn.append(li('דלק', c.fuel + '%'));
+  if (c.odo != null) cn.append(li('מד אוץ', Math.round(c.odo).toLocaleString('he-IL') + ' ק״מ'));
+  if (c.volt12 != null) cn.append(li('מצבר 12V', c.volt12.toFixed(1) + 'V' + (c.volt12 < 12.0 ? ' · נמוך' : '')));
+  if (c.tyres && c.tyres.some(x => x > 0)) cn.append(li('צמיגים (ק-ש, ק-י, א-ש, א-י)', c.tyres.join(' · ')));
+  if (!cn.children.length) cn.append(li('אין עדיין נתונים מהרכב', ''));
+  const tl = $('tripList');
+  if (trips.length) { tl.textContent = ''; trips.slice(0, 30).forEach(t => {
+    const used = t.soc0 != null && t.soc1 != null ? ' · ' + Math.round(t.soc0 - t.soc1) + '% סוללה' : '';
+    tl.append(li(day(t.start), t.km + ' ק״מ · ' + dur(t.end - t.start) + used));
+  }); }
+  const cl = $('chargeList');
+  if (charges.length) { cl.textContent = ''; charges.slice(0, 20).forEach(ch => cl.append(li(day(ch.start), '+' + ch.addedPct + '% · ' + ch.kwh + ' קוט״ש · ₪' + ch.cost))); }
+  $('capKwh').value = h.battery_kwh || 26.6; $('priceKwh').value = h.price_kwh || 0.64;
+};
+$('saveEnergy').addEventListener('click', async () => {
+  await fetch('/api/energy', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({battery_kwh: +$('capKwh').value, price_kwh: +$('priceKwh').value})});
+  window.loadTrips();
+});
 }
