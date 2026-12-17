@@ -25,18 +25,26 @@ jobs:
             echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/shomer.p12"
             echo "SHOMER_KEYSTORE=$RUNNER_TEMP/shomer.p12" >> "$GITHUB_ENV"
           fi
-      - name: Remote-access tunnel (official zrok v2, checksum-pinned)
+      # zrok's own Linux build links glibc and resolves DNS from /etc/resolv.conf: neither exists on Android.
+      # So it is built here from the official source (pinned commit) for Android, with the NDK, so DNS goes
+      # through Android's resolver. The web consoles it embeds are not used by `share`, so they are left empty.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - name: Remote-access tunnel (zrok v2.0.12 built from source for Android)
         run: |
-          V=2.0.12
-          SHA=49f5cce01198f3eeec3b207b0ad24b97b0bffd226957b682df4e2bbdbb669f37
-          T=zrok_${V}_linux_arm64.tar.gz
-          curl -fsSL -o "$RUNNER_TEMP/$T" "https://github.com/openziti/zrok/releases/download/v$V/$T"
-          echo "$SHA  $RUNNER_TEMP/$T" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/zrok" app/src/main/jniLibs/arm64-v8a
-          tar -xzf "$RUNNER_TEMP/$T" -C "$RUNNER_TEMP/zrok"
-          BIN=$(find "$RUNNER_TEMP/zrok" -type f \( -name zrok2 -o -name zrok \) | head -1)
-          test -n "$BIN" && file "$BIN"
-          cp "$BIN" app/src/main/jniLibs/arm64-v8a/libzrok.so
+          COMMIT=dee52cf55e937cc5389e748851592c0d282dcb49
+          git clone --quiet --filter=blob:none https://github.com/openziti/zrok "$RUNNER_TEMP/zrok"
+          cd "$RUNNER_TEMP/zrok" && git checkout --quiet "$COMMIT" && test "$(git rev-parse HEAD)" = "$COMMIT"
+          mkdir -p ui/dist agent/agentUi/dist "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a"
+          echo '<!doctype html>' > ui/dist/index.html; cp ui/dist/index.html agent/agentUi/dist/index.html
+          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          export CC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang"
+          CGO_ENABLED=1 GOOS=android GOARCH=arm64 go build -trimpath \
+            -ldflags "-s -w -X github.com/openziti/zrok/v2/build.Version=v2.0.12 -X github.com/openziti/zrok/v2/build.Hash=${COMMIT:0:8}" \
+            -o "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libzrok.so" ./cmd/zrok2
+          file "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libzrok.so"
       - name: Unit tests
         run: gradle :app:testDebugUnitTest --stacktrace
       - name: Build APK
