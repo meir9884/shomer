@@ -36,8 +36,7 @@ class GridRenderer(target: Surface) {
     private var overlayW = 0
     private var overlayH = 0
     private val rearProgram: Int
-    private val lineProgram: Int
-    private var maxLineWidth = 1f
+    private val guideTexture: Int
     val cameraTexture: Int
     private val gridProgram: Int
     private val textProgram: Int
@@ -78,10 +77,7 @@ class GridRenderer(target: Surface) {
         gridProgram = link(VS, GRID_FS)
         textProgram = link(VS, TEXT_FS)
         rearProgram = link(VS, REAR_FS)
-        lineProgram = link(LINE_VS, LINE_FS)
-        val range = FloatArray(2)
-        GLES20.glGetFloatv(GLES20.GL_ALIASED_LINE_WIDTH_RANGE, range, 0)
-        maxLineWidth = range[1].coerceAtLeast(1f)
+        guideTexture = texture(GLES20.GL_TEXTURE_2D)
         quad = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).apply {
             asFloatBuffer().put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
         }
@@ -116,10 +112,9 @@ class GridRenderer(target: Surface) {
 
     val overlayAttached get() = overlay != null
 
-    /** Guide lines over the rear view (null = none). Built off this thread, swapped in whole. */
-    @Volatile var guides: List<GuideLines.Strip>? = null
-    private val lineBuf: java.nio.FloatBuffer =
-        java.nio.ByteBuffer.allocateDirect(4 * 2 * 400).order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer()
+    /** BYD's guide-line picture for the current steering angle, over the rear view (null = none). */
+    @Volatile var guideImage: Bitmap? = null
+    private var guideUploaded: Bitmap? = null
 
     /** Which camera the on-screen view shows (index in the strip) and whether it is mirrored. */
     @Volatile var overlayCamera = Cam.REAR
@@ -176,36 +171,21 @@ class GridRenderer(target: Surface) {
         GLES20.glUniform1f(GLES20.glGetUniformLocation(rearProgram, "uSlice"), overlayCamera.slice.toFloat())
         GLES20.glUniform1f(GLES20.glGetUniformLocation(rearProgram, "uMirror"), if (overlayMirror) 1f else 0f)
         drawQuad(rearProgram)
-        val g = guides
-        if (g != null && overlayCamera == Cam.REAR) drawGuides(g)
+        val g = guideImage
+        if (g != null && overlayCamera == Cam.REAR) {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, guideTexture)
+            if (g !== guideUploaded) { GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, g, 0); guideUploaded = g }
+            GLES20.glEnable(GLES20.GL_BLEND)
+            // Premultiplied picture over the camera; the window's own alpha stays as it is.
+            GLES20.glBlendFuncSeparate(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA, GLES20.GL_ZERO, GLES20.GL_ONE)
+            GLES20.glUseProgram(textProgram)
+            drawQuad(textProgram)
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
         val ok = EGL14.eglSwapBuffers(display, o)
         EGL14.eglMakeCurrent(display, surface, surface, context)
         if (!ok) { dropOverlay(); return false }
         return true
-    }
-
-    /** Each line twice: a dark edge, then the colour on top, so it reads on bright and dark ground. */
-    private fun drawGuides(strips: List<GuideLines.Strip>) {
-        GLES20.glUseProgram(lineProgram)
-        val pos = GLES20.glGetAttribLocation(lineProgram, "aPos")
-        val color = GLES20.glGetUniformLocation(lineProgram, "uColor")
-        GLES20.glEnableVertexAttribArray(pos)
-        val scale = overlayW / 1100f
-        for (pass in 0..1) {
-            GLES20.glLineWidth(((if (pass == 0) 9f else 5f) * scale).coerceAtMost(maxLineWidth))
-            for (st in strips) {
-                val n = minOf(st.xy.size, lineBuf.capacity())
-                lineBuf.clear(); lineBuf.put(st.xy, 0, n); lineBuf.position(0)
-                if (pass == 0) GLES20.glUniform4f(color, 0f, 0f, 0f, 1f)
-                else when (st.color) {
-                    GuideLines.RED -> GLES20.glUniform4f(color, 0.96f, 0.16f, 0.16f, 1f)
-                    GuideLines.YELLOW -> GLES20.glUniform4f(color, 1f, 0.86f, 0.1f, 1f)
-                    else -> GLES20.glUniform4f(color, 0.2f, 0.9f, 0.3f, 1f)
-                }
-                GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, lineBuf)
-                GLES20.glDrawArrays(GLES20.GL_LINE_STRIP, 0, n / 2)
-            }
-        }
     }
 
     private fun dropOverlay() {
@@ -283,15 +263,6 @@ class GridRenderer(target: Surface) {
                 vec2 uv = vec2((slice + local.x) / 4.0, local.y);
                 gl_FragColor = texture2D(uTex, (uSt * vec4(uv, 0.0, 1.0)).xy);
             }
-        """
-        private const val LINE_VS = """
-            attribute vec2 aPos;
-            void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
-        """
-        private const val LINE_FS = """
-            precision mediump float;
-            uniform vec4 uColor;
-            void main() { gl_FragColor = uColor; }
         """
         // One camera tile of the strip (uSlice 0..3), full frame, optionally mirrored horizontally.
         private const val REAR_FS = """

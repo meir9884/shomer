@@ -12,9 +12,13 @@ from scipy.optimize import least_squares
 import cv2
 
 D = sys.argv[1]
-RAW = json.load(open(f"{D}/lens_rear.json"))["raw"]
+import os
+CAM = os.environ.get("CAM", "rear")
+RAW = json.load(open(f"{D}/lens_{CAM}.json"))["raw"]
 L, OH, W_OUT = 2.765, 1.0, 1.89
-B = np.array([[0, 1, 0], [0, 0, -1], [1, 0, 0]], float)  # ground -> camera nominal (looking back)
+# ground -> camera nominal. Rear: X = backward, image right = car's left (raw tile, not mirrored).
+# Front: X = forward, image right = car's right.
+B = np.array([[0, 1, 0], [0, 0, -1], [1, 0, 0]], float) if CAM == "rear" else np.array([[0, -1, 0], [0, 0, -1], [1, 0, 0]], float)
 
 def rot(pitch, yaw, roll):
     R = lambda v: cv2.Rodrigues(np.array(v, float))[0]
@@ -46,29 +50,35 @@ def to_image(g, h, pitch, yaw, roll):
     P = np.stack([g[:, 0], g[:, 1], np.full(len(g), -h)], 1)
     return kb_project(P @ rot(pitch, yaw, roll).T, *RAW)
 
+YMAX = 820 if CAM == "front" else 700
 data = json.load(open(f"{D}/byd_lines_raw.json"))
 straight = min(data.values(), key=lambda e: abs(e["angle"]))
-lengthwise = np.array(straight["yellow"] + straight["green"]); lengthwise = lengthwise[lengthwise[:, 1] < 700]
-red = np.array(straight["red"]); red = red[red[:, 1] < 700]
+lengthwise = np.array(straight["yellow"] + straight["green"]); lengthwise = lengthwise[lengthwise[:, 1] < YMAX]
+red = np.array(straight["red"]); red = red[red[:, 1] < YMAX]
 
 # ---- step 1: camera pose from the straight lines (h = 1 here, rescaled at the end) ----
+PAIRS = 3 if CAM == "front" else 2
+YMAX = 820 if CAM == "front" else 700   # below this the picture shows our own bumper   # BYD draws three lines a side in front, two at the rear
+
 def res1(q):
-    pitch, yaw, roll, a, b, y0 = q
+    pitch, yaw, roll, y0 = q[:4]; ws = q[4:]
     g = to_ground(lengthwise, 1.0, pitch, yaw, roll)
     Y = g[:, 1] - y0
-    d = np.min(np.abs(Y[:, None] - np.array([a, -a, b, -b])[None]), 1)
+    d = np.min(np.abs(Y[:, None] - np.concatenate([ws, -ws])[None]), 1)
     return np.nan_to_num(d, nan=1.0) / (np.nan_to_num(g[:, 0], nan=1.0) * 0.1 + 0.3)
 
 best = None
 for pitch0 in np.radians([15, 25, 35, 45]):
-    for yaw0 in (-0.1, 0, 0.1):
-        r = least_squares(res1, [pitch0, yaw0, 0, 1.2, 0.9, 0], loss="soft_l1", f_scale=0.05, max_nfev=2000)
+  for scale in (0.8, 1.2, 1.7, 2.4):
+    for yaw0 in (-0.05, 0.05):
+        r = least_squares(res1, [pitch0, yaw0, 0, 0] + [scale * f for f in (1, 0.9, 0.78)][:PAIRS], loss="soft_l1", f_scale=0.05, max_nfev=2000)
         c = np.median(np.abs(r.fun))
         if best is None or c < best[0]: best = (c, r.x)
-pitch, yaw, roll, a, b, y0 = best[1]
-a, b = max(abs(a), abs(b)), min(abs(a), abs(b))
-h = (W_OUT / 2) / a  # outer lines are the car's width
-w_in = 2 * b * h; ylat = y0 * h
+pitch, yaw, roll, y0 = best[1][:4]
+ws = sorted(np.abs(best[1][4:]), reverse=True)
+h = (W_OUT / 2) / ws[0]  # outer lines are the car's width
+widths = [2 * w * h for w in ws]; w_in = widths[1]; ylat = y0 * h
+print("line widths (m):", [round(w, 3) for w in widths])
 g = to_ground(red, h, pitch, yaw, roll)
 cross = g[np.abs(g[:, 1] - ylat) < W_OUT / 2 - 0.15]
 d0 = float(np.nanmedian(cross[:, 0]))
@@ -78,7 +88,8 @@ print(f"camera height {h:.3f} m, pitch {np.degrees(pitch):.1f}°, yaw {np.degree
 print(f"inner width {w_in:.3f} m, red cross at {d0:.2f} m, lines end at {d3:.2f} m")
 # colour sections along the outer lines
 for name in ("red", "yellow", "green"):
-    pts = np.array(straight[name]); pts = pts[pts[:, 1] < 700]
+    pts = np.array(straight[name]).reshape(-1, 2); pts = pts[pts[:, 1] < YMAX]
+    if len(pts) == 0: continue
     gg = to_ground(pts, h, pitch, yaw, roll)
     outer = gg[np.abs(np.abs(gg[:, 1] - ylat) - W_OUT / 2) < 0.08]
     if len(outer): print(f"  outer {name}: {np.nanpercentile(outer[:,0],3):.2f} .. {np.nanpercentile(outer[:,0],97):.2f} m")
@@ -111,14 +122,33 @@ def arc_axle(y, steer, ratio, s0, s1, n, OH):
     q = p[p[:, 0] >= s0]
     return q if len(q) > 1 else p[-2:]
 
+def arc_front(y, steer, ratio, s0, s1, n, OH):
+    """Driving forward: the front-axle point at offset y (OH behind the camera) turns about the ICR on
+    the rear axle line, a wheelbase further back. Shown where it is d0..d3 ahead of the camera."""
+    delta = np.radians(steer / ratio)
+    s = np.linspace(0, OH + s1 + 1.0, n * 2)
+    if abs(delta) < 1e-4:
+        p = np.stack([s - OH, np.full_like(s, y)], 1)
+    else:
+        R = L / np.tan(delta); C = np.array([-OH - L, R])
+        r = np.hypot(L, y - R); phi0 = np.arctan2(y - R, L)
+        phi = phi0 + np.sign(y - R) * s / r
+        p = C + r * np.stack([np.cos(phi), np.sin(phi)], 1)
+    q = p[(p[:, 0] >= s0) & (np.cumsum(np.r_[0, np.linalg.norm(np.diff(p, axis=0), axis=1)]) <= OH + s1 + 0.3)]
+    return q if len(q) > 1 else p[-2:]
+
+OFFSETS = [s * w / 2 for w in widths for s in (1, -1)]
+
 def curves(steer, ratio, oh=OH):
-    return np.concatenate([arc(y + ylat, steer, ratio, d0, d3, OH=oh) for y in (W_OUT / 2, -W_OUT / 2, w_in / 2, -w_in / 2)])
+    if CAM == "front":
+        return np.concatenate([arc_front(y + ylat, steer, ratio, d0, d3, 80, oh) for y in OFFSETS])
+    return np.concatenate([arc(y + ylat, steer, ratio, d0, d3, OH=oh) for y in OFFSETS])
 
 turned = [e for e in data.values() if abs(e["angle"]) > 100]
 def res2(q):
     out = []
     for e in turned:
-        px = np.array(e["yellow"] + e["green"]); px = px[px[:, 1] < 700]
+        px = np.array(e["yellow"] + e["green"]); px = px[px[:, 1] < YMAX]
         m = to_image(curves(e["angle"], q[0], q[1]), h, pitch, yaw, roll)
         d = np.min(np.linalg.norm(px[:, None, :] - m[None, ::2, :], axis=2), 1)
         out.append(d)
@@ -132,10 +162,10 @@ for r0 in (-20, -14, -10, 10, 14, 20):
 ratio, OH = best2[1], best2[2]
 print(f"axle {OH:.2f} m ahead of the camera")
 print(f"steering ratio {ratio:.2f}  (max wheel angle {500/abs(ratio):.1f}°), turned-line median error {best2[0]:.2f}px")
-e1 = np.abs(res1(best[1])); print(f"straight-line fit: median {np.median(e1):.4f}")
+e1 = np.abs(res1(np.array(best[1]))); print(f"straight-line fit: median {np.median(e1):.4f}")
 
-json.dump(dict(h=h, pitch=pitch, yaw=yaw, roll=roll, ylat=ylat, w_out=W_OUT, w_in=w_in, d0=d0, d3=d3,
-               ratio=ratio, wheelbase=L, overhang=OH, lens=RAW), open(f"{D}/guides_rear.json", "w"), indent=1)
+json.dump(dict(widths=widths, h=h, pitch=pitch, yaw=yaw, roll=roll, ylat=ylat, w_out=W_OUT, w_in=w_in, d0=d0, d3=d3,
+               ratio=ratio, wheelbase=L, overhang=OH, lens=RAW), open(f"{D}/guides_{CAM}.json", "w"), indent=1)
 for shot, e in data.items():
     img = cv2.imread(f"{D}/raw_{shot}.png")
     for name, col in (("red", (0, 0, 255)), ("yellow", (0, 255, 255)), ("green", (0, 255, 0))):

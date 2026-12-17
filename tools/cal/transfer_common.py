@@ -1,12 +1,16 @@
 """Shared bits: BYD pane crop (mirrored back to the raw orientation), line masks, feature matches."""
+import os
 import cv2
 import numpy as np
+
+CAM = os.environ.get("CAM", "rear")   # rear: BYD shows it mirrored; front: as is
 
 PANE = (818, 86, 1918, 900)  # BYD reverse pane on the 1920x1080 screen, above its view buttons
 
 def pane(D, shot):
     x0, y0, x1, y1 = PANE
-    return cv2.flip(cv2.imread(f"{D}/{shot}.png")[y0:y1, x0:x1], 1)
+    img = cv2.imread(f"{D}/{shot}.png")[y0:y1, x0:x1]
+    return cv2.flip(img, 1) if CAM == "rear" else img
 
 def line_masks(D, shot):
     hsv = cv2.cvtColor(pane(D, shot), cv2.COLOR_BGR2HSV)

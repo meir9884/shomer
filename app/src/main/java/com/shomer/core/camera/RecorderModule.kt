@@ -335,17 +335,19 @@ class RecorderModule : Module, RecorderControl {
             val d = c.getMethod("getInstance", android.content.Context::class.java).invoke(null, ctx)
             d to c.getMethod("getSteeringWheelValue", Int::class.javaPrimitiveType)
         } catch (t: Throwable) { Log.w(TAG, "steering unavailable: ${t.message}"); null }
-        var last = Double.NaN
+        val atlas = GuideAtlas(core.apkPath, "rear")
+        if (!atlas.available) Log.w(TAG, "no guide-line pictures in the APK")
+        var shown: Int? = null
         while (steerRunning) {
             val s = session
             val showRear = viewShown?.cam == Cam.REAR && config.guides
             if (s != null) {
-                if (!showRear || dev == null) { s.renderer.guides = null; last = Double.NaN }
+                if (!showRear || dev == null) { s.renderer.guideImage = null; shown = null }
                 else {
                     val a = try { (dev.second.invoke(dev.first, 1) as Double) } catch (_: Throwable) { Double.NaN }
-                    if (!a.isNaN() && abs(a) < 800 && (last.isNaN() || abs(a - last) >= 0.5)) {
-                        s.renderer.guides = GuideLines.build(a)
-                        last = a
+                    val bin = if (!a.isNaN() && abs(a) < 800) atlas.nearest(a) else null
+                    if (bin != null && bin != shown) {
+                        atlas.load(bin)?.let { s.renderer.guideImage = it; shown = bin }
                     }
                 }
             }

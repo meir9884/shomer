@@ -34,8 +34,14 @@ def kb_project(v, f, cx, cy, k1, k2):
     rd = th * (1 + k1 * th**2 + k2 * th**4)
     return np.stack([f * rd * np.cos(phi) + cx, f * rd * np.sin(phi) + cy], 1)
 
+import os
+FIX = os.environ.get("FIX_RAW")  # a lens json whose raw f, k1, k2 are kept (same camera model); centre stays free
+FIXED = json.load(open(FIX))["raw"] if FIX else None
+
 def unpack(q):
-    raw = q[0:5]; byd = q[5:10]; rvec = q[10:13]
+    raw = q[0:5].copy(); byd = q[5:10]; rvec = q[10:13]
+    if FIXED is not None:
+        raw[0], raw[3], raw[4] = FIXED[0], FIXED[3], FIXED[4]
     return raw, byd, cv2.Rodrigues(rvec)[0]
 
 def model(q, pb):
@@ -60,7 +66,7 @@ print(f"matches {len(pb)}, inliers {keep.sum()}, median {np.median(err):.2f}px, 
 print("raw  f cx cy k1 k2:", np.round(raw, 4).tolist())
 print("byd  f cx cy k1 k2:", np.round(byd, 4).tolist())
 print("rot (deg):", np.round(np.degrees(cv2.Rodrigues(R)[0].ravel()), 2).tolist())
-json.dump({"raw": raw.tolist(), "byd": byd.tolist(), "R": R.tolist()}, open(f"{D}/lens_rear.json", "w"))
+json.dump({"raw": raw.tolist(), "byd": byd.tolist(), "R": R.tolist()}, open(f"{D}/lens_{tc.CAM}.json", "w"))
 
 out = {}
 for shot, angle in steer.items():
