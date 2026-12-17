@@ -243,8 +243,11 @@ class RecorderModule : Module, RecorderControl {
         }
     }
 
+    private var impact: Impact? = null
+
     private fun startMotion(s: Session) {
         if (motionReader != null) return
+        h?.let { hh -> impact = Impact(hh) { g -> onBump(g) }.takeIf { it.start() } }
         val t = HandlerThread("mod-recorder-motion").apply { start() }
         motionThread = t
         val m = Motion(); motion = m
@@ -268,7 +271,26 @@ class RecorderModule : Module, RecorderControl {
         Log.i(TAG, "sentry: watching for motion")
     }
 
+    /** A knock on the car while parked: always an event, always an alert (module thread). */
+    private fun onBump(g: Float) {
+        val s = session ?: return
+        if (!parked(core.vehicle.value)) return
+        val fresh = !inEvent()
+        eventUntil = SystemClock.elapsedRealtime() + config.eventSeconds * 1000L
+        eventCam = "מכה"
+        core.emit("impact")
+        Log.i(TAG, "sentry: bump ${"%.1f".format(g)} m/s²")
+        if (fresh) {
+            val st = storage
+            if (st != null) { lastClosed?.takeIf { it.exists() }?.let { moveTo(it, st.events) }; s.encoder.currentFile?.let { eventWhenClosed += it } }
+        }
+        lastAlertAt = SystemClock.elapsedRealtime()
+        val when_ = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+        snapshot { jpg -> core.notifier?.send("💥 מכה ברכב · $when_ · עוצמה ${"%.1f".format(g)}", jpg) }
+    }
+
     private fun stopMotion(s: Session?) {
+        impact?.stop(); impact = null
         motionProbe?.let { p -> try { s?.renderer?.releaseProbe(p) } catch (_: Throwable) {} }
         motionProbe = null
         try { motionReader?.close() } catch (_: Throwable) {}

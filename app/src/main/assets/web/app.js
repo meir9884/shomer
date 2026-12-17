@@ -328,7 +328,7 @@ $('saveEnergy').addEventListener('click', async () => {
 {
 const $ = id => document.getElementById(id);
 const WHEN = {car_on: 'הרכב נדלק', car_off: 'הרכב כבה', gear_r: 'שילוב לרוורס', gear_d: 'שילוב ל-D', gear_p: 'שילוב ל-P', sentry_event: 'Sentry זיהה תנועה',
-  low_12v: 'מצבר 12V נמוך', charge_start: 'טעינה התחילה', charge_end: 'טעינה הסתיימה', trip_end: 'נסיעה הסתיימה', speed_over: 'מהירות מעל…'};
+  low_12v: 'מצבר 12V נמוך', charge_start: 'טעינה התחילה', charge_end: 'טעינה הסתיימה', trip_end: 'נסיעה הסתיימה', speed_over: 'מהירות מעל…', impact: 'מכה ברכב בחניה'};
 const DO = {notify: 'הודעה לטלגרם', ac_on: 'הפעלת מזגן', ac_off: 'כיבוי מזגן', ac_temp: 'טמפרטורת מזגן', seat_heat_driver: 'חימום מושב נהג',
   wheel_heat: 'חימום הגה', windows_close: 'סגירת חלונות', windows_vent: 'אוורור חלונות', mirrors_fold: 'קיפול מראות', mirrors_unfold: 'פתיחת מראות',
   save_clip: 'שמירת קליפ', sentry_on: 'הפעלת Sentry', sentry_off: 'כיבוי Sentry'};
@@ -381,4 +381,28 @@ $('rAdd').addEventListener('click', () => {
   rules.push(r); save();
 });
 setTimeout(load, 600);
+}
+
+// ---------- map & logs ----------
+{
+const $ = id => document.getElementById(id);
+let map = null, marker = null;
+async function showMap() {
+  const s = await fetch('/api/status').then(r => r.json()).catch(() => ({}));
+  const l = s.location;
+  if (!l) { $('mapAt').textContent = 'אין עדיין מיקום מהרכב'; return; }
+  $('mapAt').textContent = 'עודכן ' + new Date(l.at).toLocaleString('he-IL', {hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'numeric'}) + ' · דיוק ' + l.acc + ' מ׳';
+  if (!window.maplibregl) return;
+  if (!map) {
+    map = new maplibregl.Map({container: 'map', style: 'https://tiles.openfreemap.org/styles/liberty', center: [l.lon, l.lat], zoom: 15, attributionControl: {compact: true}});
+    marker = new maplibregl.Marker({color: '#111827'}).setLngLat([l.lon, l.lat]).addTo(map);
+  } else { marker.setLngLat([l.lon, l.lat]); map.setCenter([l.lon, l.lat]); }
+}
+const orig = window.loadTrips;
+window.loadTrips = async function () { await orig(); showMap(); };
+$('logsBox').addEventListener('toggle', async () => {
+  if (!$('logsBox').open) return;
+  const j = await fetch('/api/logs').then(r => r.json()).catch(() => ({lines: ['לא הצליח לקרוא']}));
+  $('logs').textContent = (j.lines || []).slice().reverse().join('\n');
+});
 }

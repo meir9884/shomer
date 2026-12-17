@@ -152,6 +152,12 @@ class WebModule : Module {
                 Response.json(JSONObject().put("ok", true).put("count", n).toString())
             }
 
+            r.path == "/api/logs" -> {
+                val f = java.io.File(core.paths.logs, "core.log")
+                val lines = try { f.readLines().takeLast(400) } catch (_: Throwable) { emptyList() }
+                Response.json(JSONObject().put("lines", JSONArray(lines)).toString())
+            }
+
             r.path == "/api/climate" -> Response.json(core.controls.climate().toString())
 
             r.path == "/api/sentry" && r.method == "POST" -> {
@@ -256,6 +262,7 @@ class WebModule : Module {
                 .put("signalView", it.views.second).put("sensorView", it.views.third).put("guides", it.guidesOn)
                 .put("sentry", it.sentryOn).put("sentryState", it.sentryState) })
             .put("telegram", core.telegram?.state)
+            .put("location", core.location.value?.let { JSONObject().put("lat", it.lat).put("lon", it.lon).put("acc", it.accuracyM).put("at", it.at) })
             .put("car", core.stats.value.let { st -> JSONObject().put("soc", if (st.socPct.isNaN()) null else st.socPct)
                 .put("evRange", st.evRangeKm).put("fuel", st.fuelPct).put("odo", if (st.odometerKm.isNaN()) null else st.odometerKm)
                 .put("volt12", if (st.volt12.isNaN()) null else st.volt12).put("tyres", JSONArray(st.tyres)) })
@@ -292,7 +299,7 @@ class WebModule : Module {
 
     companion object {
         const val PORT = 8080
-        const val VERSION = "0.8.0"
+        const val VERSION = "0.9.0"
         private const val TAG = "Web"
     }
 }
