@@ -7,6 +7,8 @@ import android.os.Handler
 import android.os.Looper
 import android.text.InputType
 import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.Switch
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
@@ -30,12 +32,14 @@ class MainActivity : Activity() {
     private lateinit var health: TextView
     private lateinit var modules: TextView
     private lateinit var hint: TextView
-    private lateinit var mic: Button
-    private var micOn = true
-    private lateinit var viewRows: android.widget.LinearLayout
+    private lateinit var mic: Switch
+    private lateinit var viewRows: LinearLayout
     /** Current camera-view settings: key → selected value ("on"/"off", "side"/"rear"/"off"). */
     private val viewValues = mutableMapOf("reverse" to "on", "guides" to "on", "signal" to "side", "sensors" to "on")
-    private val viewButtons = mutableMapOf<String, List<Pair<String, Button>>>()
+    private val viewSwitches = mutableMapOf<String, Switch>()
+    private val viewButtons = mutableMapOf<String, List<Pair<String, TextView>>>()
+    /** True while the screen is being filled from the car's state, so switches do not send it back. */
+    private var painting = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,9 +66,8 @@ class MainActivity : Activity() {
                 main.post { toast(r?.optString("message")?.takeIf { it.isNotEmpty() } ?: r?.optString("error") ?: getString(R.string.pin_failed)) }
             }
         }
-        mic.setOnClickListener {
-            val on = !micOn
-            io.execute { control.call("/api/recorder/audio", JSONObject().put("on", on)); main.post { refresh() } }
+        mic.setOnCheckedChangeListener { _, on ->
+            if (!painting) io.execute { control.call("/api/recorder/audio", JSONObject().put("on", on)); main.post { refresh() } }
         }
 
         localIp()?.let { hint.text = getString(R.string.dashboard_hint, it) }
@@ -139,8 +142,9 @@ class MainActivity : Activity() {
         health.text = if (h.optInt("systemCpu", -1) < 0) "—"
         else "${h.optInt("systemCpu")}% · ${h.optInt("tempC")}°C"
         s.optJSONObject("recorder")?.let { r ->
-            micOn = r.optBoolean("audio", true)
-            mic.setText(if (micOn) R.string.mic_on else R.string.mic_off)
+            painting = true
+            mic.isChecked = r.optBoolean("audio", true)
+            painting = false
             viewValues["reverse"] = if (r.optBoolean("reverseView", true)) "on" else "off"
             viewValues["signal"] = r.optString("signalView", "side")
             viewValues["guides"] = if (r.optBoolean("guides", true)) "on" else "off"
@@ -148,47 +152,79 @@ class MainActivity : Activity() {
             paintViews()
         }
         val arr = s.optJSONArray("modules")
-        modules.text = buildString {
-            for (i in 0 until (arr?.length() ?: 0)) {
-                val m = arr!!.getJSONObject(i)
-                val dot = if (m.optString("state") == "RUNNING") "●" else "○"
-                append(dot).append(' ').append(m.optString("id"))
-                m.optString("detail").takeIf { it.isNotEmpty() }?.let { append("  ·  ").append(it) }
-                if (i < arr.length() - 1) append('\n')
+        val sb = android.text.SpannableStringBuilder()
+        for (i in 0 until (arr?.length() ?: 0)) {
+            val m = arr!!.getJSONObject(i)
+            val state = m.optString("state")
+            val color = when (state) {
+                "RUNNING" -> 0xFF16A34A.toInt()
+                "FAILED_OFF", "WAITING_RETRY" -> 0xFFDC2626.toInt()
+                else -> getColor(R.color.switch_off)
             }
+            val start = sb.length
+            sb.append("●  ")
+            sb.setSpan(android.text.style.ForegroundColorSpan(color), start, start + 1, 0)
+            sb.append(NAMES[m.optString("id")] ?: m.optString("id"))
+            m.optString("detail").takeIf { it.isNotEmpty() }?.let {
+                val d0 = sb.length
+                sb.append("  ·  ").append(it)
+                sb.setSpan(android.text.style.ForegroundColorSpan(getColor(R.color.muted)), d0, sb.length, 0)
+                sb.setSpan(android.text.style.RelativeSizeSpan(0.87f), d0, sb.length, 0)
+            }
+            if (i < arr.length() - 1) sb.append('\n')
         }
+        modules.text = sb
     }
 
-    /** One setting row: a label and large segmented buttons, the chosen one filled. */
+    /**
+     * One setting row. On/off settings are a label with a switch; a choice of several is a label above a
+     * segmented control (the chosen one white and raised), as in the house style.
+     */
     private fun addViewRow(key: String, label: Int, options: List<Pair<String, Int>>) {
         val d = resources.displayMetrics.density
-        val title = TextView(this).apply {
-            setText(label); textSize = 16f; setTextColor(getColor(R.color.ink))
-            setPadding(0, (14 * d).toInt(), 0, (6 * d).toInt())
-        }
-        val row = android.widget.LinearLayout(this)
-        val buttons = options.mapIndexed { i, (value, text) ->
-            val b = Button(this, null, 0, R.style.Btn).apply {
-                setText(text)
-                setOnClickListener { chooseView(key, value) }
+        fun px(v: Int) = (v * d).toInt()
+        if (viewRows.childCount > 0) viewRows.addView(android.view.View(this).apply {
+            setBackgroundResource(R.drawable.divider)
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(1)).apply { topMargin = px(6); bottomMargin = px(6) })
+        val title = TextView(this, null, 0, R.style.Body).apply { setText(label) }
+        if (options.map { it.first } == listOf("on", "off")) {
+            val row = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL; minimumHeight = px(60) }
+            row.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val sw = Switch(this, null, 0, R.style.SwitchBig).apply {
+                setOnCheckedChangeListener { _, on -> if (!painting) chooseView(key, if (on) "on" else "off") }
             }
-            row.addView(b, android.widget.LinearLayout.LayoutParams(0, (56 * d).toInt(), 1f).apply {
-                if (i < options.size - 1) marginEnd = (10 * d).toInt()
-            })
-            value to b
+            row.addView(sw)
+            viewSwitches[key] = sw
+            viewRows.addView(row)
+        } else {
+            title.setPadding(0, px(10), 0, px(8))
+            viewRows.addView(title)
+            val seg = LinearLayout(this).apply { setBackgroundResource(R.drawable.seg_bg); setPadding(px(4), px(4), px(4), px(4)) }
+            val buttons = options.map { (value, text) ->
+                val b = TextView(this).apply {
+                    setText(text); textSize = 15f; gravity = android.view.Gravity.CENTER
+                    typeface = resources.getFont(R.font.heebo_medium)
+                    isClickable = true; isFocusable = true
+                    setOnClickListener { chooseView(key, value) }
+                }
+                seg.addView(b, LinearLayout.LayoutParams(0, px(48), 1f))
+                value to b
+            }
+            viewButtons[key] = buttons
+            viewRows.addView(seg, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = px(8) })
         }
-        viewButtons[key] = buttons
-        viewRows.addView(title)
-        viewRows.addView(row)
         paintViews()
     }
 
     private fun paintViews() {
+        painting = true
+        for ((key, sw) in viewSwitches) sw.isChecked = viewValues[key] == "on"
         for ((key, buttons) in viewButtons) for ((value, b) in buttons) {
             val on = viewValues[key] == value
-            b.setBackgroundResource(if (on) R.drawable.btn_primary else R.drawable.btn_plain)
-            b.setTextColor(if (on) 0xFFFFFFFF.toInt() else getColor(R.color.ink))
+            b.setBackgroundResource(if (on) R.drawable.seg_on else R.drawable.seg_off)
+            b.setTextColor(getColor(if (on) R.color.ink else R.color.muted))
         }
+        painting = false
     }
 
     private fun chooseView(key: String, value: String) {
@@ -227,6 +263,11 @@ class MainActivity : Activity() {
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
+    }
+
+    private companion object {
+        val NAMES = mapOf("vehicle" to "נתוני רכב", "health" to "שומר בריאות", "web" to "דשבורד",
+            "recorder" to "הקלטה ומצלמות", "location" to "מיקום")
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()

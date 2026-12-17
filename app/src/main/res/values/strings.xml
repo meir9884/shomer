@@ -37,14 +37,17 @@
     <string name="mic_off">מיקרופון: כבוי</string>
     <string name="rev_on">רוורס מלא: פועל</string>
     <string name="rev_off">רוורס מלא: כבוי</string>
-    <string name="views_title">תצוגות מצלמה (תמונה מלאה, בלי חיתוך)</string>
+    <string name="views_title">תצוגות מצלמה</string>
     <string name="views_hint">סגירה: ✕ בפינה השמאלית, או לחיצה כפולה על התמונה. התצוגה חוזרת בפעם הבאה.</string>
     <string name="v_reverse">ברוורס (R)</string>
     <string name="v_signal">באיתות ימינה או שמאלה</string>
-    <string name="v_sensors">כשחיישן חניה מזהה מכשול קרוב</string>
+    <string name="v_sensors">כשחיישן חניה מזהה מכשול</string>
     <string name="o_on">פועל</string>
     <string name="o_off">כבוי</string>
     <string name="o_side">מצלמת הצד</string>
     <string name="o_rear">מצלמה אחורית</string>
-    <string name="v_guides">קווי הנחיה ברוורס (זזים עם ההגה)</string>
+    <string name="v_guides">קווי הנחיה כמו של BYD, זזים עם ההגה</string>
+    <string name="actions">פעולות</string>
+    <string name="mic">הקלטת קול מהתא</string>
+    <string name="views_sub">תמונה מלאה, בלי חיתוך</string>
 </resources>

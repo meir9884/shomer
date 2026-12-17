@@ -46,4 +46,7 @@
     <string name="o_side">Side camera</string>
     <string name="o_rear">Rear camera</string>
     <string name="v_guides">Reverse guide lines (follow the wheel)</string>
+    <string name="actions">Actions</string>
+    <string name="mic">Cabin audio</string>
+    <string name="views_sub">Full picture, no crop</string>
 </resources>

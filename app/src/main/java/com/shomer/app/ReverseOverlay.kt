@@ -57,15 +57,17 @@ object ReverseOverlay {
 
         val density = ctx.resources.displayMetrics.density
         val close = TextView(ctx).apply {
+            // House style: a round frosted-white button with an ink cross, readable on any picture.
             text = "✕"
-            textSize = 34f
-            setTextColor(Color.WHITE)
+            textSize = 30f
+            setTextColor(0xFF111827.toInt())
             gravity = Gravity.CENTER
             contentDescription = ctx.getString(R.string.reverse_close)
+            elevation = 6 * density
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0xB3000000.toInt())
-                setStroke((2 * density).toInt(), 0x66FFFFFF)
+                setColor(0xE6FFFFFF.toInt())
+                setStroke((1 * density).toInt(), 0x14111827)
             }
             setOnClickListener { hide() }
         }
@@ -78,10 +80,12 @@ object ReverseOverlay {
 
         val badge = TextView(ctx).apply {
             text = ctx.getString(R.string.reverse_badge)
-            textSize = 15f
-            setTextColor(Color.WHITE)
+            textSize = 14f
+            setTextColor(0xFF111827.toInt())
+            try { typeface = ctx.resources.getFont(R.font.heebo_medium) } catch (_: Throwable) {}
             setPadding(margin, margin / 3, margin, margin / 3)
-            background = GradientDrawable().apply { cornerRadius = 999f; setColor(0x99000000.toInt()) }
+            elevation = 4 * density
+            background = GradientDrawable().apply { cornerRadius = 999f; setColor(0xE6FFFFFF.toInt()); setStroke((1 * density).toInt(), 0x14111827) }
         }
         badgeView = badge
         frame.addView(badge, FrameLayout.LayoutParams(

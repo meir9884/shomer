@@ -3,56 +3,85 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f4f5f7">
+<meta name="theme-color" content="#e9eef5">
 <title>Shomer</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg">
 <link rel="apple-touch-icon" href="/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
 <main>
   <header>
     <img src="/icon.svg" alt="" width="40" height="40">
-    <div><h1>Shomer</h1><p class="muted" id="sub">מתחבר לרכב…</p></div>
+    <div class="ht"><h1>Shomer</h1><p class="muted" id="sub">מתחבר לרכב…</p></div>
+    <button class="icon-btn glass" id="logout" type="button" aria-label="יציאה" hidden>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
+    </button>
   </header>
 
   <section id="login" hidden>
-    <form class="card" id="loginForm">
-      <h3>כניסה</h3>
-      <p id="loginMsg">הקלידו את הקוד שקבעתם במסך של Shomer ברכב.</p>
-      <input id="pin" inputmode="numeric" autocomplete="current-password" type="password" maxlength="8" placeholder="קוד">
+    <form class="panel glass" id="loginForm">
+      <h2>כניסה</h2>
+      <p class="sec" id="loginMsg">הקלידו את הקוד שקבעתם במסך של Shomer ברכב.</p>
+      <input id="pin" inputmode="numeric" autocomplete="current-password" type="password" maxlength="8" placeholder="קוד" aria-label="קוד">
       <button class="primary" type="submit">כניסה</button>
       <p class="warn" id="loginErr" hidden></p>
     </form>
   </section>
 
   <section id="app" hidden>
-    <div class="banner" id="banner"></div>
-    <div class="grid">
-      <div class="card"><h3>רכב</h3><div class="big" id="power">—</div><div class="muted" id="drive">—</div></div>
-      <div class="card"><h3>עומס על המערכת</h3><div class="big ltr" id="cpu">—</div><div class="muted" id="cpuMore">—</div></div>
+    <div class="me" id="me">
+      <span class="lbl">מצב</span>
+      <div class="big" id="state">—</div>
+      <div class="pair">
+        <div><span class="lbl">רכב</span><b id="drive">—</b></div>
+        <div><span class="lbl">עומס על המערכת</span><b class="num" id="cpu">—</b></div>
+      </div>
     </div>
-    <div class="card"><h3>רכיבים</h3><ul class="list" id="modules"></ul></div>
-    <div class="row rec" id="rec" hidden>
+    <p class="warn" id="safe" hidden>מצב בטוח: Shomer נפל כמה פעמים ברצף, ולכן רק הרכיבים החיוניים פועלים.</p>
+
+    <div class="panel glass" id="rec" hidden>
+      <h3>פעולות</h3>
       <button class="primary" id="saveClip" type="button">שמירת קליפ</button>
-      <button class="btn" id="mic" type="button">מיקרופון</button>
-      <button class="btn" id="rev" type="button">רוורס מלא</button>
+      <label class="row"><span>הקלטת קול מהתא</span><input type="checkbox" class="sw" id="mic"></label>
     </div>
-    <p class="muted" id="recMsg" hidden></p>
-    <div class="row">
-      <button class="danger" id="stop" type="button">עצירה מיידית</button>
-      <button class="btn" id="logout" type="button">יציאה</button>
+
+    <div class="panel glass" id="views" hidden>
+      <h2>תצוגות מצלמה</h2>
+      <p class="sec">תמונה מלאה, בלי חיתוך, במקום התצוגה של BYD</p>
+      <label class="row"><span>ברוורס (R)</span><input type="checkbox" class="sw" data-v="reverse"></label>
+      <label class="row"><span>קווי הנחיה כמו של BYD</span><input type="checkbox" class="sw" data-v="guides"></label>
+      <div class="row col"><span>באיתות ימינה או שמאלה</span>
+        <div class="seg" id="signal">
+          <button type="button" data-s="side">מצלמת הצד</button>
+          <button type="button" data-s="rear">אחורית</button>
+          <button type="button" data-s="off">כבוי</button>
+        </div>
+      </div>
+      <label class="row"><span>כשחיישן חניה מזהה מכשול</span><input type="checkbox" class="sw" data-v="sensors"></label>
     </div>
-    <p class="foot muted" id="foot"></p>
+
+    <div class="panel glass">
+      <h3>רכיבים</h3>
+      <ul class="list" id="modules"></ul>
+    </div>
+
+    <button class="danger" id="stop" type="button">עצירה מיידית</button>
+    <p class="foot" id="foot"></p>
   </section>
 </main>
 
-<div class="sheet" id="confirm" hidden>
-  <div class="card">
-    <h3>לעצור את Shomer?</h3>
-    <p>הכול ייעצר מיד, ו-Shomer לא יופעל מחדש לבד. הפעלה חוזרת רק מהמסך ברכב.</p>
-    <div class="row"><button class="danger" id="stopYes" type="button">לעצור</button><button class="btn" id="stopNo" type="button">ביטול</button></div>
+<div class="hint glass" id="hint" hidden></div>
+
+<div class="scrim" id="confirm" hidden>
+  <div class="sheet glass" role="dialog" aria-labelledby="cTitle">
+    <div class="grab"></div>
+    <h2 id="cTitle">לעצור את Shomer?</h2>
+    <p class="sec">הכול ייעצר מיד, ו-Shomer לא יופעל מחדש לבד. הפעלה חוזרת רק מהמסך ברכב.</p>
+    <div class="btns"><button class="danger" id="stopYes" type="button">לעצור</button><button class="btn" id="stopNo" type="button">ביטול</button></div>
   </div>
 </div>
 <script src="/app.js"></script>
