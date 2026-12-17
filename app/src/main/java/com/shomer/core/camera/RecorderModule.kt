@@ -335,23 +335,26 @@ class RecorderModule : Module, RecorderControl {
             val d = c.getMethod("getInstance", android.content.Context::class.java).invoke(null, ctx)
             d to c.getMethod("getSteeringWheelValue", Int::class.javaPrimitiveType)
         } catch (t: Throwable) { Log.w(TAG, "steering unavailable: ${t.message}"); null }
-        val atlas = GuideAtlas(core.apkPath, "rear")
-        if (!atlas.available) Log.w(TAG, "no guide-line pictures in the APK")
-        var shown: Int? = null
+        // Three bitmaps in turn: the one the GPU thread may still be uploading is never repainted.
+        val bufs = Array(3) { android.graphics.Bitmap.createBitmap(GuidePainter.W, GuidePainter.H_PX, android.graphics.Bitmap.Config.ARGB_8888) }
+        var next = 0
+        var shown = Double.NaN
         while (steerRunning) {
             val s = session
             val showRear = viewShown?.cam == Cam.REAR && config.guides
             if (s != null) {
-                if (!showRear || dev == null) { s.renderer.guideImage = null; shown = null }
+                if (!showRear || dev == null) { s.renderer.guideImage = null; shown = Double.NaN }
                 else {
                     val a = try { (dev.second.invoke(dev.first, 1) as Double) } catch (_: Throwable) { Double.NaN }
-                    val bin = if (!a.isNaN() && abs(a) < 800) atlas.nearest(a) else null
-                    if (bin != null && bin != shown) {
-                        atlas.load(bin)?.let { s.renderer.guideImage = it; shown = bin }
+                    if (!a.isNaN() && abs(a) < 800 && (shown.isNaN() || abs(a - shown) >= 0.5)) {
+                        val b = bufs[next]; next = (next + 1) % bufs.size
+                        GuidePainter.paint(b, a)
+                        s.renderer.guideImage = b
+                        shown = a
                     }
                 }
             }
-            try { Thread.sleep(if (showRear) 100 else 400) } catch (_: InterruptedException) { break }
+            try { Thread.sleep(if (showRear) 50 else 400) } catch (_: InterruptedException) { break }
         }
     }
 
