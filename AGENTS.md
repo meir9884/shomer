@@ -40,7 +40,9 @@ remote dashboard on the phone. The one rule above all: **never slow down or free
   - `camera/` AVMCamera strip 5120×960 (rear, left, right, front) → one GPU pass → 2560×1920 HEVC grid + overlay surface; `GuidePainter` draws BYD-style reverse lines from the steering angle.
   - `web/` tiny HTTP server on :8080 serving `assets/web` straight from the APK; PIN login (`Auth`).
   - `health/` CPU/temperature guard; lowers load when the car is busy.
-  - Sentry lives inside `camera/RecorderModule` (parked mode: 1 fps, `Motion`, `Impact`, events/, 12V cutoff).
+  - Sentry lives inside `camera/RecorderModule` (parked: no time limit, encoder `holding` = memory pre-roll only, `Motion`, `Impact`, events/, `BatteryKeeper`).
+  - `vehicle/CarHal.kt` raw BYD writes (remote-key frame, controller wake/sleep); `access/` phone-proximity lock.
+  - Rule from Meir: build only what OverDrive has (done smarter) until he asks for new ideas.
   - `telegram/` alerts + commands; `vehicle/Controls.kt` car controls (moving parts only in P);
     `trips/` trips, charging, 12V, tyres; `auto/` event-driven rules. `Core.emit(name)` feeds automations.
 - `tools/cal/` Python calibration (lens, camera pose, steering model) — see `docs/CALIBRATION.md`.

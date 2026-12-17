@@ -49,7 +49,7 @@ function render(s) {
   }
   rec = s.recorder || null;
   $('rec').hidden = !rec; $('views').hidden = !rec; $('sentry').hidden = !rec; $('tg').hidden = !s.telegram;
-  if (rec) { painting = true; $('sentryOn').checked = !!rec.sentry; if (document.activeElement?.closest?.('#sentry details') == null) { $('sMinSoc').value = rec.sentryMinSoc ?? 10; $('sPre').value = rec.sentryPre ?? 5; $('sPost').value = rec.sentryPost ?? 10; } painting = false; $('sentryState').textContent = 'מצב: ' + (rec.sentryState || '—'); }
+  if (rec) { painting = true; $('sentryOn').checked = !!rec.sentry; if (!(document.activeElement && document.activeElement.tagName === 'INPUT' && document.activeElement.closest('#sentry'))) { $('sMinSoc').value = rec.sentryMinSoc ?? 10; $('sPre').value = rec.sentryPre ?? 5; $('sPost').value = rec.sentryPost ?? 10; } painting = false; $('sentryState').textContent = 'מצב: ' + (rec.sentryState || '—'); }
   const tg = s.telegram;
   if (tg) {
     $('tgSetup').hidden = tg.configured; $('tgLink').hidden = !tg.configured || tg.linked; $('tgDone').hidden = !tg.linked;
@@ -427,7 +427,7 @@ async function loadAccess() {
       (j.phones || []).forEach(p => sel.append(new Option(p.name + (p.connected ? ' · מחובר' : ''), p.address)));
       sel.dataset.n = (j.phones || []).length;
     }
-    if (document.activeElement?.closest?.('#accessBox') == null) {
+    const ae = document.activeElement; if (!(ae && /INPUT|SELECT/.test(ae.tagName) && ae.closest('#accessBox'))) {
       sel.value = j.phone || ''; $('aLock').checked = !!j.autoLock; $('aUnlock').checked = !!j.autoUnlock;
       $('aNear').value = j.near; $('aAway').value = j.away;
     }
