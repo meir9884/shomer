@@ -36,6 +36,8 @@ data class RecorderConfig(
     val sentryMinSoc: Int = 10,
     /** Seconds kept from before an event (held in memory, never on disk until something happens). */
     val preSeconds: Int = 5,
+    /** When Sentry may run; empty = whenever the car is parked. See [SentrySchedule]. */
+    val sentrySchedule: String = "",
     /** How long an event records after the last motion. */
     val eventSeconds: Int = 10,
     val overlayX: Int = 820,
@@ -60,6 +62,7 @@ data class RecorderConfig(
             appendLine("sentry=$sentry")
             appendLine("sentry_min_soc=$sentryMinSoc")
             appendLine("pre_seconds=$preSeconds")
+            appendLine("sentry_schedule=$sentrySchedule")
             appendLine("event_seconds=$eventSeconds")
             appendLine("overlay_x=$overlayX")
             appendLine("overlay_y=$overlayY")
@@ -90,6 +93,7 @@ data class RecorderConfig(
                 sentry = bool("sentry", d.sentry),
                 sentryMinSoc = int("sentry_min_soc", d.sentryMinSoc, 0, 30),
                 preSeconds = int("pre_seconds", d.preSeconds, 0, 15),
+                sentrySchedule = SentrySchedule.parse(p.getProperty("sentry_schedule")).format(),
                 eventSeconds = int("event_seconds", d.eventSeconds, 5, 120),
                 overlayX = int("overlay_x", d.overlayX, 0, 4000),
                 overlayY = int("overlay_y", d.overlayY, 0, 4000),

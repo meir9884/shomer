@@ -28,6 +28,7 @@
       <h2>כניסה</h2>
       <p class="sec" id="loginMsg">הקלידו את הקוד שקבעתם במסך של Shomer ברכב.</p>
       <input id="pin" inputmode="numeric" autocomplete="current-password" type="password" maxlength="8" placeholder="קוד" aria-label="קוד">
+      <input id="tgCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="הקוד שקיבלת בטלגרם" aria-label="קוד מטלגרם" hidden>
       <button class="primary" type="submit">כניסה</button>
       <p class="warn" id="loginErr" hidden></p>
     </form>
@@ -121,6 +122,11 @@
         <div class="row"><span>הטלפון</span><select id="aPhone"><option value="">בחירה…</option></select></div>
         <label class="row"><span>לנעול כשאני מתרחק</span><input type="checkbox" class="sw" id="aLock"></label>
         <label class="row"><span>לפתוח כשאני מתקרב</span><input type="checkbox" class="sw" id="aUnlock"></label>
+        <h3 style="margin-top:8px">לפי שלט המפתח</h3>
+        <label class="row"><span>לנעול כשהמפתח מתרחק</span><input type="checkbox" class="sw" id="kLock"></label>
+        <label class="row"><span>לפתוח כשהמפתח מתקרב</span><input type="checkbox" class="sw" id="kUnlock"></label>
+        <p class="sec" id="kNow">—</p>
+        <h3 style="margin-top:8px">לפי הטלפון</h3>
         <div class="row"><span>קרוב מ- (dBm)</span><input class="txt tiny" id="aNear" inputmode="numeric"></div>
         <div class="row"><span>רחוק מ- (dBm)</span><input class="txt tiny" id="aAway" inputmode="numeric"></div>
         <p class="sec" id="aNow">—</p>
@@ -159,7 +165,11 @@
         <div class="row"><span>לעצור כשהסוללה יורדת ל-</span><span><input class="txt tiny" id="sMinSoc" inputmode="numeric">%</span></div>
         <div class="row"><span>שניות לפני האירוע</span><input class="txt tiny" id="sPre" inputmode="numeric"></div>
         <div class="row"><span>שניות אחרי האירוע</span><input class="txt tiny" id="sPost" inputmode="numeric"></div>
-        <button class="btn" id="sSave" type="button" style="width:100%">שמירה</button>
+        <h3 style="margin-top:8px">מתי לשמור</h3>
+        <div class="seg" id="sMode"><button type="button" data-m="always" aria-pressed="true">תמיד בחניה</button><button type="button" data-m="sched" aria-pressed="false">רק בשעות מסוימות</button></div>
+        <div id="sRules"></div>
+        <button class="ghost" id="sAddRule" type="button" style="width:100%;margin-top:6px" hidden>+ חלון זמן</button>
+        <button class="btn" id="sSave" type="button" style="width:100%;margin-top:8px">שמירה</button>
         <p class="foot">Sentry פועל כל זמן שהרכב חונה. כשלא קורה כלום לא נשמר כלום. מצבר ה-12V נטען מהסוללה הגדולה כשהוא יורד ל-12V. 0% = בלי עצירה.</p>
       </details>
       <div class="row col">
@@ -168,6 +178,19 @@
       </div>
       <h3 style="margin-top:6px">אירועים אחרונים</h3>
       <ul class="list" id="events"><li class="muted">אין עדיין אירועים</li></ul>
+    </div>
+
+    <div class="panel glass" id="remoteCard">
+      <h2>גישה מרחוק</h2>
+      <p class="sec" id="rState">—</p>
+      <label class="row"><span>להתחבר לרכב מכל מקום</span><input type="checkbox" class="sw" id="rOn"></label>
+      <div class="tip" id="rUrlBox" hidden><span id="rUrl" dir="ltr"></span><button class="btn" id="rCopy" type="button">העתקה</button></div>
+      <details class="adv"><summary>כתובת קבועה (דומיין משלך)</summary>
+        <p class="foot">בלי זה הכתובת מתחלפת בכל הפעלה ונשלחת אליך בטלגרם. עם טוקן של Cloudflare Tunnel (חשבון חינמי + דומיין) הכתובת קבועה.</p>
+        <input class="txt" id="rToken" type="password" placeholder="טוקן של Cloudflare Tunnel" autocomplete="off">
+        <div class="grid2"><button class="btn" id="rTokSave" type="button">שמירת טוקן</button><button class="btn" id="rTokClear" type="button">מחיקת טוקן</button></div>
+      </details>
+      <p class="foot">מוצפן (HTTPS), בלי פורט פתוח ברכב. כניסה מבחוץ: הקוד שלך + קוד חד-פעמי שנשלח לטלגרם. כל כניסה מדווחת. לכיבוי מיידי: /remote_off בטלגרם.</p>
     </div>
 
     <div class="panel glass" id="tg" hidden>

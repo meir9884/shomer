@@ -21,6 +21,9 @@ interface RecorderControl {
     /** (stop at big-battery %, seconds before, seconds after). */
     val sentrySettings: Triple<Int, Int, Int>
     fun setSentrySettings(minSoc: Int?, pre: Int?, post: Int?)
+    /** "0123456@22:00-06:00;…", empty = always. */
+    val sentryScheduleText: String
+    fun setSentrySchedule(text: String)
     /** One-line Sentry state for the screens ("פעיל", "כבוי", "אירוע: …"). */
     val sentryState: String
     /** Latest events, newest first: (file name, time ms, camera name). */

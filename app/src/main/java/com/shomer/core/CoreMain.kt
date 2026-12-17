@@ -64,6 +64,7 @@ object CoreMain {
         core.host.add(com.shomer.core.trips.TripsModule())
         core.host.add(com.shomer.core.auto.AutomationModule())
         core.host.add(com.shomer.core.access.AccessModule())
+        core.host.add(com.shomer.core.remote.TunnelModule())
 
         core.shutdown = { reason ->
             Log.i(TAG, "shutdown: $reason")

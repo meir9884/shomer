@@ -18,7 +18,11 @@ class Auth(private val tokenFile: File, private val pinFile: File, private val c
 
     val token: String = loadOrCreateToken()
 
-    fun isAppCall(r: Request) = constantEq(r.header("x-shomer-token") ?: "", token)
+    /** Came in over the internet tunnel (Cloudflare adds this header). Locally it can only make things stricter. */
+    fun isRemote(r: Request) = r.header("cf-connecting-ip") != null || r.header("cf-ray") != null
+
+    /** The car's own app; never over the tunnel. */
+    fun isAppCall(r: Request) = !isRemote(r) && constantEq(r.header("x-shomer-token") ?: "", token)
 
     fun isSignedIn(r: Request): Boolean {
         val s = r.cookie(COOKIE) ?: return false
@@ -44,24 +48,56 @@ class Auth(private val tokenFile: File, private val pinFile: File, private val c
 
     /** Returns a new session id, or null for a wrong PIN / lockout. */
     fun login(pin: String): String? {
-        if (!limiter.mayTry()) return null
-        val stored = try { pinFile.readText().trim() } catch (_: Exception) { return null }
+        if (!checkPin(pin)) return null
+        return newSession(SESSION_MS)
+    }
+
+    fun checkPin(pin: String): Boolean {
+        if (!limiter.mayTry()) return false
+        val stored = try { pinFile.readText().trim() } catch (_: Exception) { return false }
         val salt = stored.substringBefore(':')
         val ok = constantEq(hash(salt, pin), stored.substringAfter(':'))
         limiter.record(ok)
-        if (!ok) return null
+        return ok
+    }
+
+    private fun newSession(ms: Long): String {
         if (sessions.size > 20) sessions.clear()
         val id = hex(ByteArray(24).also(rnd::nextBytes))
-        sessions[id] = clock() + SESSION_MS
+        sessions[id] = clock() + ms
         return id
+    }
+
+    // ---- remote: PIN + a one-time code sent to the owner's Telegram ----
+    private var code: String? = null
+    private var codeUntil = 0L
+    private var codeTries = 0
+
+    /** After a correct PIN from the internet: a fresh 6-digit code (valid 5 minutes, 3 tries). */
+    @Synchronized
+    fun newRemoteCode(): String {
+        val c = "%06d".format(rnd.nextInt(1_000_000))
+        code = c; codeUntil = clock() + 5 * 60_000; codeTries = 0
+        return c
+    }
+
+    /** Checks the Telegram code; a session for a week on success. */
+    @Synchronized
+    fun remoteLogin(given: String): String? {
+        val c = code ?: return null
+        if (clock() > codeUntil || ++codeTries > 3) { code = null; limiter.record(false); return null }
+        if (!constantEq(c, given.trim())) { limiter.record(false); return null }
+        code = null
+        return newSession(REMOTE_SESSION_MS)
     }
 
     fun logout(r: Request) {
         r.cookie(COOKIE)?.let { sessions.remove(it) }
     }
 
-    fun cookieHeader(id: String) =
-        "$COOKIE=$id; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MS / 1000}"
+    fun cookieHeader(id: String, remote: Boolean = false) =
+        "$COOKIE=$id; Path=/; HttpOnly; SameSite=Strict; Max-Age=${(if (remote) REMOTE_SESSION_MS else SESSION_MS) / 1000}" +
+            if (remote) "; Secure" else ""
 
     private fun loadOrCreateToken(): String {
         try {
@@ -86,6 +122,7 @@ class Auth(private val tokenFile: File, private val pinFile: File, private val c
     companion object {
         const val COOKIE = "shomer"
         const val SESSION_MS = 30L * 24 * 3600 * 1000
+        const val REMOTE_SESSION_MS = 7L * 24 * 3600 * 1000
 
         fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
 

@@ -210,7 +210,12 @@ class RecorderModule : Module, RecorderControl {
     private fun parked(v: VehicleState) = v.power == com.shomer.core.vehicle.Power.OFF || v.power == com.shomer.core.vehicle.Power.ACCESSORY
 
     private fun sentryWanted(v: VehicleState): Boolean =
-        config.sentry && parked(v) && !cameraLost && parkedSince != 0L && batteryStop == null
+        config.sentry && parked(v) && !cameraLost && parkedSince != 0L && batteryStop == null && schedule.matchesNow()
+
+    private val schedule get() = SentrySchedule.parse(config.sentrySchedule)
+
+    /** With a schedule, look again each minute while parked so windows open and close on time. */
+    private val scheduleTick = Runnable { decide() }
 
     /** Why Sentry stopped to protect a battery (latched until the next switch-on), or null. */
     @Volatile private var batteryStop: String? = null
@@ -236,6 +241,8 @@ class RecorderModule : Module, RecorderControl {
             parkedSince = 0L; cameraLost = false; eventUntil = 0L; batteryStop = null
         }
         if (sentryWanted(v)) keeper.start() else keeper.stop()
+        h?.removeCallbacks(scheduleTick)
+        if (config.sentry && parked(v) && !schedule.always) h?.postDelayed(scheduleTick, 60_000)
     }
 
     /** Parked and quiet → nothing to disk (memory pre-roll only); an event → write. */
@@ -357,6 +364,7 @@ class RecorderModule : Module, RecorderControl {
                 status = when {
                     !v.power.on && cameraLost -> "חונה: הרכב כיבה את המצלמות"
                     !v.power.on && batteryStop != null -> "Sentry נעצר: $batteryStop"
+                    !v.power.on && config.sentry && !schedule.matchesNow() -> "Sentry ממתין לשעות שנקבעו"
                     !v.power.on -> "ממתין (הרכב כבוי)"
                     v.reversing -> "מושהה ברוורס"
                     else -> "מושהה: עומס על המערכת"
@@ -723,6 +731,11 @@ class RecorderModule : Module, RecorderControl {
     }
 
     override val sentrySettings get() = Triple(config.sentryMinSoc, config.preSeconds, config.eventSeconds)
+    override val sentryScheduleText get() = config.sentrySchedule
+    override fun setSentrySchedule(text: String) {
+        config = config.copy(sentrySchedule = SentrySchedule.parse(text).format()).also { it.save(configFile) }
+        h?.post { decide() }
+    }
 
     override fun setSentrySettings(minSoc: Int?, pre: Int?, post: Int?) {
         config = config.copy(
@@ -739,6 +752,7 @@ class RecorderModule : Module, RecorderControl {
         session != null -> "שומר"
         cameraLost -> "נעצר: המצלמות כבויות"
         batteryStop != null -> "נעצר: $batteryStop"
+        !schedule.matchesNow() -> "מחוץ לשעות שנקבעו"
         else -> "מתחיל…"
     }
 

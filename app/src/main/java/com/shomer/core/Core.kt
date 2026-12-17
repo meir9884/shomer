@@ -31,6 +31,9 @@ class Core(
     val controls by lazy { com.shomer.core.vehicle.Controls(this) }
 
     @Volatile
+    var remote: com.shomer.core.remote.TunnelModule? = null
+
+    @Volatile
     var access: com.shomer.core.access.AccessModule? = null
 
     @Volatile

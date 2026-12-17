@@ -25,6 +25,13 @@ jobs:
             echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/shomer.p12"
             echo "SHOMER_KEYSTORE=$RUNNER_TEMP/shomer.p12" >> "$GITHUB_ENV"
           fi
+      - name: Remote-access tunnel (official cloudflared, checksum-pinned)
+        run: |
+          V=2026.12.1
+          SHA=b577984c074b37547753266775915340caf31b43893d26f62093bec172b89ae9
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          curl -fsSL -o app/src/main/jniLibs/arm64-v8a/libcloudflared.so "https://github.com/cloudflare/cloudflared/releases/download/$V/cloudflared-linux-arm64"
+          echo "$SHA  app/src/main/jniLibs/arm64-v8a/libcloudflared.so" | sha256sum -c -
       - name: Unit tests
         run: gradle :app:testDebugUnitTest --stacktrace
       - name: Build APK

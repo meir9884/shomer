@@ -49,7 +49,7 @@ function render(s) {
   }
   rec = s.recorder || null;
   $('rec').hidden = !rec; $('views').hidden = !rec; $('sentry').hidden = !rec; $('tg').hidden = !s.telegram;
-  if (rec) { painting = true; $('sentryOn').checked = !!rec.sentry; if (!(document.activeElement && document.activeElement.tagName === 'INPUT' && document.activeElement.closest('#sentry'))) { $('sMinSoc').value = rec.sentryMinSoc ?? 10; $('sPre').value = rec.sentryPre ?? 5; $('sPost').value = rec.sentryPost ?? 10; } painting = false; $('sentryState').textContent = 'מצב: ' + (rec.sentryState || '—'); }
+  if (rec) { painting = true; $('sentryOn').checked = !!rec.sentry; if (!(document.activeElement && document.activeElement.tagName === 'INPUT' && document.activeElement.closest('#sentry'))) { $('sMinSoc').value = rec.sentryMinSoc ?? 10; $('sPre').value = rec.sentryPre ?? 5; $('sPost').value = rec.sentryPost ?? 10; window.paintSchedule && window.paintSchedule(rec.sentrySchedule || ''); } painting = false; $('sentryState').textContent = 'מצב: ' + (rec.sentryState || '—'); }
   const tg = s.telegram;
   if (tg) {
     $('tgSetup').hidden = tg.configured; $('tgLink').hidden = !tg.configured || tg.linked; $('tgDone').hidden = !tg.linked;
@@ -81,8 +81,11 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !$
 
 $('loginForm').addEventListener('submit', async e => {
   e.preventDefault();
-  const r = await api('/api/login', {pin: $('pin').value});
-  if (r.ok) { $('pin').value = ''; $('loginErr').hidden = true; show('app'); poll(); }
+  const body = {pin: $('pin').value};
+  if (!$('tgCode').hidden && $('tgCode').value) body.code = $('tgCode').value;
+  const r = await api('/api/login', body);
+  if (r.ok) { $('pin').value = ''; $('tgCode').value = ''; $('tgCode').hidden = true; $('loginErr').hidden = true; show('app'); poll(); }
+  else if (r.need === 'code') { $('tgCode').hidden = false; $('tgCode').focus(); $('loginErr').textContent = 'שלחתי לך קוד בטלגרם. הקלד אותו כאן.'; $('loginErr').hidden = false; }
   else { $('loginErr').textContent = r.error || 'הקוד לא נכון. נסו שוב.'; $('loginErr').hidden = false; }
 });
 $('logout').addEventListener('click', async () => { await api('/api/logout', {}); clearTimeout(timer); show('login'); });
@@ -414,7 +417,7 @@ const $ = id => document.getElementById(id);
 const say = t => { const h = $('hint'); h.textContent = t; h.hidden = false; setTimeout(() => h.hidden = true, 4000); };
 $('sSave').addEventListener('click', async () => {
   const r = await fetch('/api/sentry', {method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({minSoc: +$('sMinSoc').value, pre: +$('sPre').value, post: +$('sPost').value})});
+    body: JSON.stringify({minSoc: +$('sMinSoc').value, pre: +$('sPre').value, post: +$('sPost').value, schedule: window.readSchedule()})});
   say(r.ok ? 'נשמר' : 'השמירה נכשלה');
 });
 let aTimer = 0;
@@ -429,16 +432,82 @@ async function loadAccess() {
     }
     const ae = document.activeElement; if (!(ae && /INPUT|SELECT/.test(ae.tagName) && ae.closest('#accessBox'))) {
       sel.value = j.phone || ''; $('aLock').checked = !!j.autoLock; $('aUnlock').checked = !!j.autoUnlock;
-      $('aNear').value = j.near; $('aAway').value = j.away;
+      $('aNear').value = j.near; $('aAway').value = j.away; $('kLock').checked = !!j.keyLock; $('kUnlock').checked = !!j.keyUnlock;
     }
     $('aNow').textContent = !j.phone ? 'לא נבחר טלפון' : !j.connected ? 'עכשיו: הטלפון לא מחובר לרכב'
       : 'עכשיו: ' + (j.rssi ?? '—') + ' dBm · ' + j.zone + (j.last ? ' · ' + j.last : '');
+    $('kNow').textContent = 'שלט: ' + (j.fob || '—') + (j.fobLast ? ' · ' + j.fobLast : '') + ' (פועל רק כשהרכב כבוי)';
   } catch (e) { $('aNow').textContent = 'לא זמין'; }
 }
 $('accessBox').addEventListener('toggle', () => { clearInterval(aTimer); if ($('accessBox').open) { loadAccess(); aTimer = setInterval(loadAccess, 2000); } });
 $('aSave').addEventListener('click', async () => {
   const r = await fetch('/api/access', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
+    keyLock: $('kLock').checked, keyUnlock: $('kUnlock').checked,
     phone: $('aPhone').value, autoLock: $('aLock').checked, autoUnlock: $('aUnlock').checked, near: +$('aNear').value, away: +$('aAway').value})});
   say(r.ok ? 'נשמר' : 'השמירה נכשלה'); loadAccess();
 });
+}
+
+// ---------- Sentry schedule ----------
+{
+const $ = id => document.getElementById(id);
+const DAYS = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'];
+let editing = false;
+function ruleEl(days, from, to) {
+  const d = document.createElement('div'); d.className = 'item sched';
+  const chips = document.createElement('div'); chips.className = 'days';
+  DAYS.forEach((n, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = n; b.dataset.d = i;
+    b.setAttribute('aria-pressed', String(days.includes(i))); b.addEventListener('click', () => { editing = true; b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')); }); chips.append(b); });
+  const t = document.createElement('div'); t.className = 'row';
+  t.innerHTML = '<span><input type="time" class="txt tm" value="' + from + '"> עד <input type="time" class="txt tm" value="' + to + '"></span><button type="button" class="rule-del">מחיקה</button>';
+  t.querySelector('.rule-del').addEventListener('click', () => { editing = true; d.remove(); });
+  t.querySelectorAll('input').forEach(x => x.addEventListener('input', () => editing = true));
+  d.append(chips, t); return d;
+}
+function setMode(m) {
+  document.querySelectorAll('#sMode button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === m)));
+  $('sRules').hidden = m !== 'sched'; $('sAddRule').hidden = m !== 'sched';
+  if (m === 'sched' && !$('sRules').children.length) $('sRules').append(ruleEl([0, 1, 2, 3, 4, 5, 6], '22:00', '06:00'));
+}
+window.paintSchedule = text => {
+  if (editing) return;
+  $('sRules').textContent = '';
+  (text ? text.split(';') : []).forEach(p => { const m = p.match(/^([0-6]+)@(\d\d:\d\d)-(\d\d:\d\d)$/); if (m) $('sRules').append(ruleEl([...m[1]].map(Number), m[2], m[3] === '24:00' ? '23:59' : m[3])); });
+  setMode(text ? 'sched' : 'always');
+};
+window.readSchedule = () => {
+  editing = false;
+  if (document.querySelector('#sMode [aria-pressed="true"]').dataset.m === 'always') return '';
+  return [...document.querySelectorAll('#sRules .sched')].map(r => {
+    const days = [...r.querySelectorAll('.days [aria-pressed="true"]')].map(b => b.dataset.d).join('');
+    const [a, b] = [...r.querySelectorAll('input')].map(x => x.value || '00:00');
+    return days ? days + '@' + a + '-' + (b === '23:59' ? '24:00' : b) : '';
+  }).filter(Boolean).join(';');
+};
+document.querySelectorAll('#sMode button').forEach(b => b.addEventListener('click', () => { editing = true; setMode(b.dataset.m); }));
+$('sAddRule').addEventListener('click', () => { editing = true; $('sRules').append(ruleEl([5, 6], '00:00', '23:59')); });
+}
+
+// ---------- remote access ----------
+{
+const $ = id => document.getElementById(id);
+const say = t => { const h = $('hint'); h.textContent = t; h.hidden = false; setTimeout(() => h.hidden = true, 4000); };
+let painting = false;
+async function loadRemote() {
+  try {
+    const j = await (await fetch('/api/remote')).json();
+    painting = true; $('rOn').checked = !!j.enabled; painting = false;
+    $('rState').textContent = 'מצב: ' + (j.state || '—') + (j.hasToken ? ' · כתובת קבועה' : '') + (!j.telegram ? ' · צריך קודם לחבר טלגרם' : '');
+    $('rUrlBox').hidden = !j.url; $('rUrl').textContent = j.url || '';
+  } catch (e) {}
+}
+async function post(body) {
+  const r = await fetch('/api/remote', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({})); say(r.ok ? 'נשמר' : (j.error || 'לא הצליח')); setTimeout(loadRemote, 1500); return r.ok;
+}
+$('rOn').addEventListener('change', e => { if (!painting) post({enabled: e.target.checked}); });
+$('rTokSave').addEventListener('click', () => { if ($('rToken').value) post({token: $('rToken').value}).then(() => $('rToken').value = ''); });
+$('rTokClear').addEventListener('click', () => { if (confirm('למחוק את הטוקן? הכתובת תחזור להתחלף בכל הפעלה.')) post({clearToken: true}); });
+$('rCopy').addEventListener('click', () => { navigator.clipboard?.writeText($('rUrl').textContent); say('הועתק'); });
+loadRemote(); setInterval(loadRemote, 15000);
 }

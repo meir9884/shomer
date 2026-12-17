@@ -30,7 +30,7 @@ class AccessModule : Module {
     override val id = "access"
 
     data class Conf(val phone: String = "", val autoLock: Boolean = false, val autoUnlock: Boolean = false,
-                    val near: Int = -12, val away: Int = -24)
+                    val near: Int = -12, val away: Int = -24, val keyLock: Boolean = false, val keyUnlock: Boolean = false)
 
     private lateinit var core: Core
     private lateinit var file: File
@@ -43,6 +43,12 @@ class AccessModule : Module {
     private val prox = Proximity()
     private var signal: PhoneSignal? = null
     private var lastActionAt = 0L
+    private val fob = KeyFob()
+    private lateinit var fobRx: KeyFobReceiver
+    private val fobWorker = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "mod-access-fob").apply { isDaemon = true } }
+    private var unsubVehicle: (() -> Unit)? = null
+    val fobState get() = if (::fobRx.isInitialized) fobRx.reason else "—"
+    val fobLast get() = when (fob.lastMask) { 4 -> "השלט התרחק"; 8 -> "השלט ליד הרכב"; else -> "" }
     @Volatile var lastAction = ""
         private set
     @Volatile var connected = false
@@ -54,6 +60,9 @@ class AccessModule : Module {
         conf = load()
         core.access = this
         running = true
+        fobRx = KeyFobReceiver(File(core.paths.state, "keyfob.marker")) { m -> fobWorker.execute { onFob(m) } }
+        fobWorker.execute { fobRx.cleanupLeftover(); fobApply() }
+        unsubVehicle = core.vehicle.observe { fobWorker.execute { fobApply() } }
         try {
             val r = object : BroadcastReceiver() {
                 override fun onReceive(c: Context?, i: Intent?) { synchronized(wake) { wake.notifyAll() } }
@@ -69,12 +78,16 @@ class AccessModule : Module {
     override fun stop() {
         running = false
         core.access = null
+        unsubVehicle?.invoke(); unsubVehicle = null
+        fobWorker.execute { fobRx.stop() }
+        fobWorker.shutdown()
         try { receiver?.let { CarContext.get()?.unregisterReceiver(it) } } catch (_: Throwable) {}
         thread?.interrupt(); thread = null
         signal?.close(); signal = null
     }
 
     override fun detail() = when {
+        conf.phone.isEmpty() && (conf.keyLock || conf.keyUnlock) -> "שלט: ${fobRx.reason}"
         conf.phone.isEmpty() -> "לא נבחר טלפון"
         !conf.autoLock && !conf.autoUnlock -> "כבוי"
         !connected -> "הטלפון לא מחובר"
@@ -120,6 +133,7 @@ class AccessModule : Module {
             Proximity.Event.DEPARTURE -> if (conf.autoLock && door != 2) {
                 lastActionAt = t
                 val ok = CarHal.lock()
+                if (ok) fobWorker.execute { fob.lockedByUs(now()) }
                 lastAction = if (ok) "ננעל כשהתרחקת" else "ניסיון נעילה נכשל"
                 core.notifier?.send(if (ok) "🔒 הרכב ננעל כשהתרחקת" else "⚠️ ניסיתי לנעול את הרכב כשהתרחקת, והוא לא קיבל את הפקודה")
                 core.emit("auto_lock")
@@ -132,6 +146,38 @@ class AccessModule : Module {
                 core.emit("auto_unlock")
             }
             else -> {}
+        }
+    }
+
+    // ---------- key fob ----------
+
+    /** Listen to the fob only while the car is off and the owner turned it on (worker thread). */
+    private fun fobApply() {
+        val want = running && (conf.keyLock || conf.keyUnlock) && !core.vehicle.value.power.on
+        if (want && !fobRx.active) { fob.reset(); fobRx.start() }
+        else if (!want && fobRx.active) fobRx.stop()
+    }
+
+    private fun onFob(mask: Int) {
+        val v = core.vehicle.value
+        if (v.power.on || v.speedKmh > 0) return
+        val t = now()
+        val act = fob.observe(t, mask, CarHal.driverDoor())
+        Log.i(TAG, "key fob mask $mask → $act")
+        val allowed = (act == KeyFob.Action.LOCK && conf.keyLock) || (act == KeyFob.Action.UNLOCK && conf.keyUnlock)
+        if (!allowed || t - lastActionAt < COOLDOWN_MS) return
+        lastActionAt = t
+        if (act == KeyFob.Action.LOCK) {
+            val ok = CarHal.lock()
+            if (ok) fob.lockedByUs(now())
+            lastAction = if (ok) "ננעל כשהמפתח התרחק" else "ניסיון נעילה נכשל"
+            core.notifier?.send(if (ok) "🔒 הרכב ננעל כשהמפתח התרחק" else "⚠️ המפתח התרחק אבל הרכב לא קיבל את פקודת הנעילה")
+            core.emit("auto_lock")
+        } else {
+            val ok = CarHal.unlock()
+            lastAction = if (ok) "נפתח כשהמפתח התקרב" else "ניסיון פתיחה נכשל"
+            core.notifier?.send(if (ok) "🔓 הרכב נפתח כשהמפתח התקרב" else "⚠️ המפתח התקרב אבל הרכב לא נפתח")
+            core.emit("auto_unlock")
         }
     }
 
@@ -160,7 +206,9 @@ class AccessModule : Module {
         if (clean.phone != conf.phone) prox.reset()
         conf = clean
         prox.near = clean.near; prox.away = clean.away
-        file.writeText("phone=${clean.phone}\nauto_lock=${clean.autoLock}\nauto_unlock=${clean.autoUnlock}\nnear=${clean.near}\naway=${clean.away}\n")
+        file.writeText("phone=${clean.phone}\nauto_lock=${clean.autoLock}\nauto_unlock=${clean.autoUnlock}\nnear=${clean.near}\naway=${clean.away}\n" +
+            "key_lock=${clean.keyLock}\nkey_unlock=${clean.keyUnlock}\n")
+        fobWorker.execute { fobApply() }
         synchronized(wake) { wake.notifyAll() }
     }
 
@@ -169,7 +217,8 @@ class AccessModule : Module {
         val d = Conf()
         return Conf(p.getProperty("phone") ?: "", p.getProperty("auto_lock")?.toBoolean() ?: d.autoLock,
             p.getProperty("auto_unlock")?.toBoolean() ?: d.autoUnlock,
-            p.getProperty("near")?.toIntOrNull() ?: d.near, p.getProperty("away")?.toIntOrNull() ?: d.away)
+            p.getProperty("near")?.toIntOrNull() ?: d.near, p.getProperty("away")?.toIntOrNull() ?: d.away,
+            p.getProperty("key_lock")?.toBoolean() ?: false, p.getProperty("key_unlock")?.toBoolean() ?: false)
             .also { prox.near = it.near; prox.away = it.away }
     }
 

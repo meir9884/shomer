@@ -86,6 +86,27 @@ class WebModule : Module {
                 JSONObject().put("signedIn", auth.allowed(r)).put("hasPin", auth.hasPin).toString()
             )
 
+            r.path == "/api/login" && r.method == "POST" && auth.isRemote(r) -> {
+                val b = jsonBody(r)
+                val tg = core.notifier
+                when {
+                    tg == null || !tg.ready -> Response.error(403, "כניסה מרחוק דורשת טלגרם מחובר. חברו אותו קודם מהבית.")
+                    !auth.limiter.mayTry() -> Response.error(429, "יותר מדי ניסיונות. נסו שוב בעוד ${auth.limiter.waitSeconds()} שניות")
+                    b.optString("code").isNotEmpty() -> {
+                        val id = auth.remoteLogin(b.optString("code"))
+                        if (id != null) {
+                            tg.send("🌐 נכנסו ל-Shomer מרחוק (${r.header("cf-ipcountry") ?: "?"}). אם זה לא אתה — כבה גישה מרחוק ב-/remote_off.")
+                            Response.json("{\"ok\":true}", headers = mapOf("Set-Cookie" to auth.cookieHeader(id, remote = true)))
+                        } else Response.error(401, "הקוד מטלגרם שגוי או שפג תוקפו")
+                    }
+                    auth.checkPin(b.optString("pin")) -> {
+                        tg.send("🔑 קוד כניסה מרחוק ל-Shomer: ${auth.newRemoteCode()}\nתקף ל-5 דקות. אם לא ניסית להיכנס — מישהו יודע את הקוד שלך.")
+                        Response(401, "application/json; charset=utf-8", "{\"need\":\"code\",\"error\":\"שלחתי קוד לטלגרם\"}".toByteArray())
+                    }
+                    else -> Response.error(401, "קוד שגוי")
+                }
+            }
+
             r.path == "/api/login" && r.method == "POST" -> {
                 val pin = jsonBody(r).optString("pin")
                 val id = auth.login(pin)
@@ -163,14 +184,32 @@ class WebModule : Module {
                 val c = a.conf
                 Response.json(JSONObject().put("phone", c.phone).put("autoLock", c.autoLock).put("autoUnlock", c.autoUnlock)
                     .put("near", c.near).put("away", c.away).put("connected", a.connected).put("rssi", a.rssi)
-                    .put("zone", a.zoneHe()).put("last", a.lastAction).put("phones", a.phones()).toString())
+                    .put("zone", a.zoneHe()).put("last", a.lastAction).put("phones", a.phones())
+                    .put("keyLock", c.keyLock).put("keyUnlock", c.keyUnlock).put("fob", a.fobState).put("fobLast", a.fobLast).toString())
             }
 
             r.path == "/api/access" && r.method == "POST" -> {
                 val a = core.access ?: return Response.error(409, "מודול הגישה לא פעיל")
                 val b = jsonBody(r); val c = a.conf
                 a.save(c.copy(phone = b.optString("phone", c.phone), autoLock = b.optBoolean("autoLock", c.autoLock),
-                    autoUnlock = b.optBoolean("autoUnlock", c.autoUnlock), near = b.optInt("near", c.near), away = b.optInt("away", c.away)))
+                    autoUnlock = b.optBoolean("autoUnlock", c.autoUnlock), near = b.optInt("near", c.near), away = b.optInt("away", c.away),
+                    keyLock = b.optBoolean("keyLock", c.keyLock), keyUnlock = b.optBoolean("keyUnlock", c.keyUnlock)))
+                Response.json("{\"ok\":true}")
+            }
+
+            r.path == "/api/remote" && r.method == "GET" -> {
+                val t = core.remote ?: return Response.error(409, "לא פעיל")
+                Response.json(JSONObject().put("enabled", t.enabled).put("hasToken", t.hasToken).put("state", t.state)
+                    .put("url", t.url).put("telegram", core.notifier?.ready == true).toString())
+            }
+
+            // Changing how the car is reachable: only from home (not over the tunnel itself).
+            r.path == "/api/remote" && r.method == "POST" -> {
+                if (auth.isRemote(r)) return Response.error(403, "את הגישה מרחוק משנים רק מהבית או מהרכב")
+                val t = core.remote ?: return Response.error(409, "לא פעיל")
+                val b = jsonBody(r)
+                if (b.optBoolean("enabled") && core.notifier?.ready != true) return Response.error(400, "קודם לחבר טלגרם: בלעדיו אין כניסה מרחוק")
+                t.set(if (b.has("enabled")) b.optBoolean("enabled") else null, b.optString("token").ifEmpty { null }, b.optBoolean("clearToken"))
                 Response.json("{\"ok\":true}")
             }
 
@@ -182,6 +221,7 @@ class WebModule : Module {
                 if (b.has("on")) rec.setSentry(b.optBoolean("on"))
                 fun opt(k: String) = if (b.has(k)) b.optInt(k) else null
                 rec.setSentrySettings(opt("minSoc"), opt("pre"), opt("post"))
+                if (b.has("schedule")) rec.setSentrySchedule(b.optString("schedule"))
                 Response.json("{\"ok\":true}")
             }
 
@@ -280,7 +320,8 @@ class WebModule : Module {
             .put("recorder", core.recorder?.let { JSONObject().put("audio", it.audioOn).put("reverseView", it.reverseViewOn)
                 .put("signalView", it.views.second).put("sensorView", it.views.third).put("guides", it.guidesOn)
                 .put("sentry", it.sentryOn).put("sentryState", it.sentryState)
-                .put("sentryMinSoc", it.sentrySettings.first).put("sentryPre", it.sentrySettings.second).put("sentryPost", it.sentrySettings.third) })
+                .put("sentryMinSoc", it.sentrySettings.first).put("sentryPre", it.sentrySettings.second).put("sentryPost", it.sentrySettings.third)
+                .put("sentrySchedule", it.sentryScheduleText) })
             .put("telegram", core.telegram?.state)
             .put("location", core.location.value?.let { JSONObject().put("lat", it.lat).put("lon", it.lon).put("acc", it.accuracyM).put("at", it.at) })
             .put("car", core.stats.value.let { st -> JSONObject().put("soc", if (st.socPct.isNaN()) null else st.socPct)
@@ -319,7 +360,7 @@ class WebModule : Module {
 
     companion object {
         const val PORT = 8080
-        const val VERSION = "0.10.0"
+        const val VERSION = "0.11.0"
         private const val TAG = "Web"
     }
 }

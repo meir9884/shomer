@@ -119,3 +119,10 @@ details.adv summary{cursor:pointer;font-size:14px;font-weight:500;color:var(--ac
 #logsBox{padding:12px 16px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0 4px}
 .grid2 .btn{height:44px}
+
+.sched{margin-top:8px;padding:8px 10px}
+.days{display:flex;gap:4px;justify-content:space-between}
+.days button{flex:1;height:34px;border-radius:8px;border:1px solid var(--line);background:#fff;font:inherit;font-size:13px;font-weight:500;color:var(--muted)}
+.days button[aria-pressed="true"]{background:var(--ink);color:#fff;border-color:var(--ink)}
+input.tm{width:104px;height:38px;margin:0;text-align:center;direction:ltr}
+#rUrl{font-size:12px;word-break:break-all}

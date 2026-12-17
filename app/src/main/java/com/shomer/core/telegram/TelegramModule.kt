@@ -169,6 +169,8 @@ class TelegramModule : Module, Notifier {
                 else rec.snapshot { jpg -> if (jpg != null) send("תמונה עכשיו", jpg) else reply("לא הצלחתי לצלם") }
             "/sentry_on" -> { rec?.setSentry(true); reply("Sentry הופעל") }
             "/sentry_off" -> { rec?.setSentry(false); reply("Sentry כובה") }
+            "/remote_off" -> { core.remote?.set(false, null); reply("הגישה מרחוק כובתה. אפשר להדליק שוב רק מהבית או מהרכב.") }
+            "/remote" -> reply(core.remote?.url?.let { "הכתובת: $it" } ?: "גישה מרחוק: ${core.remote?.state ?: "לא פעילה"}")
             "/lock" -> reply(core.controls.run("lock").message)
             "/unlock" -> reply(core.controls.run("unlock").message)
             "/find" -> reply(core.controls.run("find").message)
