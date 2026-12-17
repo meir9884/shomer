@@ -1,0 +1,49 @@
+# Shomer — guide for AI coding agents (Claude, GPT, Gemini, …)
+
+Read this first, then `docs/STATUS.md` (what works, what is next) and `docs/CAR-FACTS.md` (hard-won facts about the car).
+`CLAUDE.md` points here, so every tool reads the same rules.
+
+## What this is
+Shomer replaces OverDrive on Meir's **BYD Seal U DM-i (DiLink 3.0, Android, Snapdragon 665, Adreno 610)**:
+dashcam with the 4 surround cameras, reverse/turn camera views with BYD-style guide lines, parked Sentry (next),
+remote dashboard on the phone. The one rule above all: **never slow down or freeze the car's own system.**
+
+## The user
+- Meir. **Always answer him in Hebrew**, short and in plain words (code, commands and paths can stay in English).
+- Status reports use this shape: איפה אנחנו / נבנה / ללא שינוי / בדיקות / נמצא / הבא.
+- UI style: his "clean-glass-ui" house style (see `docs/DESIGN.md`). Hebrew RTL, Heebo.
+
+## Safety rules (do not break)
+1. **Ask Meir before any action that changes the car** (install, delete, settings, killing processes). Reading is fine.
+2. Install only in **P** — `tools/deploy.sh` checks the gear itself. Never `adb install` directly.
+3. Delete anything on the car only with his explicit OK. Keep backups.
+4. **Never close our AVM camera around a gear change** — it once crashed bmmcameraserver and the reverse view went black.
+5. Inside `adb shell` never `pkill -f shomer.core` (kills the shell itself); use `pidof`.
+6. No watchdog scripts, no synchronous broadcasts (`am broadcast -W`), no polling loops when the car is off.
+7. The signing key (`../shomer-builds/signing`, GitHub secrets `SIGNING_KEYSTORE_B64`, `SIGNING_PASSWORD`) must never be lost or committed.
+
+## Build & deploy
+- No Android Studio / Java on the Mac. Build = push to GitHub → Actions (`.github/workflows/build.yml`) → artifact `shomer-apk`.
+  ```bash
+  git push && R=$(gh run list -L 1 --json databaseId -q '.[0].databaseId') && gh run watch $R --exit-status
+  gh run download $R -n shomer-apk -D ../shomer-builds/<ver>
+  tools/deploy.sh ../shomer-builds/<ver>/app-debug.apk      # P only; restarts the core safely
+  ```
+- Car ADB: `adb connect 172.20.10.10:5555` (car on Meir's phone hotspot). The car usually has its own SIM; remote access later via a WireGuard VPN on the Oracle server.
+- Core status from the car: `adb shell 'T=$(cat /data/local/tmp/shomer/state/token); curl -s -H "x-shomer-token: $T" http://127.0.0.1:8080/api/status'`
+- Core log: `/data/local/tmp/shomer/logs/core.log`.
+
+## Architecture (short; details in docs/ARCHITECTURE.md)
+- `com.shomer.app` — the Android app on the car screen; starts/stops the core over the car's own ADB (`AdbLink`), shows the reverse/turn overlay (`ReverseOverlay`).
+- `com.shomer.core` — ONE process, run as `shell` with `app_process`, pinned to the efficient cores 0-3 at nice 10. Isolated `Module`s with `RestartPolicy`; `CrashJournal` → safe mode after 3 crashes; a stop flag that nothing overrides.
+  - `vehicle/` BYD APIs by reflection (gear, power, speed, steering), `LocationModule`.
+  - `camera/` AVMCamera strip 5120×960 (rear, left, right, front) → one GPU pass → 2560×1920 HEVC grid + overlay surface; `GuidePainter` draws BYD-style reverse lines from the steering angle.
+  - `web/` tiny HTTP server on :8080 serving `assets/web` straight from the APK; PIN login (`Auth`).
+  - `health/` CPU/temperature guard; lowers load when the car is busy.
+- `tools/cal/` Python calibration (lens, camera pose, steering model) — see `docs/CALIBRATION.md`.
+
+## How to work here
+- Small, clear modules; comments say *why*. Keep the code far smaller than OverDrive's. Facts from OverDrive (MIT) are fine, its code is not copied.
+- Every change that touches cameras: test reverse (BYD view must appear instantly), start after parking, overnight parking.
+- Verify on the car with `adb shell screencap` before saying something works.
+- Commit messages in English; end with a co-author line for the model you are.

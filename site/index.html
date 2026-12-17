@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#e9eef5">
+<title>Shomer</title>
+<link rel="icon" href="img/icon.svg">
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#111827;--muted:#6b7280;--faint:#9ca3af;--line:rgba(17,24,39,.08);--surface:rgba(255,255,255,.88);--accent:#0b6bcb;--accent-soft:#eaf2fc;
+--shadow:0 1px 2px rgba(17,24,39,.06),0 6px 20px rgba(17,24,39,.10)}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Heebo",system-ui,sans-serif;color:var(--ink);font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased;
+background:radial-gradient(120% 70% at 100% 0%,#dde8f6 0%,rgba(221,232,246,0) 60%),linear-gradient(180deg,#e9eef5,#f7f8fa) fixed}
+main{max-width:980px;margin:0 auto;padding:calc(20px + env(safe-area-inset-top)) 16px 48px}
+header{display:flex;gap:14px;align-items:center;margin-bottom:22px}
+header img{width:52px;height:52px}
+h1{margin:0;font-size:30px;line-height:1.1}
+.tag{color:var(--muted);margin:2px 0 0}
+.glass{background:var(--surface);backdrop-filter:blur(16px) saturate(1.4);-webkit-backdrop-filter:blur(16px) saturate(1.4);border:1px solid var(--line);box-shadow:var(--shadow)}
+.card{border-radius:16px;padding:20px;margin-bottom:16px}
+.me{border-radius:16px;padding:22px;background:var(--ink);color:#fff;margin-bottom:16px;box-shadow:var(--shadow)}
+.me p{margin:6px 0 0;color:rgba(255,255,255,.78)}
+.me .big{font-size:24px;font-weight:700;line-height:1.3}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:18px}
+.stats b{display:block;font-size:26px;font-variant-numeric:tabular-nums;direction:ltr;text-align:right}
+.stats span{font-size:12px;color:rgba(255,255,255,.65)}
+h2{margin:0 0 4px;font-size:21px}
+.sec{color:var(--muted);font-size:14px;margin:0 0 14px}
+h3{margin:0 0 8px;font-size:12px;font-weight:500;color:var(--muted)}
+figure{margin:0}
+figure img{width:100%;display:block;border-radius:12px;border:1px solid var(--line)}
+figcaption{font-size:13px;color:var(--muted);margin-top:8px}
+.grid2{display:grid;grid-template-columns:1.6fr 1fr;gap:16px;align-items:start}
+ul.list{list-style:none;margin:0;padding:0}
+ul.list li{display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--line);font-size:14px}
+ul.list li:first-child{border-top:0}
+.dot{flex:none;width:8px;height:8px;border-radius:50%;margin-top:8px;background:#16a34a}
+.dot.next{background:var(--accent)}.dot.later{background:#d1d5db}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 12px;font-size:13px;font-weight:500}
+.tip{background:#eef6ff;color:#1e3a8a;border-radius:10px;padding:10px 12px;font-size:14px}
+.foot{text-align:center;font-size:12px;color:var(--faint);margin-top:24px}
+@media (max-width:720px){.grid2{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}h1{font-size:26px}}
+</style>
+</head>
+<body>
+<main>
+<header><img src="img/icon.svg" alt=""><div><h1>Shomer</h1><p class="tag">שומר על הרכב, בלי להעמיס עליו · BYD Seal U DM-i</p></div></header>
+
+<section class="me">
+  <div class="big">דשקאם, מצלמות ושמירה לרכב — שבנוי כדי לא לתקוע אותו לעולם.</div>
+  <p>אפליקציה שכתבתי מאפס במקום OverDrive, שתקעה לי את המולטימדיה. תהליך אחד ממושמע שרץ בליבות החסכוניות, מקליט את 4 מצלמות ה-360 בשבב הקידוד, ומפנה את הדרך לרכב תמיד.</p>
+  <div class="stats">
+    <div><b>4</b><span>מצלמות בהקלטה אחת</span></div>
+    <div><b>~13%</b><span>מעבד בזמן הקלטה</span></div>
+    <div><b>1.6 cm</b><span>דיוק קווי הרוורס מול BYD</span></div>
+    <div><b>1</b><span>תהליך במקום 9</span></div>
+  </div>
+</section>
+
+<section class="card glass">
+  <h2>רוורס בתמונה מלאה, עם הקווים של BYD</h2>
+  <p class="sec">במקום התצוגה החתוכה של הרכב — כל התמונה של המצלמה, והקווים מצוירים אחד לאחד כמו של BYD וזזים עם ההגה.</p>
+  <figure><img src="img/reverse.jpg" alt="ארבעה מצבי הגה בתצוגת הרוורס של Shomer" loading="lazy"><figcaption>ארבע זוויות הגה. הקווים מחושבים מזווית ההגה בזמן אמת.</figcaption></figure>
+</section>
+
+<section class="card glass">
+  <h2>אחד לאחד מול המקור</h2>
+  <p class="sec">משמאל: התצוגה של BYD. מימין: המודל שלנו, אחרי כיול מול מאות פריימים של סיבוב הגה.</p>
+  <figure><img src="img/byd-vs-shomer.jpg" alt="השוואה בין הקווים של BYD לקווים של Shomer" loading="lazy"></figure>
+</section>
+
+<div class="grid2">
+  <section class="card glass">
+    <h2>המסך ברכב</h2>
+    <p class="sec">מצב, פעולות והגדרות תצוגה. נקי, בעברית, נוח ביד אחת.</p>
+    <figure><img src="img/car-app.jpg" alt="מסך Shomer במולטימדיה של הרכב" loading="lazy"></figure>
+  </section>
+  <section class="card glass">
+    <h2>מהטלפון</h2>
+    <p class="sec">דשבורד שנכנסים אליו עם קוד.</p>
+    <figure><img src="img/phone.jpg" alt="הדשבורד בטלפון" loading="lazy" style="max-width:300px;margin:0 auto"></figure>
+  </section>
+</div>
+
+<div class="grid2">
+  <section class="card glass">
+    <h2>איפה זה עומד</h2>
+    <ul class="list">
+      <li><i class="dot"></i>ליבה בריאה: מצב בטוח, עצירה מיידית, עדכון רק בחניה</li>
+      <li><i class="dot"></i>הקלטת 4 מצלמות ב-HEVC עם שעה, מהירות והילוך צרובים</li>
+      <li><i class="dot"></i>תצוגות במקום BYD: רוורס, איתות, חיישני חניה</li>
+      <li><i class="dot"></i>קווי רוורס בסגנון BYD שזזים עם ההגה</li>
+      <li><i class="dot"></i>מסך ברכב ודשבורד בטלפון</li>
+      <li><i class="dot next"></i>הבא: שמירה בחניה (Sentry) עם התראות לטלגרם</li>
+      <li><i class="dot later"></i>אחר כך: גישה מרחוק, שליטה ברכב, אוטומציות, נסיעות וטעינה</li>
+    </ul>
+  </section>
+  <section class="card glass">
+    <h3>למה זה לא תוקע את הרכב</h3>
+    <div class="chips">
+      <span class="chip">תהליך אחד</span><span class="chip">ליבות חסכוניות</span><span class="chip">עדיפות נמוכה</span>
+      <span class="chip">מעבר GPU אחד</span><span class="chip">קידוד בחומרה</span><span class="chip">אירועים, לא בדיקות</span>
+      <span class="chip">שומר בריאות</span><span class="chip">מצב בטוח</span>
+    </div>
+    <p class="tip" style="margin-top:14px">הקוד, התכנון המלא והמסמכים נמצאים במאגר git פרטי, מוכנים להמשך פיתוח.</p>
+  </section>
+</div>
+
+<p class="foot">Shomer · פרויקט אישי · עובדות על הממשקים של BYD נלמדו מ-OverDrive (MIT), הקוד נכתב מחדש</p>
+</main>
+</body>
+</html>
