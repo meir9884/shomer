@@ -47,13 +47,13 @@ class Controls(private val core: Core) {
 
     private fun parkedStill(): Boolean {
         val v = core.vehicle.value
-        return v.gear == Gear.P && v.speedKmh == 0
+        return v.speedKmh == 0 && (v.gear == Gear.P || !v.power.on)
     }
 
     /** Runs one action. [value] is the action's number (temperature, level, side…) where it has one. */
     fun run(action: String, value: Int = 0): Result {
         Log.i(TAG, "control: $action $value")
-        val moving = action in setOf("windows_open", "windows_close", "windows_stop", "windows_vent", "mirrors_fold", "mirrors_unfold", "tailgate_open")
+        val moving = action in setOf("lock", "unlock", "windows_open", "windows_close", "windows_stop", "windows_vent", "mirrors_fold", "mirrors_unfold", "tailgate_open")
         if (moving && !parkedStill()) return Result(false, "רק כשהרכב בחניה (P) ועומד")
         return try {
             when (action) {
@@ -90,6 +90,10 @@ class Controls(private val core: Core) {
                     val r = call(SETTING, "voiceCtlBackDoor", 1)
                     if (r != null) Result(true, "תא המטען נפתח") else Result(false, "הרכב לא ענה")
                 }
+                "lock" -> if (CarHal.lock()) Result(true, "הרכב ננעל") else Result(false, "הרכב לא קיבל את הפקודה")
+                "unlock" -> if (CarHal.unlock()) Result(true, "הרכב נפתח") else Result(false, "הרכב לא נפתח")
+                "flash" -> if (CarHal.key(CarHal.KEY_FLASH)) Result(true, "האורות מהבהבים") else Result(false, "הרכב לא קיבל את הפקודה")
+                "find" -> if (CarHal.key(CarHal.KEY_FIND)) Result(true, "הרכב צופר ומהבהב") else Result(false, "הרכב לא קיבל את הפקודה")
                 else -> Result(false, "פעולה לא מוכרת")
             }
         } catch (t: Throwable) {
@@ -105,6 +109,7 @@ class Controls(private val core: Core) {
             call(AC, "getAcStartState")?.let { o.put("acOn", code(it) == 1) }
             call(AC, "getTemprature", 1)?.let { val t = code(it); if (t in 10..40) o.put("setpoint", t) }
             call(AC, "getAcWindLevel")?.let { val f = code(it); if (f in 0..7) o.put("fan", f) }
+            CarHal.driverDoor()?.let { o.put("locked", it == 2) }
         } catch (_: Throwable) {}
         return o
     }

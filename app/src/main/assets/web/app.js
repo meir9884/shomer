@@ -49,7 +49,7 @@ function render(s) {
   }
   rec = s.recorder || null;
   $('rec').hidden = !rec; $('views').hidden = !rec; $('sentry').hidden = !rec; $('tg').hidden = !s.telegram;
-  if (rec) { painting = true; $('sentryOn').checked = !!rec.sentry; painting = false; $('sentryState').textContent = 'מצב: ' + (rec.sentryState || '—'); }
+  if (rec) { painting = true; $('sentryOn').checked = !!rec.sentry; if (document.activeElement?.closest?.('#sentry details') == null) { $('sMinSoc').value = rec.sentryMinSoc ?? 10; $('sPre').value = rec.sentryPre ?? 5; $('sPost').value = rec.sentryPost ?? 10; } painting = false; $('sentryState').textContent = 'מצב: ' + (rec.sentryState || '—'); }
   const tg = s.telegram;
   if (tg) {
     $('tgSetup').hidden = tg.configured; $('tgLink').hidden = !tg.configured || tg.linked; $('tgDone').hidden = !tg.linked;
@@ -270,6 +270,7 @@ async function climate() {
     const j = await (await fetch('/api/climate')).json();
     if (j.setpoint) { temp = j.setpoint; $('tVal').textContent = temp + '°'; }
     $('climState').textContent = 'מזגן: ' + (j.acOn === undefined ? 'לא ידוע' : j.acOn ? 'פועל' : 'כבוי') + (j.fan ? ' · מאוורר ' + j.fan : '');
+    $('lockState').textContent = 'דלתות: ' + (j.locked === undefined ? 'לא ידוע' : j.locked ? 'נעולות 🔒' : 'פתוחות 🔓');
   } catch (e) {}
 }
 document.querySelectorAll('#car [data-a]').forEach(b => b.addEventListener('click', () => {
@@ -328,10 +329,10 @@ $('saveEnergy').addEventListener('click', async () => {
 {
 const $ = id => document.getElementById(id);
 const WHEN = {car_on: 'הרכב נדלק', car_off: 'הרכב כבה', gear_r: 'שילוב לרוורס', gear_d: 'שילוב ל-D', gear_p: 'שילוב ל-P', sentry_event: 'Sentry זיהה תנועה',
-  low_12v: 'מצבר 12V נמוך', charge_start: 'טעינה התחילה', charge_end: 'טעינה הסתיימה', trip_end: 'נסיעה הסתיימה', speed_over: 'מהירות מעל…', impact: 'מכה ברכב בחניה'};
+  low_12v: 'Sentry נעצר בגלל סוללה', auto_lock: 'הרכב ננעל כשהתרחקתי', auto_unlock: 'הרכב נפתח כשהתקרבתי', charge_start: 'טעינה התחילה', charge_end: 'טעינה הסתיימה', trip_end: 'נסיעה הסתיימה', speed_over: 'מהירות מעל…', impact: 'מכה ברכב בחניה'};
 const DO = {notify: 'הודעה לטלגרם', ac_on: 'הפעלת מזגן', ac_off: 'כיבוי מזגן', ac_temp: 'טמפרטורת מזגן', seat_heat_driver: 'חימום מושב נהג',
   wheel_heat: 'חימום הגה', windows_close: 'סגירת חלונות', windows_vent: 'אוורור חלונות', mirrors_fold: 'קיפול מראות', mirrors_unfold: 'פתיחת מראות',
-  save_clip: 'שמירת קליפ', sentry_on: 'הפעלת Sentry', sentry_off: 'כיבוי Sentry'};
+  save_clip: 'שמירת קליפ', lock: 'נעילת הרכב', flash: 'הבהוב אורות', sentry_on: 'הפעלת Sentry', sentry_off: 'כיבוי Sentry'};
 const ARG = {notify: ['טקסט', ''], ac_temp: ['מעלות', '22'], seat_heat_driver: ['רמה 1–2', '2'], wheel_heat: ['1 = הפעלה', '1']};
 const PRESETS = [
   {name: 'קיפול מראות כשהרכב כבה', when: 'car_off', do: [{a: 'mirrors_fold'}]},
@@ -404,5 +405,40 @@ $('logsBox').addEventListener('toggle', async () => {
   if (!$('logsBox').open) return;
   const j = await fetch('/api/logs').then(r => r.json()).catch(() => ({lines: ['לא הצליח לקרוא']}));
   $('logs').textContent = (j.lines || []).slice().reverse().join('\n');
+});
+}
+
+// ---------- Sentry settings & phone proximity ----------
+{
+const $ = id => document.getElementById(id);
+const say = t => { const h = $('hint'); h.textContent = t; h.hidden = false; setTimeout(() => h.hidden = true, 4000); };
+$('sSave').addEventListener('click', async () => {
+  const r = await fetch('/api/sentry', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({minSoc: +$('sMinSoc').value, pre: +$('sPre').value, post: +$('sPost').value})});
+  say(r.ok ? 'נשמר' : 'השמירה נכשלה');
+});
+let aTimer = 0;
+async function loadAccess() {
+  try {
+    const j = await (await fetch('/api/access')).json();
+    const sel = $('aPhone');
+    if (sel.options.length <= 1 || sel.dataset.n != (j.phones || []).length) {
+      sel.length = 1;
+      (j.phones || []).forEach(p => sel.append(new Option(p.name + (p.connected ? ' · מחובר' : ''), p.address)));
+      sel.dataset.n = (j.phones || []).length;
+    }
+    if (document.activeElement?.closest?.('#accessBox') == null) {
+      sel.value = j.phone || ''; $('aLock').checked = !!j.autoLock; $('aUnlock').checked = !!j.autoUnlock;
+      $('aNear').value = j.near; $('aAway').value = j.away;
+    }
+    $('aNow').textContent = !j.phone ? 'לא נבחר טלפון' : !j.connected ? 'עכשיו: הטלפון לא מחובר לרכב'
+      : 'עכשיו: ' + (j.rssi ?? '—') + ' dBm · ' + j.zone + (j.last ? ' · ' + j.last : '');
+  } catch (e) { $('aNow').textContent = 'לא זמין'; }
+}
+$('accessBox').addEventListener('toggle', () => { clearInterval(aTimer); if ($('accessBox').open) { loadAccess(); aTimer = setInterval(loadAccess, 2000); } });
+$('aSave').addEventListener('click', async () => {
+  const r = await fetch('/api/access', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
+    phone: $('aPhone').value, autoLock: $('aLock').checked, autoUnlock: $('aUnlock').checked, near: +$('aNear').value, away: +$('aAway').value})});
+  say(r.ok ? 'נשמר' : 'השמירה נכשלה'); loadAccess();
 });
 }

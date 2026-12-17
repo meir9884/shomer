@@ -110,6 +110,23 @@
 
     <div class="panel glass" id="car">
       <h2>שליטה ברכב</h2>
+      <p class="sec" id="lockState">—</p>
+      <div class="pair" style="grid-template-columns:1fr 1fr">
+        <button class="btn" type="button" data-a="lock">נעילה</button>
+        <button class="btn" type="button" data-a="unlock" data-confirm="לפתוח את הרכב?">פתיחה</button>
+        <button class="btn" type="button" data-a="flash">הבהוב אורות</button>
+        <button class="btn" type="button" data-a="find" data-confirm="הרכב יצפור ויהבהב. להמשיך?">איפה הרכב</button>
+      </div>
+      <details class="adv" id="accessBox"><summary>נעילה ופתיחה לפי קרבת הטלפון</summary>
+        <div class="row"><span>הטלפון</span><select id="aPhone"><option value="">בחירה…</option></select></div>
+        <label class="row"><span>לנעול כשאני מתרחק</span><input type="checkbox" class="sw" id="aLock"></label>
+        <label class="row"><span>לפתוח כשאני מתקרב</span><input type="checkbox" class="sw" id="aUnlock"></label>
+        <div class="row"><span>קרוב מ- (dBm)</span><input class="txt tiny" id="aNear" inputmode="numeric"></div>
+        <div class="row"><span>רחוק מ- (dBm)</span><input class="txt tiny" id="aAway" inputmode="numeric"></div>
+        <p class="sec" id="aNow">—</p>
+        <button class="btn" id="aSave" type="button" style="width:100%">שמירה</button>
+        <p class="foot">הטלפון צריך להיות מחובר לרכב בבלוטות׳ (כמו לשיחות). פועל רק כשהרכב כבוי ועומד. כדי לכייל: לעמוד ליד הדלת ולראות את המספר ב"עכשיו", ואז להתרחק.</p>
+      </details>
       <p class="sec" id="climState">מזגן: —</p>
       <div class="btns"><button class="btn" data-a="ac_on" type="button">הפעלת מזגן</button><button class="btn" data-a="ac_off" type="button">כיבוי</button></div>
       <div class="row">
@@ -138,6 +155,13 @@
       <h2>Sentry · שמירה בחניה</h2>
       <p class="sec" id="sentryState">—</p>
       <label class="row"><span>לשמור על הרכב כשהוא כבוי</span><input type="checkbox" class="sw" id="sentryOn"></label>
+      <details class="adv"><summary>הגדרות</summary>
+        <div class="row"><span>לעצור כשהסוללה יורדת ל-</span><span><input class="txt tiny" id="sMinSoc" inputmode="numeric">%</span></div>
+        <div class="row"><span>שניות לפני האירוע</span><input class="txt tiny" id="sPre" inputmode="numeric"></div>
+        <div class="row"><span>שניות אחרי האירוע</span><input class="txt tiny" id="sPost" inputmode="numeric"></div>
+        <button class="btn" id="sSave" type="button" style="width:100%">שמירה</button>
+        <p class="foot">Sentry פועל כל זמן שהרכב חונה. כשלא קורה כלום לא נשמר כלום. מצבר ה-12V נטען מהסוללה הגדולה כשהוא יורד ל-12V. 0% = בלי עצירה.</p>
+      </details>
       <div class="row col">
         <button class="btn" id="snap" type="button">תמונה עכשיו מכל המצלמות</button>
         <img id="snapImg" alt="תמונה מהמצלמות" hidden>

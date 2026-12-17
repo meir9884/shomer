@@ -18,6 +18,9 @@ interface RecorderControl {
 
     val sentryOn: Boolean
     fun setSentry(on: Boolean)
+    /** (stop at big-battery %, seconds before, seconds after). */
+    val sentrySettings: Triple<Int, Int, Int>
+    fun setSentrySettings(minSoc: Int?, pre: Int?, post: Int?)
     /** One-line Sentry state for the screens ("פעיל", "כבוי", "אירוע: …"). */
     val sentryState: String
     /** Latest events, newest first: (file name, time ms, camera name). */

@@ -32,9 +32,12 @@ data class RecorderConfig(
     /** Sentry: while the car is off, keep watching at 1 frame a second; on motion record at full rate and alert. */
     val sentry: Boolean = false,
     /** Sentry stops by itself after this many hours parked (protects the 12V battery). */
-    val sentryHours: Int = 12,
+    /** Sentry stops when the big battery falls to this % (0 = never). OverDrive's default is 10. */
+    val sentryMinSoc: Int = 10,
+    /** Seconds kept from before an event (held in memory, never on disk until something happens). */
+    val preSeconds: Int = 5,
     /** How long an event records after the last motion. */
-    val eventSeconds: Int = 30,
+    val eventSeconds: Int = 10,
     val overlayX: Int = 820,
     val overlayY: Int = 84,
     val overlayW: Int = 1100,
@@ -55,7 +58,8 @@ data class RecorderConfig(
             appendLine("sensor_view=$sensorView")
             appendLine("guides=$guides")
             appendLine("sentry=$sentry")
-            appendLine("sentry_hours=$sentryHours")
+            appendLine("sentry_min_soc=$sentryMinSoc")
+            appendLine("pre_seconds=$preSeconds")
             appendLine("event_seconds=$eventSeconds")
             appendLine("overlay_x=$overlayX")
             appendLine("overlay_y=$overlayY")
@@ -84,8 +88,9 @@ data class RecorderConfig(
                 sensorView = bool("sensor_view", d.sensorView),
                 guides = bool("guides", d.guides),
                 sentry = bool("sentry", d.sentry),
-                sentryHours = int("sentry_hours", d.sentryHours, 1, 48),
-                eventSeconds = int("event_seconds", d.eventSeconds, 10, 300),
+                sentryMinSoc = int("sentry_min_soc", d.sentryMinSoc, 0, 30),
+                preSeconds = int("pre_seconds", d.preSeconds, 0, 15),
+                eventSeconds = int("event_seconds", d.eventSeconds, 5, 120),
                 overlayX = int("overlay_x", d.overlayX, 0, 4000),
                 overlayY = int("overlay_y", d.overlayY, 0, 4000),
                 overlayW = int("overlay_w", d.overlayW, 200, 4000),

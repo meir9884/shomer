@@ -46,6 +46,15 @@ class SegmentEncoder(
     private var frames = 0
     private var idleAfterEnd = 0
 
+    /**
+     * Parked and quiet: nothing goes to disk. The last [preRollUs] of encoded video stay in memory, so when
+     * something happens the file starts a few seconds *before* it (OverDrive's pre-record).
+     */
+    @Volatile var holding = false
+    @Volatile var preRollUs = 5_000_000L
+    private class Sample(val data: ByteArray, val us: Long, val flags: Int)
+    private val ring = ArrayDeque<Sample>()
+
     /** Include an audio track in files opened from now on (once its format is known). */
     @Volatile var audioWanted = false
 
@@ -157,6 +166,22 @@ class SegmentEncoder(
     @Synchronized
     private fun writeVideo(buf: ByteBuffer, info: MediaCodec.BufferInfo) {
         val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
+        if (holding) {
+            if (muxer != null) { closeFile(); rotateAsked = false }
+            keep(buf, info, key)
+            return
+        }
+        if (muxer == null && ring.isNotEmpty() && videoFormat != null) {
+            // An event: start the file with what led up to it.
+            openFile(ring.first().us)
+            val bi = MediaCodec.BufferInfo()
+            for (smp in ring) {
+                bi.set(0, smp.data.size, smp.us, smp.flags)
+                muxer?.writeSampleData(videoTrack, ByteBuffer.wrap(smp.data), bi)
+                frames++; totalFrames++
+            }
+            ring.clear()
+        }
         if (muxer == null || (rotateAsked && key)) {
             if (!key) return // a file must start on a key frame
             rotateAsked = false
@@ -166,6 +191,22 @@ class SegmentEncoder(
         muxer?.writeSampleData(videoTrack, buf, info) ?: return
         frames++
         totalFrames++
+    }
+
+    /** Adds a sample to the memory ring; the ring always starts on a key frame and spans about [preRollUs]. */
+    private fun keep(buf: ByteBuffer, info: MediaCodec.BufferInfo, key: Boolean) {
+        if (ring.isEmpty() && !key) return
+        if (preRollUs <= 0) { ring.clear(); return }
+        val b = ByteArray(info.size)
+        buf.position(info.offset); buf.limit(info.offset + info.size); buf.get(b)
+        ring.addLast(Sample(b, info.presentationTimeUs, info.flags))
+        while (true) {
+            val span = ring.last().us - ring.first().us
+            if (span <= preRollUs) break
+            val next = ring.withIndex().firstOrNull { it.index > 0 && it.value.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0 } ?: break
+            if (ring.last().us - next.value.us < preRollUs / 2) break
+            repeat(next.index) { ring.removeFirst() }
+        }
     }
 
     private fun openFile(startUs: Long) {

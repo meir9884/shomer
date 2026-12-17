@@ -150,7 +150,7 @@ class TelegramModule : Module, Notifier {
         if (chat == 0L) {
             if (linkCode.isNotEmpty() && text == "/start $linkCode") {
                 chat = from; linkCode = ""; save()
-                reply("מחובר ✅ מעכשיו Shomer ישלח לכאן התראות.\nפקודות: /status /snap /sentry_on /sentry_off /ac_on /ac_off /save /stop")
+                reply("מחובר ✅ מעכשיו Shomer ישלח לכאן התראות.\nפקודות: /status /snap /lock /unlock /find /sentry_on /sentry_off /ac_on /ac_off /save /stop")
                 Log.i(TAG, "linked to the owner's chat")
             }
             return
@@ -169,6 +169,9 @@ class TelegramModule : Module, Notifier {
                 else rec.snapshot { jpg -> if (jpg != null) send("תמונה עכשיו", jpg) else reply("לא הצלחתי לצלם") }
             "/sentry_on" -> { rec?.setSentry(true); reply("Sentry הופעל") }
             "/sentry_off" -> { rec?.setSentry(false); reply("Sentry כובה") }
+            "/lock" -> reply(core.controls.run("lock").message)
+            "/unlock" -> reply(core.controls.run("unlock").message)
+            "/find" -> reply(core.controls.run("find").message)
             "/ac_on" -> reply(core.controls.run("ac_on").message)
             "/ac_off" -> reply(core.controls.run("ac_off").message)
             "/save" -> reply(rec?.saveClip() ?: "ההקלטה לא פעילה")
@@ -177,7 +180,7 @@ class TelegramModule : Module, Notifier {
                 core.paths.stopFlag.writeText(System.currentTimeMillis().toString())
                 Thread({ Thread.sleep(2000); core.shutdown("stopped from Telegram") }, "tg-stop").start()
             }
-            else -> reply("פקודות: /status /snap /sentry_on /sentry_off /ac_on /ac_off /save /stop")
+            else -> reply("פקודות: /status /snap /lock /unlock /find /sentry_on /sentry_off /ac_on /ac_off /save /stop")
         }
     }
 

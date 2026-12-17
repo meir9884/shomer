@@ -128,6 +128,6 @@ class AutomationModule : Module {
     companion object {
         private const val TAG = "Auto"
         val TRIGGERS = setOf("car_on", "car_off", "gear_r", "gear_d", "gear_p", "sentry_event", "low_12v",
-            "charge_start", "charge_end", "trip_end", "speed_over", "impact")
+            "charge_start", "charge_end", "trip_end", "speed_over", "impact", "auto_lock", "auto_unlock")
     }
 }

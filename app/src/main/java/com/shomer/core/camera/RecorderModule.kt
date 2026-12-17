@@ -117,6 +117,7 @@ class RecorderModule : Module, RecorderControl {
     }
 
     override fun stop() {
+        keeper.stop()
         core.recorder = null
         steerRunning = false
         steerThread?.interrupt()
@@ -205,17 +206,23 @@ class RecorderModule : Module, RecorderControl {
     private var snapProbe: GridRenderer.Probe? = null
     private var snapReader: ImageReader? = null
     private var snapNeeded = false
-    private var sentryOverAnnounced = false
 
     private fun parked(v: VehicleState) = v.power == com.shomer.core.vehicle.Power.OFF || v.power == com.shomer.core.vehicle.Power.ACCESSORY
 
-    private fun sentryWanted(v: VehicleState): Boolean {
-        if (!config.sentry || !parked(v) || cameraLost || parkedSince == 0L || lowVoltage) return false
-        return SystemClock.elapsedRealtime() - parkedSince < config.sentryHours * 3_600_000L
-    }
+    private fun sentryWanted(v: VehicleState): Boolean =
+        config.sentry && parked(v) && !cameraLost && parkedSince != 0L && batteryStop == null
 
-    /** Latched when the 12V battery reads under [LOW_VOLT] while parked; cleared at the next switch-on. */
-    private var lowVoltage = false
+    /** Why Sentry stopped to protect a battery (latched until the next switch-on), or null. */
+    @Volatile private var batteryStop: String? = null
+    private val keeper = BatteryKeeper({ config.sentryMinSoc }) { why ->
+        h?.post {
+            batteryStop = why
+            Log.w(TAG, "sentry: stopping to protect the battery ($why)")
+            core.emit("low_12v")
+            core.notifier?.send("🔋 $why. Sentry נעצר כדי לשמור על הרכב, ויחזור בנסיעה הבאה.")
+            decide()
+        }
+    }
 
     private fun inEvent() = SystemClock.elapsedRealtime() < eventUntil
 
@@ -223,23 +230,21 @@ class RecorderModule : Module, RecorderControl {
         if (parked(v)) {
             if (parkedSince == 0L) {
                 parkedSince = SystemClock.elapsedRealtime()
-                sentryOverAnnounced = false
-                if (config.sentry) core.notifier?.send("🅿️ הרכב כבוי. Sentry פעיל ל-${config.sentryHours} שעות.")
+                if (config.sentry) core.notifier?.send("🅿️ הרכב כבוי. Sentry שומר על הרכב.")
             }
         } else if (v.power.on) {
-            parkedSince = 0L; cameraLost = false; eventUntil = 0L; lowVoltage = false
+            parkedSince = 0L; cameraLost = false; eventUntil = 0L; batteryStop = null
         }
-        val volt = core.stats.value.volt12
-        if (parkedSince != 0L && !lowVoltage && !volt.isNaN() && volt < LOW_VOLT) {
-            lowVoltage = true
-            core.emit("low_12v")
-            Log.w(TAG, "sentry: 12V battery at $volt V, stopping to protect it")
-            if (config.sentry) core.notifier?.send("🔋 מצבר ה-12V ירד ל-${"%.1f".format(volt)}V. Sentry נעצר כדי לשמור עליו.")
-        }
-        if (config.sentry && parkedSince != 0L && !sentryOverAnnounced &&
-            SystemClock.elapsedRealtime() - parkedSince >= config.sentryHours * 3_600_000L) {
-            sentryOverAnnounced = true
-            core.notifier?.send("Sentry הסתיים אחרי ${config.sentryHours} שעות חניה, כדי לשמור על המצבר.")
+        if (sentryWanted(v)) keeper.start() else keeper.stop()
+    }
+
+    /** Parked and quiet → nothing to disk (memory pre-roll only); an event → write. */
+    private fun applyHold(s: Session) {
+        val hold = parked(core.vehicle.value) && !inEvent()
+        s.encoder.preRollUs = config.preSeconds * 1_000_000L
+        if (s.encoder.holding != hold) {
+            s.encoder.holding = hold
+            Log.i(TAG, if (hold) "sentry: quiet, holding in memory" else "sentry: writing the event")
         }
     }
 
@@ -275,15 +280,11 @@ class RecorderModule : Module, RecorderControl {
     private fun onBump(g: Float) {
         val s = session ?: return
         if (!parked(core.vehicle.value)) return
-        val fresh = !inEvent()
         eventUntil = SystemClock.elapsedRealtime() + config.eventSeconds * 1000L
         eventCam = "מכה"
+        applyHold(s)
         core.emit("impact")
         Log.i(TAG, "sentry: bump ${"%.1f".format(g)} m/s²")
-        if (fresh) {
-            val st = storage
-            if (st != null) { lastClosed?.takeIf { it.exists() }?.let { moveTo(it, st.events) }; s.encoder.currentFile?.let { eventWhenClosed += it } }
-        }
         lastAlertAt = SystemClock.elapsedRealtime()
         val when_ = SimpleDateFormat("HH:mm", Locale.US).format(Date())
         snapshot { jpg -> core.notifier?.send("💥 מכה ברכב · $when_ · עוצמה ${"%.1f".format(g)}", jpg) }
@@ -309,14 +310,9 @@ class RecorderModule : Module, RecorderControl {
         eventUntil = now + config.eventSeconds * 1000L
         if (!fresh) return
         eventCam = name
+        applyHold(s)
         core.emit("sentry_event")
         Log.i(TAG, "sentry event: motion at the $name camera (${"%.1f".format(share * 100)}%)")
-        // Keep this segment and the one before it (the quiet minutes leading up to the event).
-        val st = storage
-        if (st != null) {
-            lastClosed?.takeIf { it.exists() }?.let { moveTo(it, st.events) }
-            s.encoder.currentFile?.let { eventWhenClosed += it }
-        }
         if (now - lastAlertAt > ALERT_GAP_MS) {
             lastAlertAt = now
             val when_ = SimpleDateFormat("HH:mm", Locale.US).format(Date())
@@ -360,7 +356,7 @@ class RecorderModule : Module, RecorderControl {
                 }
                 status = when {
                     !v.power.on && cameraLost -> "חונה: הרכב כיבה את המצלמות"
-                    !v.power.on && config.sentry && parkedSince != 0L -> "Sentry הסתיים (מגבלת שעות)"
+                    !v.power.on && batteryStop != null -> "Sentry נעצר: $batteryStop"
                     !v.power.on -> "ממתין (הרכב כבוי)"
                     v.reversing -> "מושהה ברוורס"
                     else -> "מושהה: עומס על המערכת"
@@ -531,7 +527,11 @@ class RecorderModule : Module, RecorderControl {
             st.makeRoom()
             val encoder = SegmentEncoder(
                 GridRenderer.GRID_W, GridRenderer.GRID_H, config.fps, config.bitrateMbps * 1_000_000,
-                nextFile = { st.makeRoom(); st.newSegment(parked = !core.vehicle.value.power.on) },
+                nextFile = {
+                    st.makeRoom()
+                    val p = parked(core.vehicle.value)
+                    st.newSegment(parked = p).also { if (p) eventWhenClosed += it } // parked files exist only for events
+                },
                 onClosed = { f, n -> segmentClosed(f, n) },
             )
             encoder.audioWanted = config.audio && audio != null
@@ -692,14 +692,15 @@ class RecorderModule : Module, RecorderControl {
             val mins = (SystemClock.elapsedRealtime() - s.startedAt) / 60_000
             val fps = currentFps()
             s.encoder.setBitrate(if (parked(v) && !inEvent()) config.bitrateMbps * 250_000 else config.bitrateMbps * 1_000_000)
+            applyHold(s)
             val mic = when {
                 !config.audio -> "בלי קול"
                 a?.connected == true && System.currentTimeMillis() - a.lastSampleAt < 3_000 -> "עם קול"
                 else -> "קול: מתחבר"
             }
             status = if (parked(v)) {
-                val left = (config.sentryHours * 60 - (SystemClock.elapsedRealtime() - parkedSince) / 60_000).coerceAtLeast(0)
-                if (inEvent()) "Sentry: אירוע במצלמה $eventCam · מקליט ${fps}fps" else "Sentry: שומר · עוד ${left / 60}:${"%02d".format(left % 60)} שע׳"
+                val bat = keeper.lastVolt?.let { " · 12V ${"%.1f".format(it)}" } ?: ""
+                if (inEvent()) "Sentry: אירוע במצלמה $eventCam · מקליט ${fps}fps" else "Sentry: שומר$bat"
             } else "מקליט ${mins}ד׳ · ${fps}fps · $mic · ${if (storage?.isCard == true) "כרטיס" else "פנימי"} ${storage?.freeGb()}GB פנוי"
             h?.postDelayed(this, 1000)
         }
@@ -707,7 +708,7 @@ class RecorderModule : Module, RecorderControl {
 
     private fun currentFps(): Int {
         val v = core.vehicle.value
-        if (parked(v) && !inEvent()) return 1
+        if (parked(v) && !inEvent()) return 2
         return if (core.health.value.level == Level.STRAINED) minOf(config.fps, 10) else config.fps
     }
 
@@ -718,7 +719,17 @@ class RecorderModule : Module, RecorderControl {
 
     override fun setSentry(on: Boolean) {
         config = config.copy(sentry = on).also { it.save(configFile) }
-        h?.post { if (on) { cameraLost = false; sentryOverAnnounced = false; if (parked(core.vehicle.value)) parkedSince = SystemClock.elapsedRealtime() }; decide() }
+        h?.post { if (on) { cameraLost = false; batteryStop = null; if (parked(core.vehicle.value)) parkedSince = SystemClock.elapsedRealtime() }; decide() }
+    }
+
+    override val sentrySettings get() = Triple(config.sentryMinSoc, config.preSeconds, config.eventSeconds)
+
+    override fun setSentrySettings(minSoc: Int?, pre: Int?, post: Int?) {
+        config = config.copy(
+            sentryMinSoc = (minSoc ?: config.sentryMinSoc).coerceIn(0, 30),
+            preSeconds = (pre ?: config.preSeconds).coerceIn(0, 15),
+            eventSeconds = (post ?: config.eventSeconds).coerceIn(5, 120),
+        ).also { it.save(configFile) }
     }
 
     override val sentryState: String get() = when {
@@ -727,7 +738,8 @@ class RecorderModule : Module, RecorderControl {
         inEvent() -> "אירוע: מצלמה $eventCam"
         session != null -> "שומר"
         cameraLost -> "נעצר: המצלמות כבויות"
-        else -> "הסתיים"
+        batteryStop != null -> "נעצר: $batteryStop"
+        else -> "מתחיל…"
     }
 
     override fun events(limit: Int): List<Triple<String, Long, String>> {
@@ -777,7 +789,6 @@ class RecorderModule : Module, RecorderControl {
 
     companion object {
         private const val PROBE_MS = 333L
-        private const val LOW_VOLT = 11.9
         private const val ALERT_GAP_MS = 120_000L
         private const val SNAP_W = 1280
         private const val SNAP_H = 960

@@ -158,11 +158,30 @@ class WebModule : Module {
                 Response.json(JSONObject().put("lines", JSONArray(lines)).toString())
             }
 
+            r.path == "/api/access" && r.method == "GET" -> {
+                val a = core.access ?: return Response.error(409, "מודול הגישה לא פעיל")
+                val c = a.conf
+                Response.json(JSONObject().put("phone", c.phone).put("autoLock", c.autoLock).put("autoUnlock", c.autoUnlock)
+                    .put("near", c.near).put("away", c.away).put("connected", a.connected).put("rssi", a.rssi)
+                    .put("zone", a.zoneHe()).put("last", a.lastAction).put("phones", a.phones()).toString())
+            }
+
+            r.path == "/api/access" && r.method == "POST" -> {
+                val a = core.access ?: return Response.error(409, "מודול הגישה לא פעיל")
+                val b = jsonBody(r); val c = a.conf
+                a.save(c.copy(phone = b.optString("phone", c.phone), autoLock = b.optBoolean("autoLock", c.autoLock),
+                    autoUnlock = b.optBoolean("autoUnlock", c.autoUnlock), near = b.optInt("near", c.near), away = b.optInt("away", c.away)))
+                Response.json("{\"ok\":true}")
+            }
+
             r.path == "/api/climate" -> Response.json(core.controls.climate().toString())
 
             r.path == "/api/sentry" && r.method == "POST" -> {
                 val rec = core.recorder ?: return Response.error(409, "ההקלטה לא פעילה")
-                rec.setSentry(jsonBody(r).optBoolean("on"))
+                val b = jsonBody(r)
+                if (b.has("on")) rec.setSentry(b.optBoolean("on"))
+                fun opt(k: String) = if (b.has(k)) b.optInt(k) else null
+                rec.setSentrySettings(opt("minSoc"), opt("pre"), opt("post"))
                 Response.json("{\"ok\":true}")
             }
 
@@ -260,7 +279,8 @@ class WebModule : Module {
             .put("modules", modules)
             .put("recorder", core.recorder?.let { JSONObject().put("audio", it.audioOn).put("reverseView", it.reverseViewOn)
                 .put("signalView", it.views.second).put("sensorView", it.views.third).put("guides", it.guidesOn)
-                .put("sentry", it.sentryOn).put("sentryState", it.sentryState) })
+                .put("sentry", it.sentryOn).put("sentryState", it.sentryState)
+                .put("sentryMinSoc", it.sentrySettings.first).put("sentryPre", it.sentrySettings.second).put("sentryPost", it.sentrySettings.third) })
             .put("telegram", core.telegram?.state)
             .put("location", core.location.value?.let { JSONObject().put("lat", it.lat).put("lon", it.lon).put("acc", it.accuracyM).put("at", it.at) })
             .put("car", core.stats.value.let { st -> JSONObject().put("soc", if (st.socPct.isNaN()) null else st.socPct)
@@ -299,7 +319,7 @@ class WebModule : Module {
 
     companion object {
         const val PORT = 8080
-        const val VERSION = "0.9.0"
+        const val VERSION = "0.10.0"
         private const val TAG = "Web"
     }
 }
