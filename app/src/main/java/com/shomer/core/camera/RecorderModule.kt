@@ -232,6 +232,7 @@ class RecorderModule : Module, RecorderControl {
         val volt = core.stats.value.volt12
         if (parkedSince != 0L && !lowVoltage && !volt.isNaN() && volt < LOW_VOLT) {
             lowVoltage = true
+            core.emit("low_12v")
             Log.w(TAG, "sentry: 12V battery at $volt V, stopping to protect it")
             if (config.sentry) core.notifier?.send("🔋 מצבר ה-12V ירד ל-${"%.1f".format(volt)}V. Sentry נעצר כדי לשמור עליו.")
         }
@@ -286,6 +287,7 @@ class RecorderModule : Module, RecorderControl {
         eventUntil = now + config.eventSeconds * 1000L
         if (!fresh) return
         eventCam = name
+        core.emit("sentry_event")
         Log.i(TAG, "sentry event: motion at the $name camera (${"%.1f".format(share * 100)}%)")
         // Keep this segment and the one before it (the quiet minutes leading up to the event).
         val st = storage

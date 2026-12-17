@@ -171,6 +171,22 @@
       <label class="row"><span>כשחיישן חניה מזהה מכשול</span><input type="checkbox" class="sw" data-v="sensors"></label>
     </div>
 
+    <div class="panel glass" id="autoCard">
+      <h2>אוטומציות</h2>
+      <p class="sec">כשקורה משהו ברכב, Shomer עושה משהו בשבילך.</p>
+      <ul class="list" id="ruleList"><li class="muted">אין עדיין כללים</li></ul>
+      <h3 style="margin-top:10px">הוספה מהירה</h3>
+      <div class="chips" id="presets"></div>
+      <details class="adv"><summary>כלל משלך</summary>
+        <div class="row"><span>כאשר</span><select id="rWhen"></select></div>
+        <div class="row" id="rValRow" hidden><span>מהירות (קמ״ש)</span><input class="txt small" id="rVal" inputmode="numeric" value="120"></div>
+        <div class="row"><span>לעשות</span><select id="rDo"></select></div>
+        <div class="row" id="rArgRow" hidden><span id="rArgLbl">ערך</span><input class="txt small" id="rArg"></div>
+        <div class="row"><span>רק בין השעות</span><span><input class="txt tiny" id="rFrom" inputmode="numeric" placeholder="—"> עד <input class="txt tiny" id="rTo" inputmode="numeric" placeholder="—"></span></div>
+        <button class="primary" id="rAdd" type="button">הוספת הכלל</button>
+      </details>
+    </div>
+
     <div class="panel glass">
       <h3>רכיבים</h3>
       <ul class="list" id="modules"></ul>

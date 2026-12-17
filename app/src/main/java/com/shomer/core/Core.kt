@@ -14,6 +14,9 @@ class Core(
     val vehicle = Topic("vehicle", VehicleState.UNKNOWN)
     val health = Topic("health", Health.UNKNOWN)
     val stats = Topic("stats", com.shomer.core.trips.CarStats())
+    /** One-off happenings for automations: (name, time). Published by the recorder and the trips module. */
+    val events = Topic<Pair<String, Long>?>("events", null)
+    fun emit(name: String) = events.publish(name to System.nanoTime())
     val location = Topic<com.shomer.core.vehicle.Fix?>("location", null)
 
     /** Set by the recorder while it runs; the web API uses it for "save clip" and the microphone switch. */
@@ -26,6 +29,9 @@ class Core(
 
     /** Climate, seats, windows, mirrors, tailgate (created on first use; needs the car's context). */
     val controls by lazy { com.shomer.core.vehicle.Controls(this) }
+
+    @Volatile
+    var automations: com.shomer.core.auto.AutomationModule? = null
 
     @Volatile
     var trips: com.shomer.core.trips.TripsModule? = null

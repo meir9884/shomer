@@ -104,3 +104,12 @@ input.txt{font-size:16px;letter-spacing:0;text-align:left;direction:ltr;height:4
 
 input.small{width:110px;height:40px;margin:0;text-align:center}
 #tab-trips .me b{font-size:22px}
+
+select{font-family:inherit;font-size:15px;height:40px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);padding:0 8px;max-width:60%}
+input.tiny{width:56px;height:38px;margin:0;text-align:center}
+details.adv{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}
+details.adv summary{cursor:pointer;font-size:14px;font-weight:500;color:var(--accent);padding:6px 0}
+.chips .chip{cursor:pointer}
+.rule-del{border:0;background:none;color:#991b1b;font-size:13px;cursor:pointer;padding:4px 8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:999px;padding:6px 12px;font-size:13px;font-weight:500;font-family:inherit}

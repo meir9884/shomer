@@ -323,3 +323,62 @@ $('saveEnergy').addEventListener('click', async () => {
   window.loadTrips();
 });
 }
+
+// ---------- automations ----------
+{
+const $ = id => document.getElementById(id);
+const WHEN = {car_on: 'הרכב נדלק', car_off: 'הרכב כבה', gear_r: 'שילוב לרוורס', gear_d: 'שילוב ל-D', gear_p: 'שילוב ל-P', sentry_event: 'Sentry זיהה תנועה',
+  low_12v: 'מצבר 12V נמוך', charge_start: 'טעינה התחילה', charge_end: 'טעינה הסתיימה', trip_end: 'נסיעה הסתיימה', speed_over: 'מהירות מעל…'};
+const DO = {notify: 'הודעה לטלגרם', ac_on: 'הפעלת מזגן', ac_off: 'כיבוי מזגן', ac_temp: 'טמפרטורת מזגן', seat_heat_driver: 'חימום מושב נהג',
+  wheel_heat: 'חימום הגה', windows_close: 'סגירת חלונות', windows_vent: 'אוורור חלונות', mirrors_fold: 'קיפול מראות', mirrors_unfold: 'פתיחת מראות',
+  save_clip: 'שמירת קליפ', sentry_on: 'הפעלת Sentry', sentry_off: 'כיבוי Sentry'};
+const ARG = {notify: ['טקסט', ''], ac_temp: ['מעלות', '22'], seat_heat_driver: ['רמה 1–2', '2'], wheel_heat: ['1 = הפעלה', '1']};
+const PRESETS = [
+  {name: 'קיפול מראות כשהרכב כבה', when: 'car_off', do: [{a: 'mirrors_fold'}]},
+  {name: 'סגירת חלונות כשהרכב כבה', when: 'car_off', do: [{a: 'windows_close'}]},
+  {name: 'הודעה כשהטעינה הסתיימה', when: 'charge_end', do: [{a: 'notify', text: 'הטעינה הסתיימה ⚡'}]},
+  {name: 'התראה מעל 120 קמ״ש', when: 'speed_over', value: 120, do: [{a: 'notify', text: 'נסיעה מעל 120 קמ״ש'}]},
+  {name: 'שמירת קליפ על כל אירוע Sentry', when: 'sentry_event', do: [{a: 'save_clip'}]},
+];
+let rules = [];
+for (const [k, v] of Object.entries(WHEN)) $('rWhen').append(new Option(v, k));
+for (const [k, v] of Object.entries(DO)) $('rDo').append(new Option(v, k));
+$('rWhen').addEventListener('change', () => $('rValRow').hidden = $('rWhen').value !== 'speed_over');
+$('rDo').addEventListener('change', () => { const a = ARG[$('rDo').value]; $('rArgRow').hidden = !a; if (a) { $('rArgLbl').textContent = a[0]; $('rArg').value = a[1]; } });
+function describe(r) { return (r.name || WHEN[r.when]) ; }
+function draw() {
+  const ul = $('ruleList'); ul.textContent = '';
+  if (!rules.length) { ul.innerHTML = '<li class="muted">אין עדיין כללים</li>'; }
+  rules.forEach((r, i) => {
+    const li = document.createElement('li'); li.style.alignItems = 'center';
+    const t = document.createElement('span'); t.textContent = describe(r);
+    const right = document.createElement('span'); right.style.display = 'flex'; right.style.alignItems = 'center'; right.style.gap = '6px';
+    const sw = document.createElement('input'); sw.type = 'checkbox'; sw.className = 'sw'; sw.checked = r.on !== false;
+    sw.addEventListener('change', () => { r.on = sw.checked; save(); });
+    const del = document.createElement('button'); del.className = 'rule-del'; del.textContent = 'מחיקה';
+    del.addEventListener('click', () => { rules.splice(i, 1); save(); });
+    right.append(sw, del); li.append(t, right); ul.append(li);
+  });
+  const pc = $('presets'); pc.textContent = '';
+  PRESETS.filter(p => !rules.some(r => r.name === p.name)).forEach(p => {
+    const c = document.createElement('button'); c.type = 'button'; c.className = 'chip'; c.textContent = '+ ' + p.name;
+    c.addEventListener('click', () => { rules.push(JSON.parse(JSON.stringify(p))); save(); });
+    pc.append(c);
+  });
+}
+async function load() { try { rules = (await (await fetch('/api/rules')).json()).rules || []; } catch (e) {} draw(); }
+async function save() {
+  const r = await fetch('/api/rules', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({rules})});
+  const h = $('hint'); h.textContent = r.ok ? 'נשמר' : 'השמירה נכשלה'; h.hidden = false; setTimeout(() => h.hidden = true, 3000);
+  load();
+}
+$('rAdd').addEventListener('click', () => {
+  const when = $('rWhen').value, a = $('rDo').value, act = {a};
+  if (a === 'notify') act.text = $('rArg').value; else if (ARG[a]) act.value = +$('rArg').value;
+  const r = {name: WHEN[when] + ' ← ' + DO[a], when, do: [act]};
+  if (when === 'speed_over') { r.value = +$('rVal').value; r.name = 'מעל ' + r.value + ' קמ״ש ← ' + DO[a]; }
+  if ($('rFrom').value !== '' && $('rTo').value !== '') { r.from = +$('rFrom').value; r.to = +$('rTo').value; r.name += ' (' + r.from + ':00–' + r.to + ':00)'; }
+  rules.push(r); save();
+});
+setTimeout(load, 600);
+}

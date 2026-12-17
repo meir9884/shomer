@@ -43,7 +43,7 @@ class Response(
 /** Minimal HTTP/1.1 parsing with hard limits, so a bad or hostile client cannot exhaust memory. Unit-tested. */
 object Http {
     const val MAX_HEADER = 16 * 1024
-    const val MAX_BODY = 8 * 1024
+    const val MAX_BODY = 32 * 1024
 
     class BadRequest(msg: String) : Exception(msg)
 

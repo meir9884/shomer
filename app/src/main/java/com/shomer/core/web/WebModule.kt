@@ -144,6 +144,14 @@ class WebModule : Module {
                 Response.json("{\"ok\":true}")
             }
 
+            r.path == "/api/rules" && r.method == "GET" -> Response.json(JSONObject().put("rules", core.automations?.list() ?: JSONArray()).toString())
+
+            r.path == "/api/rules" && r.method == "POST" -> {
+                val a = core.automations ?: return Response.error(409, "מודול האוטומציות לא פעיל")
+                val n = a.save(jsonBody(r).optJSONArray("rules") ?: JSONArray())
+                Response.json(JSONObject().put("ok", true).put("count", n).toString())
+            }
+
             r.path == "/api/climate" -> Response.json(core.controls.climate().toString())
 
             r.path == "/api/sentry" && r.method == "POST" -> {

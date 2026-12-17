@@ -104,6 +104,7 @@ class TripsModule : Module {
                     .put("maxKmh", tripMax).put("avgKmh", if (tripSpeedN > 0) (tripSpeedSum / tripSpeedN).toInt() else 0)
                 fix?.let { t.put("lat1", it.lat).put("lon1", it.lon) }
                 append(tripsFile, t)
+                core.emit("trip_end")
                 Log.i(TAG, "trip saved: ${round1(km)} km")
             }
         }
@@ -118,6 +119,7 @@ class TripsModule : Module {
                     charge = JSONObject().put("start", now).put("soc0", last)
                         .also { o -> fix?.let { o.put("lat", it.lat).put("lon", it.lon) } }
                     lastSocRise = now
+                    core.emit("charge_start")
                     Log.i(TAG, "charging detected from $last%")
                 }
             } else {
@@ -146,6 +148,7 @@ class TripsModule : Module {
         val kwh = added / 100.0 * conf.first
         c.put("end", now).put("addedPct", round1(added)).put("kwh", round1(kwh)).put("cost", round1(kwh * conf.second))
         append(chargesFile, c)
+        core.emit("charge_end")
         Log.i(TAG, "charge saved: +${round1(added)}%")
     }
 
