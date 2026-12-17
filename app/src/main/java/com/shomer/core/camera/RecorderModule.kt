@@ -680,6 +680,7 @@ class RecorderModule : Module, RecorderControl {
     // ---------- Sentry control (any thread) ----------
 
     override val sentryOn get() = config.sentry
+    override val storageBase get() = storage?.base
 
     override fun setSentry(on: Boolean) {
         config = config.copy(sentry = on).also { it.save(configFile) }

@@ -138,3 +138,117 @@ $('stopYes').addEventListener('click', async () => {
 });
 boot();
 }
+
+// ---------- tabs, library, live, player ----------
+{
+const $ = id => document.getElementById(id);
+let lib = null, kind = 'events', liveT = 0;
+
+function tab(name) {
+  document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === name)));
+  for (const t of ['home', 'lib', 'live']) $('tab-' + t).hidden = t !== name;
+  clearTimeout(liveT);
+  if (name === 'lib') loadLib();
+  if (name === 'live') live();
+}
+document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => tab(b.dataset.tab)));
+
+function live() {
+  if ($('tab-live').hidden || document.hidden) return;
+  const img = new Image();
+  img.onload = () => { $('liveImg').src = img.src; $('liveAt').textContent = new Date().toLocaleTimeString('he-IL'); liveT = setTimeout(live, 2000); };
+  img.onerror = () => { $('liveAt').textContent = 'המצלמות לא פעילות עכשיו'; liveT = setTimeout(live, 5000); };
+  img.src = '/api/snapshot?t=' + Date.now();
+}
+
+async function loadLib() {
+  const r = await fetch('/api/library'); lib = r.ok ? await r.json() : null; drawLib();
+}
+document.querySelectorAll('#libKind button').forEach(b => b.addEventListener('click', () => {
+  kind = b.dataset.k;
+  document.querySelectorAll('#libKind button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  drawLib();
+}));
+const fmtSize = n => n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n > 1e6 ? Math.round(n / 1e6) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
+const fmtTime = t => new Date(t).toLocaleString('he-IL', {day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'});
+function clipLi(c) {
+  const li = document.createElement('li');
+  const a = document.createElement('span');
+  a.textContent = new Date(c.t).toLocaleTimeString('he-IL', {hour: '2-digit', minute: '2-digit'});
+  const b = document.createElement('i'); b.className = 'badge' + (c.parked ? ' p' : '');
+  b.textContent = c.id.startsWith('events/') ? 'אירוע' : c.parked ? 'חניה' : 'נסיעה'; a.append(b);
+  const d = document.createElement('span'); d.className = 'v'; d.textContent = fmtSize(c.size);
+  li.append(a, d); li.addEventListener('click', () => openPlayer(c)); return li;
+}
+function drawLib() {
+  const ul = $('clips'); ul.textContent = '';
+  if (!lib) { ul.innerHTML = '<li class="muted">אין גישה להקלטות עכשיו</li>'; return; }
+  if (kind === 'days') {
+    for (const d of lib.days) {
+      const h = document.createElement('li'); h.className = 'day';
+      h.textContent = new Date(d.day).toLocaleDateString('he-IL', {weekday: 'long', day: 'numeric', month: 'numeric'}) + ' · ' + d.clips.length + ' קטעים';
+      ul.append(h); d.clips.forEach(c => ul.append(clipLi(c)));
+    }
+  } else (lib[kind] || []).forEach(c => ul.append(clipLi(c)));
+  if (!ul.children.length) ul.innerHTML = '<li class="muted">' + (kind === 'events' ? 'אין אירועים. כש-Sentry יזהה תנועה ליד הרכב, הקליפ יופיע כאן.' : 'אין כאן עדיין הקלטות') + '</li>';
+}
+
+// Player: WebGL draws the 2x2 grid video, one camera, optionally straightened (fisheye removed).
+const v = $('pVideo'), cv = $('pCanvas');
+let gl = null, prog = null, tex = null, cur = null, cam = 'all', raf = 0;
+const VS = 'attribute vec2 p;varying vec2 uv;void main(){uv=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}';
+const FS = `precision highp float;varying vec2 uv;uniform sampler2D t;uniform vec4 tile;uniform float s;
+const vec2 C=vec2(636.4,497.5);const float F=350.66;const float K1=1.9009;const float K2=-1.3351;
+void main(){vec2 q=uv*vec2(1280.,960.);vec2 d=q-C;float r=length(d);vec2 src=q;
+if(s>0.5&&r>0.001){float th=atan(r/(F*1.7));float rd=F*th*(1.+K1*th*th+K2*th*th*th*th);src=C+d/r*rd;}
+vec2 st=src/vec2(1280.,960.);if(st.x<0.||st.y<0.||st.x>1.||st.y>1.){gl_FragColor=vec4(0.,0.,0.,1.);return;}
+gl_FragColor=texture2D(t,tile.xy+st*tile.zw);}`;
+function initGl() {
+  gl = cv.getContext('webgl'); if (!gl) return;
+  const sh = (ty, src) => { const o = gl.createShader(ty); gl.shaderSource(o, src); gl.compileShader(o); return o; };
+  prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
+  gl.useProgram(prog);
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
+  const l = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 0, 0);
+  tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+  for (const [k, val] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, val);
+}
+function draw() {
+  raf = requestAnimationFrame(draw);
+  if (!gl || v.readyState < 2) return;
+  const single = cam !== 'all', aspect = single ? 4 / 3 : v.videoWidth / v.videoHeight || 4 / 3;
+  const W = cv.clientWidth * devicePixelRatio, H = cv.clientHeight * devicePixelRatio;
+  let w = W, h = W / aspect; if (h > H) { h = H; w = H * aspect; }
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  gl.viewport((W - w) / 2, (H - h) / 2, w, h); gl.clearColor(0.04, 0.06, 0.09, 1);
+  gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, v);
+  const i = single ? +cam : 0;
+  gl.uniform4f(gl.getUniformLocation(prog, 'tile'), single ? (i % 2) * .5 : 0, single ? Math.floor(i / 2) * .5 : 0, single ? .5 : 1, single ? .5 : 1);
+  gl.uniform1f(gl.getUniformLocation(prog, 's'), single && $('pStraight').checked ? 1 : 0);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  if (v.duration) { $('pSeek').value = Math.round(v.currentTime / v.duration * 1000); $('pTime').textContent = Math.floor(v.currentTime / 60) + ':' + String(Math.floor(v.currentTime % 60)).padStart(2, '0'); }
+}
+function openPlayer(c) {
+  cur = c; if (!gl) initGl();
+  $('pTitle').textContent = fmtTime(c.t) + ' · ' + fmtSize(c.size);
+  v.src = '/api/video?f=' + encodeURIComponent(c.id);
+  $('pDl').href = v.src + '&dl=1';
+  $('pKeep').hidden = c.id.startsWith('saved/');
+  $('player').hidden = false; v.play().catch(() => {}); cancelAnimationFrame(raf); draw();
+}
+function closePlayer() { $('player').hidden = true; v.pause(); v.removeAttribute('src'); v.load(); cancelAnimationFrame(raf); }
+$('pClose').addEventListener('click', closePlayer);
+$('pPlay').addEventListener('click', () => v.paused ? v.play() : v.pause());
+v.addEventListener('play', () => $('pPlay').textContent = '❚❚'); v.addEventListener('pause', () => $('pPlay').textContent = '▶');
+$('pSeek').addEventListener('input', e => { if (v.duration) v.currentTime = e.target.value / 1000 * v.duration; });
+document.querySelectorAll('#pCam button').forEach(b => b.addEventListener('click', () => {
+  cam = b.dataset.c; document.querySelectorAll('#pCam button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+}));
+v.addEventListener('error', () => { const h = $('hint'); h.textContent = 'הדפדפן לא מצליח לנגן את הקובץ (HEVC). אפשר להוריד ולפתוח בנגן.'; h.hidden = false; });
+async function act(path) {
+  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({f: cur.id})});
+  if (r.ok) { closePlayer(); loadLib(); }
+}
+$('pKeep').addEventListener('click', () => act('/api/library/keep'));
+$('pDel').addEventListener('click', () => { if (confirm('למחוק את הקליפ? אי אפשר לשחזר.')) act('/api/library/delete'); });
+}

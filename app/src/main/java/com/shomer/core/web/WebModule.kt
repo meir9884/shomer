@@ -145,6 +145,35 @@ class WebModule : Module {
                 Response(200, "image/jpeg", bytes, mapOf("Cache-Control" to "no-store"))
             }
 
+            r.path == "/api/library" -> {
+                val base = core.recorder?.storageBase ?: return Response.error(409, "אין גישה להקלטות עכשיו")
+                Response.json(Library(base).list().toString())
+            }
+
+            r.path == "/api/video" || r.path == "/api/videodata" -> {
+                val base = core.recorder?.storageBase ?: return Response.error(409, "אין גישה להקלטות עכשיו")
+                val id = r.query["f"] ?: ""
+                if (r.path == "/api/videodata") {
+                    val f = Library(base).file(id, ".jsonl") ?: return Response.error(404, "אין נתונים")
+                    return Response(200, "application/x-ndjson", f.readBytes().let { if (it.size > 2_000_000) it.copyOf(2_000_000) else it })
+                }
+                val f = Library(base).file(id) ?: return Response.error(404, "לא נמצא")
+                val size = f.length()
+                val (off, len, partial) = Ranges.parse(r.header("range"), size)
+                    ?: return Response(416, "text/plain", ByteArray(0), mapOf("Content-Range" to "bytes */$size"))
+                val h = mutableMapOf("Accept-Ranges" to "bytes", "Cache-Control" to "private, max-age=3600")
+                if (partial) h["Content-Range"] = "bytes $off-${off + len - 1}/$size"
+                if (r.query["dl"] == "1") h["Content-Disposition"] = "attachment; filename=\"shomer_${id.replace('/', '_')}\""
+                Response(if (partial) 206 else 200, "video/mp4", ByteArray(0), h, f, off, len)
+            }
+
+            (r.path == "/api/library/keep" || r.path == "/api/library/delete") && r.method == "POST" -> {
+                val base = core.recorder?.storageBase ?: return Response.error(409, "אין גישה להקלטות עכשיו")
+                val id = jsonBody(r).optString("f")
+                val ok = if (r.path.endsWith("keep")) Library(base).keep(id) else Library(base).delete(id)
+                if (ok) Response.json("{\"ok\":true}") else Response.error(400, "לא הצליח")
+            }
+
             r.path == "/api/events" -> {
                 val arr = JSONArray()
                 core.recorder?.events(30)?.forEach { (name, t, _) -> arr.put(JSONObject().put("name", name).put("t", t)) }

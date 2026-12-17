@@ -24,4 +24,7 @@ interface RecorderControl {
     fun events(limit: Int = 20): List<Triple<String, Long, String>>
     /** A picture of all four cameras now (JPEG), or null; the callback runs on another thread. */
     fun snapshot(done: (ByteArray?) -> Unit)
+
+    /** Shomer's folder on the card (rec/, saved/, events/), or null while unknown. */
+    val storageBase: java.io.File?
 }

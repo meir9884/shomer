@@ -11,6 +11,7 @@ class Request(
     val headers: Map<String, String>,
     val body: ByteArray,
     val remote: String,
+    val query: Map<String, String> = emptyMap(),
 ) {
     fun header(name: String) = headers[name.lowercase()]
     fun cookie(name: String): String? = header("cookie")?.split(';')
@@ -25,6 +26,10 @@ class Response(
     val type: String,
     val body: ByteArray,
     val headers: Map<String, String> = emptyMap(),
+    /** Streams this part of a file instead of [body] (videos: never loaded into memory). */
+    val file: java.io.File? = null,
+    val offset: Long = 0,
+    val length: Long = 0,
 ) {
     companion object {
         fun json(text: String, status: Int = 200, headers: Map<String, String> = emptyMap()) =
@@ -65,7 +70,10 @@ object Http {
             off += n
         }
         val path = parts[1].substringBefore('?')
-        return Request(parts[0].uppercase(), path, headers, body, remote)
+        val query = parts[1].substringAfter('?', "").split('&').filter { '=' in it }.associate {
+            java.net.URLDecoder.decode(it.substringBefore('='), "UTF-8") to java.net.URLDecoder.decode(it.substringAfter('='), "UTF-8")
+        }
+        return Request(parts[0].uppercase(), path, headers, body, remote, query)
     }
 
     private fun readHead(inp: InputStream): String {
@@ -84,20 +92,49 @@ object Http {
 
     fun write(out: OutputStream, r: Response) {
         val reason = when (r.status) {
-            200 -> "OK"; 204 -> "No Content"; 400 -> "Bad Request"; 401 -> "Unauthorized"
+            200 -> "OK"; 206 -> "Partial Content"; 204 -> "No Content"; 400 -> "Bad Request"; 401 -> "Unauthorized"
             403 -> "Forbidden"; 404 -> "Not Found"; 429 -> "Too Many Requests"; else -> "Error"
         }
         val sb = StringBuilder()
             .append("HTTP/1.1 ").append(r.status).append(' ').append(reason).append("\r\n")
             .append("Content-Type: ").append(r.type).append("\r\n")
-            .append("Content-Length: ").append(r.body.size).append("\r\n")
+            .append("Content-Length: ").append(if (r.file != null) r.length else r.body.size.toLong()).append("\r\n")
             .append("Connection: close\r\n")
             .append("X-Content-Type-Options: nosniff\r\n")
             .append("Referrer-Policy: no-referrer\r\n")
         for ((k, v) in r.headers) sb.append(k).append(": ").append(v).append("\r\n")
         sb.append("\r\n")
         out.write(sb.toString().toByteArray(Charsets.ISO_8859_1))
-        out.write(r.body)
+        val f = r.file
+        if (f == null) out.write(r.body)
+        else java.io.RandomAccessFile(f, "r").use { raf ->
+            raf.seek(r.offset)
+            val buf = ByteArray(64 * 1024)
+            var left = r.length
+            while (left > 0) {
+                val n = raf.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                if (n < 0) break
+                out.write(buf, 0, n); left -= n
+            }
+        }
         out.flush()
+    }
+}
+
+/** Byte range for a video request ("Range: bytes=a-b"). Parts are capped so one request never ties up a worker for long. */
+object Ranges {
+    const val MAX_PART = 4L * 1024 * 1024
+
+    /** (offset, length, partial) for a file of [size] bytes; null when the range is not satisfiable. */
+    fun parse(header: String?, size: Long): Triple<Long, Long, Boolean>? {
+        if (header == null || !header.startsWith("bytes=")) return Triple(0, minOf(size, MAX_PART), size > MAX_PART)
+        val spec = header.removePrefix("bytes=").substringBefore(',').trim()
+        val a = spec.substringBefore('-'); val b = spec.substringAfter('-')
+        val start: Long; var end: Long
+        if (a.isEmpty()) { val n = b.toLongOrNull() ?: return null; start = maxOf(0, size - n); end = size - 1 }
+        else { start = a.toLongOrNull() ?: return null; end = b.toLongOrNull() ?: (size - 1) }
+        if (start >= size || start < 0) return null
+        end = minOf(end, size - 1, start + MAX_PART - 1)
+        return Triple(start, end - start + 1, true)
     }
 }

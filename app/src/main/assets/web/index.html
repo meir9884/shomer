@@ -33,6 +33,31 @@
   </section>
 
   <section id="app" hidden>
+    <div class="seg tabs" id="tabs">
+      <button type="button" data-tab="home" aria-pressed="true">בית</button>
+      <button type="button" data-tab="lib" aria-pressed="false">הקלטות</button>
+      <button type="button" data-tab="live" aria-pressed="false">חי</button>
+    </div>
+
+    <div id="tab-lib" hidden>
+      <div class="seg" id="libKind">
+        <button type="button" data-k="events" aria-pressed="true">אירועים</button>
+        <button type="button" data-k="saved" aria-pressed="false">שמורים</button>
+        <button type="button" data-k="days" aria-pressed="false">כל ההקלטות</button>
+      </div>
+      <div class="panel glass" style="margin-top:12px"><ul class="list clips" id="clips"><li class="muted">טוען…</li></ul></div>
+    </div>
+
+    <div id="tab-live" hidden>
+      <div class="panel glass">
+        <h2>מבט חי</h2>
+        <p class="sec">תמונה מכל 4 המצלמות, מתעדכנת כל 2 שניות כל עוד המסך הזה פתוח.</p>
+        <img id="liveImg" alt="מבט חי מהמצלמות" style="width:100%;border-radius:12px;border:1px solid var(--line)">
+        <p class="foot" id="liveAt"></p>
+      </div>
+    </div>
+
+    <div id="tab-home">
     <div class="me" id="me">
       <span class="lbl">מצב</span>
       <div class="big" id="state">—</div>
@@ -99,10 +124,40 @@
 
     <button class="danger" id="stop" type="button">עצירה מיידית</button>
     <p class="foot" id="foot"></p>
+    </div>
   </section>
 </main>
 
 <div class="hint glass" id="hint" hidden></div>
+
+<div class="player" id="player" hidden>
+  <div class="pbar">
+    <button class="icon-btn glass" id="pClose" type="button" aria-label="סגירה">✕</button>
+    <div class="ptitle" id="pTitle"></div>
+  </div>
+  <canvas id="pCanvas"></canvas>
+  <video id="pVideo" playsinline muted preload="metadata" crossorigin="anonymous"></video>
+  <div class="pctl glass">
+    <div class="seg" id="pCam">
+      <button type="button" data-c="all" aria-pressed="true">הכול</button>
+      <button type="button" data-c="0">קדמית</button>
+      <button type="button" data-c="1">אחורית</button>
+      <button type="button" data-c="2">שמאל</button>
+      <button type="button" data-c="3">ימין</button>
+    </div>
+    <div class="prow">
+      <button class="icon-btn" id="pPlay" type="button" aria-label="ניגון">▶</button>
+      <input type="range" id="pSeek" min="0" max="1000" value="0" dir="ltr" aria-label="מיקום בסרטון">
+      <span class="num muted" id="pTime">0:00</span>
+    </div>
+    <label class="row"><span>תמונה ישרה (בלי עין-דג)</span><input type="checkbox" class="sw" id="pStraight"></label>
+    <div class="btns">
+      <a class="btn" id="pDl" download>הורדה</a>
+      <button class="btn" id="pKeep" type="button">שמירה לתמיד</button>
+      <button class="btn danger-t" id="pDel" type="button">מחיקה</button>
+    </div>
+  </div>
+</div>
 
 <div class="scrim" id="confirm" hidden>
   <div class="sheet glass" role="dialog" aria-labelledby="cTitle">
