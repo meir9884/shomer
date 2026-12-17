@@ -26,6 +26,8 @@ class WebModule : Module {
 
     private var core: Core? = null
     private var server: ServerSocket? = null
+    /** The internet tunnel's own door (localhost only): everything through it counts as remote. */
+    private var tunnelServer: ServerSocket? = null
     private var acceptThread: Thread? = null
     private var pool: ThreadPoolExecutor? = null
     private lateinit var auth: Auth
@@ -39,33 +41,40 @@ class WebModule : Module {
         s.bind(InetSocketAddress(PORT), 16)
         server = s
         pool = ThreadPoolExecutor(1, 4, 30, TimeUnit.SECONDS, ArrayBlockingQueue(16), ModuleHost.named("web-worker"))
-        acceptThread = Thread({ acceptLoop(s) }, "mod-web").apply { isDaemon = true; start() }
+        acceptThread = Thread({ acceptLoop(s, false) }, "mod-web").apply { isDaemon = true; start() }
+        val t = ServerSocket()
+        t.reuseAddress = true
+        t.bind(InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), TUNNEL_PORT), 16)
+        tunnelServer = t
+        Thread({ acceptLoop(t, true) }, "mod-web-tunnel").apply { isDaemon = true; start() }
     }
 
     override fun stop() {
         try { server?.close() } catch (_: Exception) {}
+        try { tunnelServer?.close() } catch (_: Exception) {}
+        tunnelServer = null
         pool?.shutdownNow()
         server = null; pool = null; acceptThread = null
     }
 
     override fun detail() = "פורט $PORT · $served בקשות"
 
-    private fun acceptLoop(s: ServerSocket) {
+    private fun acceptLoop(s: ServerSocket, tunnel: Boolean) {
         while (!s.isClosed) {
             val c = try { s.accept() } catch (_: Exception) { break }
             try {
-                pool?.execute { serve(c) } ?: c.close()
+                pool?.execute { serve(c, tunnel) } ?: c.close()
             } catch (_: RejectedExecutionException) {
                 c.close() // busy: drop rather than queue without limit
             }
         }
     }
 
-    private fun serve(c: Socket) {
+    private fun serve(c: Socket, tunnel: Boolean) {
         c.use { sock ->
             sock.soTimeout = 10_000
             val resp = try {
-                handle(Http.read(sock.getInputStream(), sock.inetAddress.hostAddress ?: ""))
+                handle(Http.read(sock.getInputStream(), if (tunnel) Auth.TUNNEL else sock.inetAddress.hostAddress ?: ""))
             } catch (e: Http.BadRequest) {
                 Response.error(400, e.message ?: "bad request")
             } catch (t: Throwable) {
@@ -95,7 +104,7 @@ class WebModule : Module {
                     b.optString("code").isNotEmpty() -> {
                         val id = auth.remoteLogin(b.optString("code"))
                         if (id != null) {
-                            tg.send("🌐 נכנסו ל-Shomer מרחוק (${r.header("cf-ipcountry") ?: "?"}). אם זה לא אתה — כבה גישה מרחוק ב-/remote_off.")
+                            tg.send("🌐 נכנסו ל-Shomer מרחוק (${r.header("x-forwarded-for")?.substringBefore(',')?.trim() ?: "?"}). אם זה לא אתה — כבה גישה מרחוק ב-/remote_off.")
                             Response.json("{\"ok\":true}", headers = mapOf("Set-Cookie" to auth.cookieHeader(id, remote = true)))
                         } else Response.error(401, "הקוד מטלגרם שגוי או שפג תוקפו")
                     }
@@ -200,7 +209,8 @@ class WebModule : Module {
             r.path == "/api/remote" && r.method == "GET" -> {
                 val t = core.remote ?: return Response.error(409, "לא פעיל")
                 Response.json(JSONObject().put("enabled", t.enabled).put("hasToken", t.hasToken).put("state", t.state)
-                    .put("url", t.url).put("telegram", core.notifier?.ready == true).toString())
+                    .put("url", t.url ?: t.name?.let { "https://$it.share.zrok.io" }).put("live", t.url != null)
+                    .put("telegram", core.notifier?.ready == true).toString())
             }
 
             // Changing how the car is reachable: only from home (not over the tunnel itself).
@@ -360,6 +370,7 @@ class WebModule : Module {
 
     companion object {
         const val PORT = 8080
+        const val TUNNEL_PORT = 8081
         const val VERSION = "0.11.0"
         private const val TAG = "Web"
     }

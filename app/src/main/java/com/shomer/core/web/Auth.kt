@@ -18,8 +18,11 @@ class Auth(private val tokenFile: File, private val pinFile: File, private val c
 
     val token: String = loadOrCreateToken()
 
-    /** Came in over the internet tunnel (Cloudflare adds this header). Locally it can only make things stricter. */
-    fun isRemote(r: Request) = r.header("cf-connecting-ip") != null || r.header("cf-ray") != null
+    /**
+     * Came in from the internet: through the tunnel's own local port (zrok forwards only there), or carrying
+     * proxy headers (which locally can only make things stricter, never looser).
+     */
+    fun isRemote(r: Request) = r.remote == TUNNEL || r.header("x-forwarded-for") != null || r.header("cf-connecting-ip") != null
 
     /** The car's own app; never over the tunnel. */
     fun isAppCall(r: Request) = !isRemote(r) && constantEq(r.header("x-shomer-token") ?: "", token)
@@ -121,6 +124,7 @@ class Auth(private val tokenFile: File, private val pinFile: File, private val c
 
     companion object {
         const val COOKIE = "shomer"
+        const val TUNNEL = "tunnel"
         const val SESSION_MS = 30L * 24 * 3600 * 1000
         const val REMOTE_SESSION_MS = 7L * 24 * 3600 * 1000
 

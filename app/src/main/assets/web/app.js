@@ -497,7 +497,8 @@ async function loadRemote() {
   try {
     const j = await (await fetch('/api/remote')).json();
     painting = true; $('rOn').checked = !!j.enabled; painting = false;
-    $('rState').textContent = 'מצב: ' + (j.state || '—') + (j.hasToken ? ' · כתובת קבועה' : '') + (!j.telegram ? ' · צריך קודם לחבר טלגרם' : '');
+    $('rState').textContent = 'מצב: ' + (j.state || '—') + (!j.telegram ? ' · צריך קודם לחבר טלגרם' : '');
+    if (!j.hasToken && !$('rSetup').open) $('rSetup').open = true;
     $('rUrlBox').hidden = !j.url; $('rUrl').textContent = j.url || '';
   } catch (e) {}
 }
@@ -507,7 +508,7 @@ async function post(body) {
 }
 $('rOn').addEventListener('change', e => { if (!painting) post({enabled: e.target.checked}); });
 $('rTokSave').addEventListener('click', () => { if ($('rToken').value) post({token: $('rToken').value}).then(() => $('rToken').value = ''); });
-$('rTokClear').addEventListener('click', () => { if (confirm('למחוק את הטוקן? הכתובת תחזור להתחלף בכל הפעלה.')) post({clearToken: true}); });
+$('rTokClear').addEventListener('click', () => { if (confirm('לנתק את חשבון zrok? הכתובת הנוכחית תפסיק לעבוד.')) post({clearToken: true}); });
 $('rCopy').addEventListener('click', () => { navigator.clipboard?.writeText($('rUrl').textContent); say('הועתק'); });
 loadRemote(); setInterval(loadRemote, 15000);
 }

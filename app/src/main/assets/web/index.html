@@ -185,12 +185,12 @@
       <p class="sec" id="rState">—</p>
       <label class="row"><span>להתחבר לרכב מכל מקום</span><input type="checkbox" class="sw" id="rOn"></label>
       <div class="tip" id="rUrlBox" hidden><span id="rUrl" dir="ltr"></span><button class="btn" id="rCopy" type="button">העתקה</button></div>
-      <details class="adv"><summary>כתובת קבועה (דומיין משלך)</summary>
-        <p class="foot">בלי זה הכתובת מתחלפת בכל הפעלה ונשלחת אליך בטלגרם. עם טוקן של Cloudflare Tunnel (חשבון חינמי + דומיין) הכתובת קבועה.</p>
-        <input class="txt" id="rToken" type="password" placeholder="טוקן של Cloudflare Tunnel" autocomplete="off">
-        <div class="grid2"><button class="btn" id="rTokSave" type="button">שמירת טוקן</button><button class="btn" id="rTokClear" type="button">מחיקת טוקן</button></div>
+      <details class="adv" id="rSetup"><summary>חשבון zrok (פעם אחת)</summary>
+        <p class="foot">1. פותחים חשבון חינמי ב-myzrok.io · 2. מעתיקים משם את ה-Account Token · 3. מדביקים כאן. הרכב יקבל כתובת קבועה שלא משתנה.</p>
+        <input class="txt" id="rToken" type="password" placeholder="Account Token של zrok" autocomplete="off">
+        <div class="grid2"><button class="btn" id="rTokSave" type="button">שמירה</button><button class="btn" id="rTokClear" type="button">ניתוק החשבון</button></div>
       </details>
-      <p class="foot">מוצפן (HTTPS), בלי פורט פתוח ברכב. כניסה מבחוץ: הקוד שלך + קוד חד-פעמי שנשלח לטלגרם. כל כניסה מדווחת. לכיבוי מיידי: /remote_off בטלגרם.</p>
+      <p class="foot">דרך zrok, מוצפן (HTTPS), בלי פורט פתוח ברכב. כניסה מבחוץ: הקוד שלך + קוד חד-פעמי שנשלח לטלגרם. כל כניסה מדווחת. לכיבוי מיידי: /remote_off בטלגרם.</p>
     </div>
 
     <div class="panel glass" id="tg" hidden>

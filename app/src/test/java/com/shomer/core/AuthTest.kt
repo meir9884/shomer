@@ -46,4 +46,30 @@ class AuthTest {
         assertEquals(t1, t2)
         dir.deleteRecursively()
     }
+
+    @Test fun tunnelRequestsAreRemoteAndCannotUseTheAppToken() {
+        val dir = createTempDir()
+        val a = Auth(File(dir, "token"), File(dir, "pin"))
+        val h = mapOf("x-shomer-token" to a.token)
+        val local = com.shomer.core.web.Request("GET", "/api/status", h, ByteArray(0), "127.0.0.1")
+        val tunnel = com.shomer.core.web.Request("GET", "/api/status", h, ByteArray(0), Auth.TUNNEL)
+        assertTrue(a.isAppCall(local))
+        assertTrue(a.isRemote(tunnel))
+        assertFalse(a.isAppCall(tunnel))
+        dir.deleteRecursively()
+    }
+
+    @Test fun remoteCodeIsSingleUseAndLimited() {
+        var now = 0L
+        val dir = createTempDir()
+        val a = Auth(File(dir, "token"), File(dir, "pin")) { now }
+        val c = a.newRemoteCode()
+        assertNull(a.remoteLogin("000000".takeIf { it != c } ?: "111111"))
+        assertNotNull(a.remoteLogin(c))
+        assertNull(a.remoteLogin(c))
+        val c2 = a.newRemoteCode()
+        now += 6 * 60_000
+        assertNull(a.remoteLogin(c2))
+        dir.deleteRecursively()
+    }
 }

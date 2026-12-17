@@ -42,7 +42,7 @@ remote dashboard on the phone. The one rule above all: **never slow down or free
   - `health/` CPU/temperature guard; lowers load when the car is busy.
   - Sentry lives inside `camera/RecorderModule` (parked: no time limit, encoder `holding` = memory pre-roll only, `Motion`, `Impact`, events/, `BatteryKeeper`).
   - `vehicle/CarHal.kt` raw BYD writes (remote-key frame, controller wake/sleep); `access/` phone + key-fob proximity lock.
-  - `remote/TunnelModule.kt` cloudflared (bundled as jniLibs/libcloudflared.so by CI, sha256-pinned); internet logins need PIN + Telegram code (`Auth.isRemote`).
+  - `remote/TunnelModule.kt` zrok v2 (bundled as jniLibs/libzrok.so by CI, sha256-pinned), shares only 127.0.0.1:8081 — every request there is remote: PIN + Telegram code, no app token (`Auth.isRemote`).
   - Rule from Meir: build only what OverDrive has (done smarter) until he asks for new ideas.
   - `telegram/` alerts + commands; `vehicle/Controls.kt` car controls (moving parts only in P);
     `trips/` trips, charging, 12V, tyres; `auto/` event-driven rules. `Core.emit(name)` feeds automations.
