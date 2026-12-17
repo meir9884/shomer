@@ -96,3 +96,8 @@ input.txt{font-size:16px;letter-spacing:0;text-align:left;direction:ltr;height:4
 .prow input[type=range]{flex:1;direction:ltr}
 .btns a.btn{display:grid;place-items:center;text-decoration:none}
 .danger-t{color:#991b1b}
+
+.stepper{display:flex;align-items:center;gap:6px}
+.stepper .icon-btn{background:#fff;border:1px solid var(--line);font-size:20px}
+.stepper b{min-width:44px;text-align:center;font-size:18px}
+.btns.wrap{flex-wrap:wrap}.btns.wrap>*{flex:1 1 30%}

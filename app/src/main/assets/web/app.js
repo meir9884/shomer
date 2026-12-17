@@ -252,3 +252,37 @@ async function act(path) {
 $('pKeep').addEventListener('click', () => act('/api/library/keep'));
 $('pDel').addEventListener('click', () => { if (confirm('למחוק את הקליפ? אי אפשר לשחזר.')) act('/api/library/delete'); });
 }
+
+// ---------- car controls ----------
+{
+const $ = id => document.getElementById(id);
+let temp = 22;
+async function control(action, value) {
+  const r = await fetch('/api/control', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action, value})});
+  const j = await r.json().catch(() => ({}));
+  const h = $('hint'); h.textContent = j.message || j.error || 'לא הצליח'; h.hidden = false; setTimeout(() => h.hidden = true, 5000);
+  setTimeout(climate, 1500);
+  return r.ok;
+}
+async function climate() {
+  try {
+    const j = await (await fetch('/api/climate')).json();
+    if (j.setpoint) { temp = j.setpoint; $('tVal').textContent = temp + '°'; }
+    $('climState').textContent = 'מזגן: ' + (j.acOn === undefined ? 'לא ידוע' : j.acOn ? 'פועל' : 'כבוי') + (j.fan ? ' · מאוורר ' + j.fan : '');
+  } catch (e) {}
+}
+document.querySelectorAll('#car [data-a]').forEach(b => b.addEventListener('click', () => {
+  if (b.dataset.confirm && !confirm(b.dataset.confirm)) return;
+  control(b.dataset.a, 0);
+}));
+let tT = 0;
+function setTemp(d) { temp = Math.max(17, Math.min(33, temp + d)); $('tVal').textContent = temp + '°'; clearTimeout(tT); tT = setTimeout(() => control('ac_temp', temp), 700); }
+$('tMinus').addEventListener('click', () => setTemp(-1));
+$('tPlus').addEventListener('click', () => setTemp(1));
+document.querySelectorAll('#car [data-seat]').forEach(seg => seg.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+  seg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  control(seg.dataset.seat, +b.dataset.v);
+})));
+$('wheelHeat').addEventListener('change', e => control('wheel_heat', e.target.checked ? 1 : 0));
+setTimeout(climate, 800);
+}

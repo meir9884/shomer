@@ -129,6 +129,15 @@ class WebModule : Module {
                 }
             }
 
+            r.path == "/api/control" && r.method == "POST" -> {
+                val b = jsonBody(r)
+                val res = core.controls.run(b.optString("action"), b.optInt("value"))
+                if (res.ok) Response.json(JSONObject().put("ok", true).put("message", res.message).toString())
+                else Response.error(409, res.message)
+            }
+
+            r.path == "/api/climate" -> Response.json(core.controls.climate().toString())
+
             r.path == "/api/sentry" && r.method == "POST" -> {
                 val rec = core.recorder ?: return Response.error(409, "ההקלטה לא פעילה")
                 rec.setSentry(jsonBody(r).optBoolean("on"))

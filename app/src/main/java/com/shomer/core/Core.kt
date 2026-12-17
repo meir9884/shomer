@@ -23,6 +23,9 @@ class Core(
     @Volatile
     var notifier: Notifier? = null
 
+    /** Climate, seats, windows, mirrors, tailgate (created on first use; needs the car's context). */
+    val controls by lazy { com.shomer.core.vehicle.Controls(this) }
+
     @Volatile
     var telegram: com.shomer.core.telegram.TelegramModule? = null
 
