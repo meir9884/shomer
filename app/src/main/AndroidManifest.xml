@@ -38,6 +38,9 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <receiver
+            android:name="com.shomer.app.RecoverReceiver"
+            android:exported="false" />
         <!-- The core's way into the app; accepts only the shell user and our own app, with the core's token. -->
         <provider
             android:name="com.shomer.app.BridgeProvider"

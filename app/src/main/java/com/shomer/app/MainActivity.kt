@@ -47,6 +47,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         control = CoreControl(applicationContext)
+        RecoverReceiver.schedule(applicationContext)
         banner = findViewById(R.id.banner)
         car = findViewById(R.id.car)
         health = findViewById(R.id.health)

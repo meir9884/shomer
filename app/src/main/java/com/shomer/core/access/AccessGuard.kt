@@ -1,6 +1,7 @@
 package com.shomer.core.access
 
 import com.shomer.core.vehicle.Gear
+import com.shomer.core.vehicle.Power
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -9,15 +10,45 @@ import kotlin.math.sqrt
 /**
  * Tesla-style "may we act?" checks. Pure logic so the rules are unit-tested without a car.
  *
- * Auto lock/unlock only with the car off, in P, at 0 km/h. Never lock while a door or the trunk
- * reports open. Inside the optional GPS safe zone, automatic unlock is blocked (walk-away lock still
- * allowed). Unknown door/GPS readings do not block: a missing HAL must not freeze proximity.
+ * Automatic walk-away lock only with the car fully off, in P, at 0 km/h, every door and the
+ * trunk positively closed. ACC / READY / unknown power, an open door, or an unreadable door
+ * all skip auto-lock. Manual lock (dashboard, Telegram, automation) is not gated here.
+ *
+ * GPS safe zone still blocks automatic unlock only.
  */
 object AccessGuard {
     fun carReady(powerOn: Boolean, gear: Gear, speedKmh: Int): Boolean =
-        !powerOn && speedKmh == 0 && (gear == Gear.P || gear == Gear.UNKNOWN)
+        !powerOn && speedKmh == 0 && gear == Gear.P
 
-    /** True only when the car positively reports a door or the trunk open. */
+    /** ACC, ignition, READY, or an unknown reading: treat as someone still with the car. */
+    fun driverInside(power: Power, gear: Gear, speedKmh: Int): Boolean =
+        power != Power.OFF || gear != Gear.P || speedKmh > 0
+
+    fun carReady(power: Power, gear: Gear, speedKmh: Int): Boolean =
+        !driverInside(power, gear, speedKmh)
+
+    /**
+     * Why automatic lock must not fire, or null when it may.
+     * Unknown / unreadable door or trunk counts as blocked.
+     */
+    fun autoLockSkip(
+        power: Power, gear: Gear, speedKmh: Int,
+        anyDoorOpen: Boolean?, trunkOpen: Boolean?,
+    ): String? {
+        if (driverInside(power, gear, speedKmh)) return "blocked_inside"
+        if (anyDoorOpen == true || trunkOpen == true) return "blocked_door_open"
+        if (anyDoorOpen == null || trunkOpen == null) return "blocked_door_unknown"
+        return null
+    }
+
+    fun autoLockSkipHe(reason: String): String = when (reason) {
+        "blocked_inside" -> "הנהג ברכב או שהרכב פעיל"
+        "blocked_door_open" -> "דלת או תא מטען פתוחים"
+        "blocked_door_unknown" -> "מצב הדלתות לא ידוע"
+        else -> reason
+    }
+
+    /** True when a door or the trunk reports open. Unknown does not count as open. */
     fun openingBlocksLock(anyDoorOpen: Boolean?, trunkOpen: Boolean?): Boolean =
         anyDoorOpen == true || trunkOpen == true
 
@@ -37,6 +68,9 @@ object AccessGuard {
         val a = sin(dp / 2) * sin(dp / 2) + cos(p1) * cos(p2) * sin(dl / 2) * sin(dl / 2)
         return 2 * r * atan2(sqrt(a), sqrt(1 - a))
     }
+
+    /** Manual lock from the owner is never blocked by occupancy or door readings. */
+    fun manualLockAllowed(): Boolean = true
 }
 
 /** Separate 30 s cooldowns: lock vs unlock, and phone vs key fob. */

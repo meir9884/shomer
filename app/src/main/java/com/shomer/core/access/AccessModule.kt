@@ -201,7 +201,10 @@ class AccessModule : Module {
         Log.i(TAG, "phones ${if (approach) "arrived" else "left"} (median ${fleet.median})")
         log(if (approach) "approach" else "leave", "phone", fleet.median, zoneHe())
         val v = core.vehicle.value
-        if (!AccessGuard.carReady(v.power.on, v.gear, v.speedKmh)) return
+        if (!AccessGuard.carReady(v.power, v.gear, v.speedKmh)) {
+            if (!approach) skipAutoLock("phone", AccessGuard.autoLockSkip(v.power, v.gear, v.speedKmh, false, false) ?: "blocked_inside")
+            return
+        }
         if (approach) doApproach("phone") else doLeave("phone")
     }
 
@@ -235,13 +238,17 @@ class AccessModule : Module {
         val t = now()
         val kind = if (source == "fob") Cooldowns.Kind.FOB_LOCK else Cooldowns.Kind.PHONE_LOCK
         if (!cool.ready(kind, t)) return
-        val doors = CarHal.anyDoorOpen()
+        val v = core.vehicle.value
+        val doorsKnown = CarHal.doorsFullyKnown()
+        val doors = if (doorsKnown) CarHal.anyDoorOpen() else null
         val trunk = CarHal.trunkOpen()
-        if (AccessGuard.openingBlocksLock(doors, trunk)) {
-            pendingLock = true
-            pendingLockSource = source
-            log("blocked_door_open", source, fleet.median, "דלת או תא מטען פתוחים")
-            lastAction = "הנעילה ממתינה: דלת או תא מטען פתוחים"
+        val skip = AccessGuard.autoLockSkip(v.power, v.gear, v.speedKmh, doors, trunk)
+        if (skip != null) {
+            skipAutoLock(source, skip)
+            if (skip == "blocked_door_open" || skip == "blocked_door_unknown") {
+                pendingLock = true
+                pendingLockSource = source
+            }
             return
         }
         val c = conf
@@ -262,10 +269,20 @@ class AccessModule : Module {
 
     private fun retryPendingLock() {
         if (!pendingLock) return
-        if (AccessGuard.openingBlocksLock(CarHal.anyDoorOpen(), CarHal.trunkOpen())) return
+        val v = core.vehicle.value
+        val doors = if (CarHal.doorsFullyKnown()) CarHal.anyDoorOpen() else null
+        val skip = AccessGuard.autoLockSkip(v.power, v.gear, v.speedKmh, doors, CarHal.trunkOpen())
+        if (skip == "blocked_inside") { pendingLock = false; return }
+        if (skip != null) return
         if (pendingLockSource == "phone" && !fleet.allAway()) { pendingLock = false; return }
         if (pendingLockSource == "fob" && fleet.anyNear()) { pendingLock = false; return }
         doLeave(pendingLockSource)
+    }
+
+    private fun skipAutoLock(source: String, reason: String) {
+        val he = AccessGuard.autoLockSkipHe(reason)
+        log(reason, source, fleet.median, he)
+        lastAction = "הנעילה האוטומטית דולגה: $he"
     }
 
     private fun extrasApproach() {
@@ -293,7 +310,7 @@ class AccessModule : Module {
 
     private fun parked(): Boolean {
         val v = core.vehicle.value
-        return AccessGuard.carReady(v.power.on, v.gear, v.speedKmh)
+        return AccessGuard.carReady(v.power, v.gear, v.speedKmh)
     }
 
     private fun inSafeZone(): Boolean {
@@ -321,7 +338,10 @@ class AccessModule : Module {
         if (mask == 4) log("fob_away", "fob", null, "השלט התרחק")
         if (mask == 8) log("fob_near", "fob", null, "השלט ליד הרכב")
         val v = core.vehicle.value
-        if (!AccessGuard.carReady(v.power.on, v.gear, v.speedKmh)) return
+        if (!AccessGuard.carReady(v.power, v.gear, v.speedKmh)) {
+            if (mask == 4) skipAutoLock("fob", "blocked_inside")
+            return
+        }
         val t = now()
         val act = fob.observe(t, mask, CarHal.driverDoor())
         Log.i(TAG, "key fob mask $mask → $act")

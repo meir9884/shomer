@@ -80,7 +80,8 @@ class ActivityLog(private val file: File, private val cap: Int = CAP) {
 
         private val LOCK = setOf(
             "auto_lock", "auto_unlock", "manual_lock", "manual_unlock",
-            "blocked_door_open", "blocked_safe_zone", "handle_unlock", "key_button_unlock",
+            "blocked_door_open", "blocked_door_unknown", "blocked_inside",
+            "blocked_safe_zone", "handle_unlock", "key_button_unlock",
         )
         private val NEAR = setOf("approach", "leave", "fob_near", "fob_away")
     }

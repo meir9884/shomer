@@ -32,7 +32,6 @@ object CarHal {
     private const val SPECIAL = "android.hardware.bydauto.special.BYDAutoSpecialDevice"
     private const val OTA = "android.hardware.bydauto.ota.BYDAutoOtaDevice"
     private const val BODY = "android.hardware.bydauto.bodywork.BYDAutoBodyworkDevice"
-    private const val SETTING = "android.hardware.bydauto.setting.BYDAutoSettingDevice"
     private const val MCU_SLEEP_WAKE = -1442840502
 
     private val devices = HashMap<String, Any?>()
@@ -111,16 +110,17 @@ object CarHal {
     }
 
     /**
-     * Trunk: [getBackDoorOpenedHeight] 0 = closed. Tries the setting device first, then bodywork.
-     * Null when unsupported.
+     * Trunk open/closed from bodywork luggage door ([getDoorState] area 6): 0 closed, 1 open.
+     * Never reads [getBackDoorOpenedHeight] — that is the saved opening-height setting (e.g. 96),
+     * not whether the trunk is open. Null when the HAL is missing or the value is not 0/1.
      */
-    fun trunkOpen(): Boolean? = try {
-        val h = getInt(SETTING, "getBackDoorOpenedHeight") ?: getInt(BODY, "getBackDoorOpenedHeight")
-        h?.let { it > 0 }
-    } catch (_: Throwable) { null }
+    fun trunkOpen(): Boolean? = TrunkSense.trunkOpen(getInt(BODY, "getDoorState", TrunkSense.DOOR_LUGGAGE))
 
     fun doorsClosed(): Boolean? = anyDoorOpen()?.not()
     fun trunkClosed(): Boolean? = trunkOpen()?.not()
+
+    /** True only when every door reports 0/1. Auto-lock refuses to guess. */
+    fun doorsFullyKnown(): Boolean = (1..4).all { doorOpen(it) != null }
 
     /** 1 or 10 = controller awake; null = unknown. */
     fun mcuStatus(): Int? = getInt(POWER, "getMcuStatus")

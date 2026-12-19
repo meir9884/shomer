@@ -13,8 +13,8 @@ import kotlin.system.exitProcess
  *   CLASSPATH=<apk> app_process /system/bin --nice-name=shomer.core com.shomer.core.CoreMain <root>
  *
  * Runs as the shell user so it can reach BYD's services. It is the only Shomer process with that
- * power, and nothing relaunches it behind the user's back: if it dies, it stays dead until the app
- * starts it again (on open, boot or update), and repeated deaths put it in safe mode.
+ * power. If it dies, the app may start it again (open, boot, update, or parked recovery) unless
+ * the user pressed stop. Repeated deaths put it in safe mode; a crash loop is not retried forever.
  */
 object CoreMain {
     private const val TAG = "Core"
@@ -42,6 +42,17 @@ object CoreMain {
 
         val journal = CrashJournal(paths.crashJournal)
         val now = System.currentTimeMillis()
+        val crashes = uncleanTimes(paths.crashJournal, now)
+        val recover = CrashRecovery()
+        if (recover.looping(now, crashes)) {
+            Log.w(TAG, "crash loop: starting in the journal's safe-mode path, no extra restart spin")
+        } else {
+            val wait = recover.decide(now, crashes, stopped = false, parked = true)
+            if (wait != null && wait > 0) {
+                Log.i(TAG, "crash recovery backoff ${wait}ms")
+                Thread.sleep(wait.coerceAtMost(60_000))
+            }
+        }
         val safeMode = journal.beginRun(now)
         val apk = System.getenv("CLASSPATH")?.split(':')?.lastOrNull { it.endsWith(".apk") } ?: ""
         Log.i(TAG, "start pid=${android.os.Process.myPid()} uid=${android.os.Process.myUid()} safe=$safeMode apk=$apk")
@@ -66,6 +77,7 @@ object CoreMain {
         core.host.add(com.shomer.core.access.AccessModule())
         core.host.add(com.shomer.core.remote.TunnelModule())
         core.host.add(com.shomer.core.remote.RelayModule())
+        core.host.add(com.shomer.core.parked.ParkedModule())
 
         core.shutdown = { reason ->
             Log.i(TAG, "shutdown: $reason")
@@ -87,4 +99,14 @@ object CoreMain {
         core.host.startAll(safeMode)
         Looper.loop()
     }
+
+    /** Unclean run starts still inside the recovery window. */
+    private fun uncleanTimes(file: File, now: Long): List<Long> = try {
+        if (!file.exists()) emptyList()
+        else file.readLines().mapNotNull { line ->
+            val p = line.trim().split(' ')
+            val t = p.getOrNull(0)?.toLongOrNull() ?: return@mapNotNull null
+            if (p.getOrNull(1) == "clean") null else t
+        }.filter { now - it <= 600_000 }
+    } catch (_: Exception) { emptyList() }
 }

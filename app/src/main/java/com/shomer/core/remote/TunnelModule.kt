@@ -77,6 +77,12 @@ class TunnelModule : Module {
         thread?.interrupt()
     }
 
+    /** Health probe asked for a clean restart after consecutive public-endpoint failures. */
+    fun restartShare() {
+        proc?.destroy()
+        thread?.interrupt()
+    }
+
     private fun binary(): File? = try {
         val dir = CarContext.get()?.packageManager?.getApplicationInfo("com.shomer.app", 0)?.nativeLibraryDir
         dir?.let { File(it, "libzrok.so") }?.takeIf { it.exists() }

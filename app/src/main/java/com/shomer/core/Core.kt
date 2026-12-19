@@ -34,6 +34,9 @@ class Core(
     var remote: com.shomer.core.remote.TunnelModule? = null
 
     @Volatile
+    var parked: com.shomer.core.parked.ParkedModule? = null
+
+    @Volatile
     var access: com.shomer.core.access.AccessModule? = null
 
     val activity by lazy { com.shomer.core.access.ActivityLog(java.io.File(paths.state, "activity.jsonl")) }

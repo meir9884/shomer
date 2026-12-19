@@ -16,6 +16,7 @@ class BootReceiver : BroadcastReceiver() {
         Thread({
             val c = CoreControl(app)
             if (afterUpdate) c.restartAfterUpdate() else c.start(userAsked = false)
+            RecoverReceiver.schedule(app)
         }, "boot-start").start()
     }
 }
