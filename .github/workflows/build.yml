@@ -45,8 +45,13 @@ jobs:
             -ldflags "-s -w -X github.com/openziti/zrok/v2/build.Version=v2.0.12 -X github.com/openziti/zrok/v2/build.Hash=${COMMIT:0:8}" \
             -o "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libzrok.so" ./cmd/zrok2
           file "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libzrok.so"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Unit tests
         run: gradle :app:testDebugUnitTest --stacktrace
+      - name: Relay tests
+        run: node --test --test-force-exit relay/test/*.test.mjs
       - name: Build APK
         env:
           SHOMER_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}

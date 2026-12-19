@@ -137,7 +137,7 @@ class AudioBridgeService : Service() {
         private const val TAG = "ShomerAudio"
         private const val CHANNEL = "audio"
         private const val NOTE_ID = 7
-        private const val PORT = 8081
+        private const val PORT = 8091
         private const val RATE = 44_100
         /** ~23 ms of 16-bit mono: one AAC frame's worth (1024 samples). */
         private const val CHUNK = 2048

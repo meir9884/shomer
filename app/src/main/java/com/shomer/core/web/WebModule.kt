@@ -31,11 +31,13 @@ class WebModule : Module {
     private var acceptThread: Thread? = null
     private var pool: ThreadPoolExecutor? = null
     private lateinit var auth: Auth
+    private var live: com.shomer.core.stream.LiveHub? = null
     private var served = 0L
 
     override fun start(core: Core) {
         this.core = core
         auth = Auth(core.paths.tokenFile, core.paths.pinFile)
+        live = com.shomer.core.stream.LiveHub(core).also { it.start() }
         val s = ServerSocket()
         s.reuseAddress = true
         s.bind(InetSocketAddress(PORT), 16)
@@ -53,6 +55,7 @@ class WebModule : Module {
         try { server?.close() } catch (_: Exception) {}
         try { tunnelServer?.close() } catch (_: Exception) {}
         tunnelServer = null
+        live?.stop(); live = null
         pool?.shutdownNow()
         server = null; pool = null; acceptThread = null
     }
@@ -71,10 +74,28 @@ class WebModule : Module {
     }
 
     private fun serve(c: Socket, tunnel: Boolean) {
-        c.use { sock ->
-            sock.soTimeout = 10_000
+        var hold = false
+        try {
+            c.soTimeout = 10_000
+            val req = Http.read(c.getInputStream(), if (tunnel) Auth.TUNNEL else c.inetAddress.hostAddress ?: "")
+            if (req.path == "/api/live" && req.header("upgrade")?.equals("websocket", true) == true) {
+                if (!auth.allowed(req)) {
+                    Http.write(c.getOutputStream(), Response.error(401, "נדרשת התחברות"))
+                    return
+                }
+                val key = req.header("sec-websocket-key")
+                if (key.isNullOrBlank()) {
+                    Http.write(c.getOutputStream(), Response.error(400, "bad request"))
+                    return
+                }
+                hold = true
+                Thread({
+                    try { live?.serve(c, key) } finally { try { c.close() } catch (_: Exception) {} }
+                }, "live-viewer").apply { isDaemon = true; start() }
+                return
+            }
             val resp = try {
-                handle(Http.read(sock.getInputStream(), if (tunnel) Auth.TUNNEL else sock.inetAddress.hostAddress ?: ""))
+                handle(req)
             } catch (e: Http.BadRequest) {
                 Response.error(400, e.message ?: "bad request")
             } catch (t: Throwable) {
@@ -82,7 +103,13 @@ class WebModule : Module {
                 Response.error(500, "שגיאה פנימית")
             }
             served++
-            try { Http.write(sock.getOutputStream(), resp) } catch (_: Exception) {}
+            try { Http.write(c.getOutputStream(), resp) } catch (_: Exception) {}
+        } catch (e: Http.BadRequest) {
+            try { Http.write(c.getOutputStream(), Response.error(400, e.message ?: "bad request")) } catch (_: Exception) {}
+        } catch (t: Throwable) {
+            Log.w(TAG, "request failed", t)
+        } finally {
+            if (!hold) try { c.close() } catch (_: Exception) {}
         }
     }
 
@@ -124,16 +151,19 @@ class WebModule : Module {
                 else Response.error(401, "קוד שגוי")
             }
 
-            r.path == "/api/logout" && r.method == "POST" -> {
-                auth.logout(r)
-                Response.json("{\"ok\":true}")
-            }
-
             // Setting the PIN is only possible from the app in the car.
             r.path == "/api/pin" && r.method == "POST" ->
                 if (!auth.isAppCall(r)) Response.error(403, "אפשר לקבוע קוד רק מהמסך ברכב")
                 else if (auth.setPin(jsonBody(r).optString("pin"))) Response.json("{\"ok\":true}")
                 else Response.error(400, "הקוד צריך להיות 4 עד 8 ספרות")
+
+            r.method != "GET" && r.path != "/api/login" && r.path != "/api/pin" && !auth.browserWrite(r) ->
+                Response.error(403, "בקשה לא תקינה")
+
+            r.path == "/api/logout" && r.method == "POST" -> {
+                auth.logout(r)
+                Response.json("{\"ok\":true}")
+            }
 
             !auth.allowed(r) -> Response.error(401, "נדרשת התחברות")
 
@@ -276,8 +306,18 @@ class WebModule : Module {
 
             r.path == "/api/events" -> {
                 val arr = JSONArray()
-                core.recorder?.events(30)?.forEach { (name, t, _) -> arr.put(JSONObject().put("name", name).put("t", t)) }
+                core.recorder?.events(30)?.forEach { (name, t, cam) ->
+                    arr.put(JSONObject().put("name", name).put("t", t).put("cam", cam))
+                }
                 Response.json(JSONObject().put("events", arr).toString())
+            }
+
+            r.path == "/api/safe-reset" && r.method == "POST" -> {
+                if (!auth.isAppCall(r)) Response.error(403, "יציאה ממצב בטוח רק מהמסך ברכב")
+                else {
+                    com.shomer.core.CrashJournal(core.paths.crashJournal).reset()
+                    Response.json("{\"ok\":true}")
+                }
             }
 
             r.path == "/api/telegram" && r.method == "POST" -> {
@@ -341,7 +381,7 @@ class WebModule : Module {
 
     private fun asset(core: Core, path: String): Response {
         val name = if (path == "/") "index.html" else path.removePrefix("/")
-        if (!name.matches(Regex("[a-z0-9_-]+\\.(html|js|css|svg|json|png|webmanifest)"))) return Response.error(404, "לא נמצא")
+        if (!name.matches(Regex("(?:font/)?[a-z0-9_.-]+\\.(html|js|css|svg|json|png|webmanifest|ttf)"))) return Response.error(404, "לא נמצא")
         val bytes = try {
             ZipFile(core.apkPath).use { z ->
                 val e = z.getEntry("assets/web/$name") ?: return Response.error(404, "לא נמצא")
@@ -356,6 +396,8 @@ class WebModule : Module {
             "css" -> "text/css; charset=utf-8"
             "svg" -> "image/svg+xml"
             "png" -> "image/png"
+            "ttf" -> "font/ttf"
+            "webmanifest" -> "application/manifest+json"
             else -> "application/json; charset=utf-8"
         }
         return Response(200, type, bytes, mapOf("Cache-Control" to "no-cache"))
@@ -371,7 +413,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.12.1"
+        const val VERSION = "0.13.0"
         private const val TAG = "Web"
     }
 }

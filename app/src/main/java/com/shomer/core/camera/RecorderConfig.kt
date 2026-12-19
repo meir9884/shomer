@@ -83,7 +83,8 @@ data class RecorderConfig(
                 fps = int("fps", d.fps, 5, 25),
                 bitrateMbps = int("bitrate_mbps", d.bitrateMbps, 2, 16),
                 segmentSeconds = int("segment_seconds", d.segmentSeconds, 30, 600),
-                releaseOnReverse = bool("release_on_reverse", d.releaseOnReverse),
+                // Closing AVMCamera in R crashed bmmcameraserver. The key is kept so old conf files still load.
+                releaseOnReverse = false,
                 burnIn = bool("burn_in", d.burnIn),
                 audio = bool("audio", d.audio),
                 reverseView = bool("reverse_view", d.reverseView),

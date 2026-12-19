@@ -6,7 +6,7 @@ const POWER = {ON:'דולק', ACCESSORY:'אביזרים', OFF:'כבוי', UNKNOW
 let rec = null, timer = 0, hintT = 0, painting = false;
 
 async function api(path, body) {
-  const r = await fetch(path, body ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)} : {});
+  const r = await fetch(path, body ? {method:'POST', headers:{'Content-Type':'application/json','x-shomer-req':'1'}, body:JSON.stringify(body)} : {});
   let j = {}; try { j = await r.json(); } catch (e) {}
   j._status = r.status; return j;
 }
@@ -117,7 +117,7 @@ async function loadEvents() {
   ul.textContent = '';
   for (const e of r.events.slice(0, 10)) {
     const li = document.createElement('li');
-    const a = document.createElement('span'); a.textContent = 'תנועה ליד הרכב';
+    const a = document.createElement('span'); a.textContent = (e.name || '').includes('impact') || (e.cam || '') === 'מכה' ? 'מכה ברכב' : 'תנועה ליד הרכב';
     const d = document.createElement('span'); d.className = 'v';
     d.textContent = new Date(e.t).toLocaleString('he-IL', {day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'});
     li.append(a, d); ul.append(li);
@@ -151,6 +151,7 @@ function tab(name) {
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === name)));
   for (const t of ['home', 'lib', 'trips', 'live']) $('tab-' + t).hidden = t !== name;
   clearTimeout(liveT);
+  if (window.Live) Live.close();
   if (name === 'lib') loadLib();
   if (name === 'live') live();
   if (name === 'trips') window.loadTrips && window.loadTrips();
@@ -159,10 +160,7 @@ document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click
 
 function live() {
   if ($('tab-live').hidden || document.hidden) return;
-  const img = new Image();
-  img.onload = () => { $('liveImg').src = img.src; $('liveAt').textContent = new Date().toLocaleTimeString('he-IL'); liveT = setTimeout(live, 2000); };
-  img.onerror = () => { $('liveAt').textContent = 'המצלמות לא פעילות עכשיו'; liveT = setTimeout(live, 5000); };
-  img.src = '/api/snapshot?t=' + Date.now();
+  if (window.Live) Live.open();
 }
 
 async function loadLib() {
@@ -250,7 +248,7 @@ document.querySelectorAll('#pCam button').forEach(b => b.addEventListener('click
 }));
 v.addEventListener('error', () => { const h = $('hint'); h.textContent = 'הדפדפן לא מצליח לנגן את הקובץ (HEVC). אפשר להוריד ולפתוח בנגן.'; h.hidden = false; });
 async function act(path) {
-  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({f: cur.id})});
+  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify({f: cur.id})});
   if (r.ok) { closePlayer(); loadLib(); }
 }
 $('pKeep').addEventListener('click', () => act('/api/library/keep'));
@@ -262,7 +260,7 @@ $('pDel').addEventListener('click', () => { if (confirm('למחוק את הקל�
 const $ = id => document.getElementById(id);
 let temp = 22;
 async function control(action, value) {
-  const r = await fetch('/api/control', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action, value})});
+  const r = await fetch('/api/control', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify({action, value})});
   const j = await r.json().catch(() => ({}));
   const h = $('hint'); h.textContent = j.message || j.error || 'לא הצליח'; h.hidden = false; setTimeout(() => h.hidden = true, 5000);
   setTimeout(climate, 1500);
@@ -323,7 +321,7 @@ window.loadTrips = async function () {
   $('capKwh').value = h.battery_kwh || 26.6; $('priceKwh').value = h.price_kwh || 0.64;
 };
 $('saveEnergy').addEventListener('click', async () => {
-  await fetch('/api/energy', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({battery_kwh: +$('capKwh').value, price_kwh: +$('priceKwh').value})});
+  await fetch('/api/energy', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify({battery_kwh: +$('capKwh').value, price_kwh: +$('priceKwh').value})});
   window.loadTrips();
 });
 }
@@ -372,7 +370,7 @@ function draw() {
 }
 async function load() { try { rules = (await (await fetch('/api/rules')).json()).rules || []; } catch (e) {} draw(); }
 async function save() {
-  const r = await fetch('/api/rules', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({rules})});
+  const r = await fetch('/api/rules', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify({rules})});
   const h = $('hint'); h.textContent = r.ok ? 'נשמר' : 'השמירה נכשלה'; h.hidden = false; setTimeout(() => h.hidden = true, 3000);
   load();
 }
@@ -416,7 +414,7 @@ $('logsBox').addEventListener('toggle', async () => {
 const $ = id => document.getElementById(id);
 const say = t => { const h = $('hint'); h.textContent = t; h.hidden = false; setTimeout(() => h.hidden = true, 4000); };
 $('sSave').addEventListener('click', async () => {
-  const r = await fetch('/api/sentry', {method: 'POST', headers: {'Content-Type': 'application/json'},
+  const r = await fetch('/api/sentry', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'},
     body: JSON.stringify({minSoc: +$('sMinSoc').value, pre: +$('sPre').value, post: +$('sPost').value, schedule: window.readSchedule()})});
   say(r.ok ? 'נשמר' : 'השמירה נכשלה');
 });
@@ -441,7 +439,7 @@ async function loadAccess() {
 }
 $('accessBox').addEventListener('toggle', () => { clearInterval(aTimer); if ($('accessBox').open) { loadAccess(); aTimer = setInterval(loadAccess, 2000); } });
 $('aSave').addEventListener('click', async () => {
-  const r = await fetch('/api/access', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
+  const r = await fetch('/api/access', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify({
     keyLock: $('kLock').checked, keyUnlock: $('kUnlock').checked,
     phone: $('aPhone').value, autoLock: $('aLock').checked, autoUnlock: $('aUnlock').checked, near: +$('aNear').value, away: +$('aAway').value})});
   say(r.ok ? 'נשמר' : 'השמירה נכשלה'); loadAccess();
@@ -503,7 +501,7 @@ async function loadRemote() {
   } catch (e) {}
 }
 async function post(body) {
-  const r = await fetch('/api/remote', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const r = await fetch('/api/remote', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify(body)});
   const j = await r.json().catch(() => ({})); say(r.ok ? 'נשמר' : (j.error || 'לא הצליח')); setTimeout(loadRemote, 1500); return r.ok;
 }
 $('rOn').addEventListener('change', e => { if (!painting) post({enabled: e.target.checked}); });
@@ -512,3 +510,4 @@ $('rTokClear').addEventListener('click', () => { if (confirm('לנתק את חש
 $('rCopy').addEventListener('click', () => { navigator.clipboard?.writeText($('rUrl').textContent); say('הועתק'); });
 loadRemote(); setInterval(loadRemote, 15000);
 }
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

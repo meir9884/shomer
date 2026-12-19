@@ -1,5 +1,6 @@
 package com.shomer.core.web
 
+import com.shomer.core.security.Tokens
 import java.io.File
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -19,13 +20,14 @@ class Auth(private val tokenFile: File, private val pinFile: File, private val c
     val token: String = loadOrCreateToken()
 
     /**
-     * Came in from the internet: through the tunnel's own local port (zrok forwards only there), or carrying
-     * proxy headers (which locally can only make things stricter, never looser).
+     * Came in from the internet: only through the tunnel's own local port (zrok and the optional
+     * relay both forward there). Proxy headers on the LAN port are ignored, so a local app cannot
+     * be locked out of its token by sending X-Forwarded-For.
      */
-    fun isRemote(r: Request) = r.remote == TUNNEL || r.header("x-forwarded-for") != null || r.header("cf-connecting-ip") != null
+    fun isRemote(r: Request) = r.remote == TUNNEL
 
     /** The car's own app; never over the tunnel. */
-    fun isAppCall(r: Request) = !isRemote(r) && constantEq(r.header("x-shomer-token") ?: "", token)
+    fun isAppCall(r: Request) = !isRemote(r) && Tokens.constantEq(r.header("x-shomer-token") ?: "", token)
 
     fun isSignedIn(r: Request): Boolean {
         val s = r.cookie(COOKIE) ?: return false
@@ -39,12 +41,14 @@ class Auth(private val tokenFile: File, private val pinFile: File, private val c
 
     fun allowed(r: Request) = isAppCall(r) || isSignedIn(r)
 
+    /** Browser writes must come from our script. The car app uses its own token instead. */
+    fun browserWrite(r: Request) = isAppCall(r) || r.header("x-shomer-req") == "1"
+
     val hasPin get() = pinFile.exists()
 
     fun setPin(pin: String): Boolean {
         if (!pin.matches(Regex("\\d{4,8}"))) return false
-        val salt = hex(ByteArray(16).also(rnd::nextBytes))
-        pinFile.writeText(salt + ":" + hash(salt, pin))
+        writePbkdf2(pin)
         sessions.clear()
         return true
     }
@@ -58,15 +62,15 @@ class Auth(private val tokenFile: File, private val pinFile: File, private val c
     fun checkPin(pin: String): Boolean {
         if (!limiter.mayTry()) return false
         val stored = try { pinFile.readText().trim() } catch (_: Exception) { return false }
-        val salt = stored.substringBefore(':')
-        val ok = constantEq(hash(salt, pin), stored.substringAfter(':'))
+        val ok = pinMatches(stored, pin)
         limiter.record(ok)
+        if (ok && !stored.startsWith("pbkdf2:")) writePbkdf2(pin)
         return ok
     }
 
     private fun newSession(ms: Long): String {
         if (sessions.size > 20) sessions.clear()
-        val id = hex(ByteArray(24).also(rnd::nextBytes))
+        val id = Tokens.hex(Tokens.bytes(24))
         sessions[id] = clock() + ms
         return id
     }
@@ -89,7 +93,7 @@ class Auth(private val tokenFile: File, private val pinFile: File, private val c
     fun remoteLogin(given: String): String? {
         val c = code ?: return null
         if (clock() > codeUntil || ++codeTries > 3) { code = null; limiter.record(false); return null }
-        if (!constantEq(c, given.trim())) { limiter.record(false); return null }
+        if (!Tokens.constantEq(c, given.trim())) { limiter.record(false); return null }
         code = null
         return newSession(REMOTE_SESSION_MS)
     }
@@ -107,7 +111,7 @@ class Auth(private val tokenFile: File, private val pinFile: File, private val c
             val t = tokenFile.readText().trim()
             if (t.length >= 32) return t
         } catch (_: Exception) {}
-        val t = hex(ByteArray(24).also(rnd::nextBytes))
+        val t = Tokens.hex(Tokens.bytes(24))
         tokenFile.parentFile?.mkdirs()
         tokenFile.writeText(t)
         tokenFile.setReadable(false, false)
@@ -115,11 +119,41 @@ class Auth(private val tokenFile: File, private val pinFile: File, private val c
         return t
     }
 
-    private fun hash(salt: String, pin: String): String {
+    private fun writePbkdf2(pin: String) {
+        val salt = Tokens.bytes(16)
+        val hash = Tokens.hex(Tokens.pbkdf2(pin, salt))
+        pinFile.parentFile?.mkdirs()
+        pinFile.writeText("pbkdf2:" + Tokens.hex(salt) + ":" + hash + ":" + Tokens.PIN_ITERATIONS)
+        pinFile.setReadable(false, false)
+        pinFile.setReadable(true, true)
+    }
+
+    /**
+     * New PINs are PBKDF2. A PIN saved by 0.7–0.12 is the older stretched SHA-256 (`salt:hash`)
+     * and still opens, then is rewritten, so the code on the car screen is not set again.
+     */
+    private fun pinMatches(stored: String, pin: String): Boolean {
+        if (stored.startsWith("pbkdf2:")) {
+            val parts = stored.split(':')
+            if (parts.size != 4) return false
+            val iterations = parts[3].toIntOrNull() ?: return false
+            if (iterations !in 1_000..2_000_000) return false
+            val got = try {
+                Tokens.hex(Tokens.pbkdf2(pin, Tokens.unhex(parts[1]), iterations))
+            } catch (_: Exception) {
+                return false
+            }
+            return Tokens.constantEq(got, parts[2])
+        }
+        val salt = stored.substringBefore(':')
+        return Tokens.constantEq(legacyHash(salt, pin), stored.substringAfter(':'))
+    }
+
+    private fun legacyHash(salt: String, pin: String): String {
         var d = (salt + pin).toByteArray()
         val md = MessageDigest.getInstance("SHA-256")
         repeat(20_000) { d = md.digest(d) }
-        return hex(d)
+        return Tokens.hex(d)
     }
 
     companion object {
@@ -127,11 +161,6 @@ class Auth(private val tokenFile: File, private val pinFile: File, private val c
         const val TUNNEL = "tunnel"
         const val SESSION_MS = 30L * 24 * 3600 * 1000
         const val REMOTE_SESSION_MS = 7L * 24 * 3600 * 1000
-
-        fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
-
-        fun constantEq(a: String, b: String): Boolean =
-            MessageDigest.isEqual(a.toByteArray(), b.toByteArray())
     }
 }
 

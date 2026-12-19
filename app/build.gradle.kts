@@ -13,8 +13,8 @@ android {
         // 29 = the head unit's Android 10. The privileged work runs in the core process
         // (shell UID), so the app itself needs no old-target tricks.
         targetSdk = 29
-        versionCode = 13
-        versionName = "0.12.1"
+        versionCode = 14
+        versionName = "0.13.0"
     }
 
     // Fixed signing key (GitHub secret) so every build updates in place.
@@ -47,7 +47,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
 
     packaging {
-        // cloudflared ships as libcloudflared.so and must be extracted to disk to run.
+        // zrok ships as libzrok.so and must be extracted to disk to run.
         jniLibs.useLegacyPackaging = true
         resources.excludes += setOf("META-INF/*.kotlin_module", "META-INF/LICENSE*", "META-INF/NOTICE*")
     }

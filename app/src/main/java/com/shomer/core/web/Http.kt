@@ -102,6 +102,8 @@ object Http {
             .append("Connection: close\r\n")
             .append("X-Content-Type-Options: nosniff\r\n")
             .append("Referrer-Policy: no-referrer\r\n")
+            .append("X-Frame-Options: DENY\r\n")
+            .append("Content-Security-Policy: default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; font-src 'self'; img-src 'self' data: blob: https://tiles.openfreemap.org https://*.openfreemap.org; media-src 'self' blob:; connect-src 'self' ws: wss: https://tiles.openfreemap.org https://*.openfreemap.org; worker-src 'self'; frame-ancestors 'none'\r\n")
         for ((k, v) in r.headers) sb.append(k).append(": ").append(v).append("\r\n")
         sb.append("\r\n")
         out.write(sb.toString().toByteArray(Charsets.ISO_8859_1))
