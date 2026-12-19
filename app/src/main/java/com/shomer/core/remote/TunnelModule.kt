@@ -13,11 +13,13 @@ import java.util.concurrent.TimeUnit
  * Remote access from anywhere over the car's own internet, with zrok (as OverDrive does).
  *
  * zrok v2 (official build, inside the APK as libzrok.so, checksum-pinned in CI) opens an outgoing encrypted
- * connection; no port is opened on the car. The address is fixed: https://<name>.share.zrok.io, where <name>
+ * connection; no port is opened on the car. The address is fixed: https://<name>.shares.zrok.io, where <name>
  * is a random "shomer…" name reserved once in the owner's free zrok account.
  * Steps, each done once and remembered: `enable <account token>` (zrok counts devices, so never repeated),
  * `create name -n public <name>`, then `share public http://127.0.0.1:8081 -n public:<name> --headless`.
- * Security lives in the web server: over the tunnel a login needs the PIN *and* a one-time Telegram code.
+ * The live URL is taken from zrok's own output (`share` / `list names` / `overview`); the fallback is the
+ * v2 public namespace. Security lives in the web server: over the tunnel a login needs the PIN *and* a
+ * one-time Telegram code.
  */
 class TunnelModule : Module {
     override val id = "remote"
@@ -98,7 +100,7 @@ class TunnelModule : Module {
     private fun run(vararg args: String): Pair<Int, String> = try {
         val p = builder(*args).start()
         val out = StringBuilder()
-        val reader = Thread { p.inputStream.bufferedReader().forEachLine { if (out.length < 4000) out.appendLine(it) } }.apply { start() }
+        val reader = Thread { p.inputStream.bufferedReader().forEachLine { if (out.length < 16_000) out.appendLine(it) } }.apply { start() }
         if (!p.waitFor(60, TimeUnit.SECONDS)) { p.destroy(); -1 to "timeout" }
         else { reader.join(2000); p.exitValue() to out.toString() }
     } catch (t: Throwable) { -1 to (t.message ?: "error") }
@@ -139,23 +141,30 @@ class TunnelModule : Module {
                 }
 
                 state = "מתחבר…"
-                val sp = builder("share", "public", "http://127.0.0.1:8081", "-n", "public:$nm", "--headless", "--force-local").start()
+                val shareName = nm ?: continue
+                val sp = builder("share", "public", "http://127.0.0.1:8081", "-n", "public:$shareName", "--headless", "--force-local").start()
                 proc = sp
                 val started = System.currentTimeMillis()
-                val fixed = "https://$nm.share.zrok.io"
-                // The share is up once it has run a few seconds without exiting.
+                val tail = ArrayDeque<String>()
+                fun publish(u: String) {
+                    url = u; state = "מחובר"; announce(u)
+                }
+                // The share is up once it has run a few seconds without exiting. Prefer the URL
+                // zrok itself printed; otherwise ask list names / overview, then the v2 fallback.
                 val watcher = Thread {
                     try {
                         Thread.sleep(8_000)
-                        if (sp.isAlive) { url = fixed; state = "מחובר"; announce(fixed) }
+                        if (sp.isAlive) {
+                            val fromShare = synchronized(tail) { tail.joinToString("\n") }
+                            publish(url ?: lookupUrl(shareName, fromShare))
+                        }
                     } catch (_: InterruptedException) {}
                 }.apply { isDaemon = true; start() }
-                val tail = ArrayDeque<String>()
                 sp.inputStream.bufferedReader().forEachLine { line ->
-                    tail.addLast(line); if (tail.size > 20) tail.removeFirst()
-                    Regex("https://[a-z0-9-]+\\.[a-z0-9.-]*zrok[a-z0-9.-]*").find(line)?.let { m ->
-                        if (m.value.contains(nm)) { url = m.value; state = "מחובר"; announce(m.value) }
+                    synchronized(tail) {
+                        tail.addLast(line); if (tail.size > 20) tail.removeFirst()
                     }
+                    ZrokUrl.parse(line, shareName)?.let { publish(it) }
                 }
                 val rc = sp.waitFor()
                 watcher.interrupt()
@@ -173,10 +182,19 @@ class TunnelModule : Module {
         }
     }
 
-    /** Tells the owner the address once (it does not change). */
+    /** URL from zrok's tables when share output had none; v2 public namespace if both are silent. */
+    private fun lookupUrl(name: String, shareOut: String): String {
+        ZrokUrl.parse(shareOut, name)?.let { return it }
+        val listed = run("list", "names").second
+        ZrokUrl.parse(listed, name)?.let { return it }
+        val overview = run("overview").second
+        return ZrokUrl.resolve(name, overview)
+    }
+
+    /** Tells the owner the address. Re-sends when the URL changes (e.g. the old .share.zrok.io host). */
     private fun announce(u: String) {
         val p = props()
-        if (p.getProperty("notified") == u) return
+        if (!ZrokUrl.shouldNotify(p.getProperty("notified"), u)) return
         p.setProperty("notified", u); save(p)
         Log.i(TAG, "remote address ready")
         core.notifier?.send("🌐 הכתובת הקבועה לגישה מרחוק ל-Shomer:\n$u\n(כניסה עם הקוד + קוד שיישלח לכאן)")

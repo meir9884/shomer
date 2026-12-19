@@ -55,7 +55,8 @@ class WebModule : Module {
         acceptThread = Thread({ acceptLoop(s, false) }, "mod-web").apply { isDaemon = true; start() }
         val t = ServerSocket()
         t.reuseAddress = true
-        t.bind(InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), TUNNEL_PORT), 16)
+        // IPv4 only: DiLink's getLoopbackAddress() is ::1, but zrok and the relay dial 127.0.0.1:8081.
+        t.bind(InetSocketAddress(TUNNEL_LOOPBACK, TUNNEL_PORT), 16)
         tunnelServer = t
         Thread({ acceptLoop(t, true) }, "mod-web-tunnel").apply { isDaemon = true; start() }
     }
@@ -366,7 +367,7 @@ class WebModule : Module {
             r.path == "/api/remote" && r.method == "GET" -> {
                 val t = core.remote ?: return Response.error(409, "לא פעיל")
                 Response.json(JSONObject().put("enabled", t.enabled).put("hasToken", t.hasToken).put("state", t.state)
-                    .put("url", t.url ?: t.name?.let { "https://$it.share.zrok.io" }).put("live", t.url != null)
+                    .put("url", t.url ?: t.name?.let { com.shomer.core.remote.ZrokUrl.fallback(it) }).put("live", t.url != null)
                     .put("telegram", core.notifier?.ready == true).toString())
             }
 
@@ -534,7 +535,9 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.15.1"
+        const val VERSION = "0.15.2"
+        /** Matches zrok/relay (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
+        val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"
     }
 }
