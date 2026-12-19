@@ -90,6 +90,7 @@ class RecorderModule : Module, RecorderControl {
     // Saving clips: the last closed segment, and files to move to "saved" once they close.
     @Volatile private var lastClosed: File? = null
     private val saveWhenClosed = java.util.Collections.synchronizedSet(HashSet<File>())
+    @Volatile private var liveTap: com.shomer.core.stream.BitstreamTap? = null
 
     override fun start(core: Core) {
         this.core = core
@@ -161,6 +162,16 @@ class RecorderModule : Module, RecorderControl {
 
     override fun saveClip(): String {
         val st = storage ?: return "ההקלטה לא פעילה"
+        val handler = h
+        if (handler == null) return saveClipNow(st)
+        val done = java.util.concurrent.CountDownLatch(1)
+        var msg = "אין עדיין הקלטה לשמור"
+        handler.post { msg = saveClipNow(st); done.countDown() }
+        done.await(2, java.util.concurrent.TimeUnit.SECONDS)
+        return msg
+    }
+
+    private fun saveClipNow(st: Storage): String {
         val prev = lastClosed
         val cur = session?.encoder?.currentFile
         var n = 0
@@ -185,8 +196,7 @@ class RecorderModule : Module, RecorderControl {
     // ---------- decisions ----------
 
     private fun wanted(v: VehicleState, health: Health): Boolean =
-        health.level != Level.CRITICAL &&
-            (v.power.on && !(config.releaseOnReverse && v.reversing) || sentryWanted(v))
+        health.level != Level.CRITICAL && (v.power.on || sentryWanted(v))
 
     // ---------- Sentry (parked) ----------
 
@@ -349,7 +359,8 @@ class RecorderModule : Module, RecorderControl {
                 pendingStart = null
                 // Don't close the camera while the car may be opening or closing its own camera view.
                 val quietFor = SystemClock.elapsedRealtime() - gearChangedAt
-                if (session != null && (v.reversing && !config.releaseOnReverse || quietFor < QUIET_MS)) {
+                // Never close AVMCamera in R, and never within 3 s of a gear change.
+                if (session != null && (v.reversing || quietFor < QUIET_MS)) {
                     handler.removeCallbacks(retryDecide)
                     handler.postDelayed(retryDecide, QUIET_MS - quietFor.coerceAtMost(QUIET_MS) + 100)
                     return
@@ -543,6 +554,7 @@ class RecorderModule : Module, RecorderControl {
                 onClosed = { f, n -> segmentClosed(f, n) },
             )
             encoder.audioWanted = config.audio && audio != null
+            encoder.tap = liveTap
             val renderer = GridRenderer(encoder.inputSurface)
             val texture = SurfaceTexture(renderer.cameraTexture).apply {
                 setDefaultBufferSize(AvmCamera.STRIP_W, AvmCamera.STRIP_H)
@@ -724,6 +736,11 @@ class RecorderModule : Module, RecorderControl {
 
     override val sentryOn get() = config.sentry
     override val storageBase get() = storage?.base
+
+    override fun setLiveTap(tap: com.shomer.core.stream.BitstreamTap?) {
+        liveTap = tap
+        h?.post { session?.encoder?.tap = tap }
+    }
 
     override fun setSentry(on: Boolean) {
         config = config.copy(sentry = on).also { it.save(configFile) }

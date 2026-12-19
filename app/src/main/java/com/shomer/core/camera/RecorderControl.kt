@@ -33,4 +33,7 @@ interface RecorderControl {
 
     /** Shomer's folder on the card (rec/, saved/, events/), or null while unknown. */
     val storageBase: java.io.File?
+
+    /** Live view: copy already-encoded frames only while a phone is watching. Null to stop. */
+    fun setLiveTap(tap: com.shomer.core.stream.BitstreamTap?)
 }

@@ -60,6 +60,7 @@ class AutomationModule : Module {
     override fun stop() {
         core.automations = null
         unsub.forEach { it() }; unsub.clear()
+        worker.shutdownNow()
     }
 
     override fun detail() = "${rules.length()} כללים · הופעלו $ran"

@@ -101,6 +101,7 @@ class AudioIngest(private val token: String, private val sink: () -> SegmentEnco
 
     companion object {
         private const val TAG = "Audio"
-        const val PORT = 8081
+        /** Localhost only. 8081 is the internet tunnel's door; sharing it broke cabin audio. */
+        const val PORT = 8091
     }
 }

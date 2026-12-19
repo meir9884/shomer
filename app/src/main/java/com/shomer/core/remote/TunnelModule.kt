@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit
  * connection; no port is opened on the car. The address is fixed: https://<name>.share.zrok.io, where <name>
  * is a random "shomer…" name reserved once in the owner's free zrok account.
  * Steps, each done once and remembered: `enable <account token>` (zrok counts devices, so never repeated),
- * `create name -n public <name>`, then `share public http://127.0.0.1:8080 -n public:<name> --headless`.
+ * `create name -n public <name>`, then `share public http://127.0.0.1:8081 -n public:<name> --headless`.
  * Security lives in the web server: over the tunnel a login needs the PIN *and* a one-time Telegram code.
  */
 class TunnelModule : Module {

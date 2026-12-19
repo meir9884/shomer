@@ -1,0 +1,6 @@
+{
+  "name": "shomer-relay",
+  "private": true,
+  "type": "module",
+  "description": "Optional self-hosted Shomer relay. No npm dependencies."
+}

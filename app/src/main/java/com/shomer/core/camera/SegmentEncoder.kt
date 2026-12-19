@@ -55,6 +55,13 @@ class SegmentEncoder(
     private class Sample(val data: ByteArray, val us: Long, val flags: Int)
     private val ring = ArrayDeque<Sample>()
 
+    /**
+     * Live view. Null unless a phone is actually watching: the copy below is skipped,
+     * so a parked car with nobody connected does not touch the bitstream.
+     */
+    @Volatile var tap: com.shomer.core.stream.BitstreamTap? = null
+    private var codecPrivate = ByteArray(0)
+
     /** Include an audio track in files opened from now on (once its format is known). */
     @Volatile var audioWanted = false
 
@@ -143,7 +150,10 @@ class SegmentEncoder(
             while (!Thread.currentThread().isInterrupted) {
                 val i = codec.dequeueOutputBuffer(info, 200_000)
                 when {
-                    i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> synchronized(this) { videoFormat = codec.outputFormat }
+                    i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> synchronized(this) {
+                        videoFormat = codec.outputFormat
+                        codecPrivate = csd(videoFormat)
+                    }
                     i >= 0 -> {
                         val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                         val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
@@ -166,6 +176,19 @@ class SegmentEncoder(
     @Synchronized
     private fun writeVideo(buf: ByteBuffer, info: MediaCodec.BufferInfo) {
         val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
+        val listener = tap
+        if (listener != null && info.size > 0) {
+            val copy = ByteArray(info.size)
+            val dup = buf.duplicate()
+            dup.position(info.offset)
+            dup.limit(info.offset + info.size)
+            dup.get(copy)
+            try {
+                listener.onAccessUnit(mime, key, info.presentationTimeUs, copy, codecPrivate)
+            } catch (t: Throwable) {
+                Log.w(TAG, "live tap dropped a frame", t)
+            }
+        }
         if (holding) {
             if (muxer != null) { closeFile(); rotateAsked = false }
             keep(buf, info, key)
@@ -238,6 +261,23 @@ class SegmentEncoder(
             if (frames == 0) f.delete() else onClosed(f, frames)
         }
         file = null
+    }
+
+    private fun csd(fmt: MediaFormat?): ByteArray {
+        if (fmt == null) return ByteArray(0)
+        val parts = listOf("csd-0", "csd-1").mapNotNull { key ->
+            val b = fmt.getByteBuffer(key) ?: return@mapNotNull null
+            val dup = b.duplicate()
+            ByteArray(dup.remaining()).also { dup.get(it) }
+        }
+        if (parts.isEmpty()) return ByteArray(0)
+        val out = ByteArray(parts.sumOf { it.size })
+        var p = 0
+        for (part in parts) {
+            part.copyInto(out, p)
+            p += part.size
+        }
+        return out
     }
 
     companion object { private const val TAG = "Encoder" }

@@ -18,9 +18,15 @@
 ## התקנה ברכב (מהמק, באותה רשת)
 
 ```bash
-adb connect <car-ip>:5555
-adb install -r app-debug.apk
+adb connect 172.20.10.10:5555
+tools/deploy.sh ../shomer-builds/<ver>/app-debug.apk   # רק ב-P
 ```
+
+## גישה מרחוק
+
+ברירת המחדל היא zrok (כמו ב-0.12): כתובת קבועה, בלי פורט פתוח ברכב, כניסה עם קוד + קוד חד-פעמי בטלגרם.
+
+אפשר גם ריליי עצמאי (`relay/`), בלי להחליף את zrok. הרכב מתחבר החוצה רק אם קיימים `state/relay.properties` ו-`state/device.token`. הריליי מעביר בקשות לפורט המנהרה, אז גם שם הכניסה נחשבת מרחוק.
 
 ## קרדיט
 

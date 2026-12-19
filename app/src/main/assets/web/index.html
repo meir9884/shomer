@@ -8,8 +8,6 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg">
 <link rel="apple-touch-icon" href="/icon.svg">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="/app.css">
 </head>
@@ -86,8 +84,19 @@
     <div id="tab-live" hidden>
       <div class="panel glass">
         <h2>מבט חי</h2>
-        <p class="sec">תמונה מכל 4 המצלמות, מתעדכנת כל 2 שניות כל עוד המסך הזה פתוח.</p>
-        <img id="liveImg" alt="מבט חי מהמצלמות" style="width:100%;border-radius:12px;border:1px solid var(--line)">
+        <p class="sec">אותה הקלטה של הרכב, בלי קידוד נוסף. יישור עין-דג וזום רצים בטלפון.</p>
+        <div class="seg" id="liveCams">
+          <button type="button" data-c="all" aria-pressed="true">הכול</button>
+          <button type="button" data-c="front">קדמית</button>
+          <button type="button" data-c="rear">אחורית</button>
+          <button type="button" data-c="left">שמאל</button>
+          <button type="button" data-c="right">ימין</button>
+        </div>
+        <canvas id="liveView" class="live"></canvas>
+        <video id="liveVideo" playsinline muted hidden></video>
+        <img id="liveImg" alt="מבט חי מהמצלמות" hidden>
+        <div class="row"><span>זום</span><input type="range" id="liveZoom" min="100" max="250" value="100" dir="ltr"></div>
+        <div class="row"><span>יישור עין-דג</span><input type="range" id="liveDewarp" min="0" max="100" value="0" dir="ltr"></div>
         <p class="foot" id="liveAt"></p>
       </div>
     </div>
@@ -101,7 +110,7 @@
         <div><span class="lbl">עומס על המערכת</span><b class="num" id="cpu">—</b></div>
       </div>
     </div>
-    <p class="warn" id="safe" hidden>מצב בטוח: Shomer נפל כמה פעמים ברצף, ולכן רק הרכיבים החיוניים פועלים.</p>
+    <p class="warn" id="safe" hidden>מצב בטוח: Shomer נפל כמה פעמים ברצף, ולכן רק הרכיבים החיוניים פועלים. יציאה מהמצב רק מהמסך ברכב, אחרי בדיקה.</p>
 
     <div class="panel glass" id="rec" hidden>
       <h3>פעולות</h3>
@@ -191,6 +200,9 @@
         <div class="grid2"><button class="btn" id="rTokSave" type="button">שמירה</button><button class="btn" id="rTokClear" type="button">ניתוק החשבון</button></div>
       </details>
       <p class="foot">דרך zrok, מוצפן (HTTPS), בלי פורט פתוח ברכב. כניסה מבחוץ: הקוד שלך + קוד חד-פעמי שנשלח לטלגרם. כל כניסה מדווחת. לכיבוי מיידי: /remote_off בטלגרם.</p>
+      <details class="adv"><summary>ריליי עצמאי (אופציונלי)</summary>
+        <p class="foot">אם יש לכם שרת משלכם: מריצים את relay/ ומעתיקים לרכב את state/relay.properties ו-state/device.token. zrok ממשיך לעבוד; הריליי נדלק רק כשיש קבצים. כניסה מבחוץ עדיין דורשת קוד + טלגרם.</p>
+      </details>
     </div>
 
     <div class="panel glass" id="tg" hidden>
@@ -295,6 +307,7 @@
   </div>
 </div>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" defer></script>
+<script src="/live.js" defer></script>
 <script src="/app.js" defer></script>
 </body>
 </html>
