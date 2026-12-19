@@ -1,8 +1,10 @@
 package com.shomer.core.access
 
 import com.shomer.core.vehicle.Gear
+import com.shomer.core.vehicle.Power
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -13,9 +15,33 @@ class AccessGuardTest {
         assertFalse(AccessGuard.carReady(true, Gear.P, 0))
         assertFalse(AccessGuard.carReady(false, Gear.D, 0))
         assertFalse(AccessGuard.carReady(false, Gear.P, 3))
+        assertFalse(AccessGuard.carReady(false, Gear.UNKNOWN, 0))
+        assertTrue(AccessGuard.carReady(Power.OFF, Gear.P, 0))
+        assertFalse(AccessGuard.carReady(Power.ACCESSORY, Gear.P, 0))
+        assertFalse(AccessGuard.carReady(Power.ON, Gear.P, 0))
+        assertFalse(AccessGuard.carReady(Power.UNKNOWN, Gear.P, 0))
     }
 
-    @Test fun openDoorOrTrunkBlocksLockUnknownDoesNot() {
+    @Test fun autoLockBlockedWhenInsideDoorOpenOrUnknown() {
+        assertEquals("blocked_inside", AccessGuard.autoLockSkip(Power.ON, Gear.P, 0, false, false))
+        assertEquals("blocked_inside", AccessGuard.autoLockSkip(Power.ACCESSORY, Gear.P, 0, false, false))
+        assertEquals("blocked_inside", AccessGuard.autoLockSkip(Power.OFF, Gear.D, 0, false, false))
+        assertEquals("blocked_door_open", AccessGuard.autoLockSkip(Power.OFF, Gear.P, 0, true, false))
+        assertEquals("blocked_door_open", AccessGuard.autoLockSkip(Power.OFF, Gear.P, 0, false, true))
+        assertEquals("blocked_door_unknown", AccessGuard.autoLockSkip(Power.OFF, Gear.P, 0, null, false))
+        assertEquals("blocked_door_unknown", AccessGuard.autoLockSkip(Power.OFF, Gear.P, 0, false, null))
+        assertNull(AccessGuard.autoLockSkip(Power.OFF, Gear.P, 0, false, false))
+        assertEquals("הנהג ברכב או שהרכב פעיל", AccessGuard.autoLockSkipHe("blocked_inside"))
+        assertEquals("מצב הדלתות לא ידוע", AccessGuard.autoLockSkipHe("blocked_door_unknown"))
+    }
+
+    @Test fun manualLockAlwaysAllowedEvenInside() {
+        assertTrue(AccessGuard.manualLockAllowed())
+        assertTrue(AccessGuard.driverInside(Power.ON, Gear.P, 0))
+        assertTrue(AccessGuard.driverInside(Power.ACCESSORY, Gear.P, 0))
+    }
+
+    @Test fun openDoorOrTrunkBlocksLockUnknownIsSeparate() {
         assertTrue(AccessGuard.openingBlocksLock(true, false))
         assertTrue(AccessGuard.openingBlocksLock(false, true))
         assertFalse(AccessGuard.openingBlocksLock(false, false))
@@ -23,7 +49,6 @@ class AccessGuardTest {
     }
 
     @Test fun safeZoneBlocksUnlockInsideRadius() {
-        // ~1 deg lat ≈ 111 km; 0.0005 deg ≈ 55 m
         assertTrue(AccessGuard.inSafeZone(true, 32.0, 34.0, 100, 32.0004, 34.0))
         assertFalse(AccessGuard.inSafeZone(true, 32.0, 34.0, 100, 32.01, 34.0))
         assertFalse(AccessGuard.inSafeZone(false, 32.0, 34.0, 100, 32.0, 34.0))
@@ -31,7 +56,6 @@ class AccessGuardTest {
     }
 
     @Test fun safeZoneAllowsLockConceptually() {
-        // Guard only answers "inside?"; lock path does not consult it.
         assertTrue(AccessGuard.inSafeZone(true, 32.08, 34.78, 100, 32.08, 34.78))
         assertTrue(AccessGuard.carReady(false, Gear.P, 0))
         assertFalse(AccessGuard.openingBlocksLock(false, false))
@@ -67,6 +91,8 @@ class ActivityLogTest {
     @Test fun filterGroups() {
         assertTrue(ActivityLog.matches("auto_lock", "lock"))
         assertTrue(ActivityLog.matches("blocked_safe_zone", "lock"))
+        assertTrue(ActivityLog.matches("blocked_inside", "lock"))
+        assertTrue(ActivityLog.matches("blocked_door_unknown", "lock"))
         assertTrue(ActivityLog.matches("approach", "near"))
         assertTrue(ActivityLog.matches("control", "control"))
         assertFalse(ActivityLog.matches("approach", "lock"))

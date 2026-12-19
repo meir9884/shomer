@@ -53,7 +53,8 @@ class Controls(private val core: Core) {
     /** Runs one action. [value] is the action's number (temperature, level, side…) where it has one. */
     fun run(action: String, value: Int = 0): Result {
         Log.i(TAG, "control: $action $value")
-        val moving = action in setOf("lock", "unlock", "windows_open", "windows_close", "windows_stop", "windows_vent", "mirrors_fold", "mirrors_unfold", "tailgate_open")
+        // Manual lock/unlock always run: the owner may be sitting inside. Auto walk-away lock is gated elsewhere.
+        val moving = action in setOf("windows_open", "windows_close", "windows_stop", "windows_vent", "mirrors_fold", "mirrors_unfold", "tailgate_open")
         if (moving && !parkedStill()) return Result(false, "רק כשהרכב בחניה (P) ועומד")
         return try {
             when (action) {

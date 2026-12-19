@@ -1,7 +1,7 @@
 {
 const $ = id => document.getElementById(id);
 const STATE = {RUNNING:'פועל', STARTING:'מופעל…', WAITING_RETRY:'ממתין לניסיון חוזר', FAILED_OFF:'כבוי אחרי תקלות', DISABLED:'כבוי', OFF:'כבוי'};
-const NAMES = {vehicle:'נתוני רכב', health:'שומר בריאות', web:'דשבורד', recorder:'הקלטה ומצלמות', location:'מיקום'};
+const NAMES = {vehicle:'נתוני רכב', health:'שומר בריאות', web:'דשבורד', recorder:'הקלטה ומצלמות', location:'מיקום', access:'קרבה ונעילה', remote:'גישה מרחוק', relay:'ריליי', telegram:'טלגרם', trips:'נסיעות', auto:'אוטומציות', parked:'רשת בחניה'};
 const POWER = {ON:'דולק', ACCESSORY:'אביזרים', OFF:'כבוי', UNKNOWN:'לא ידוע'};
 let rec = null, timer = 0, hintT = 0, painting = false;
 
@@ -259,9 +259,44 @@ $('pDel').addEventListener('click', () => { if (confirm('למחוק את הקל�
 {
 const $ = id => document.getElementById(id);
 let temp = 22;
+window.b64url = b64url;
+window.unb64url = unb64url;
+function b64url(buf) {
+  const b = btoa(String.fromCharCode(...new Uint8Array(buf)));
+  return b.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+function unb64url(s) {
+  const p = s.replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(p + '==='.slice((p.length + 3) % 4));
+  const o = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) o[i] = bin.charCodeAt(i); return o;
+}
+async function bioAssert() {
+  const opt = await (await fetch('/api/bio/assert/options', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: '{}'})).json();
+  if (opt.error) throw new Error(opt.error);
+  const cred = await navigator.credentials.get({publicKey: {
+    challenge: unb64url(opt.challenge), rpId: opt.rpId, timeout: opt.timeout || 60000,
+    userVerification: 'required',
+    allowCredentials: (opt.allowCredentials || []).map(c => ({type: 'public-key', id: unb64url(c.id)}))
+  }});
+  return {
+    id: cred.id,
+    clientDataJSON: b64url(cred.response.clientDataJSON),
+    authenticatorData: b64url(cred.response.authenticatorData),
+    signature: b64url(cred.response.signature)
+  };
+}
 async function control(action, value) {
-  const r = await fetch('/api/control', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify({action, value})});
-  const j = await r.json().catch(() => ({}));
+  const body = {action, value};
+  const send = async () => {
+    const r = await fetch('/api/control', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify(body)});
+    const j = await r.json().catch(() => ({}));
+    return {r, j};
+  };
+  let {r, j} = await send();
+  if (j.need === 'bio') {
+    try { body.bio = await bioAssert(); ({r, j} = await send()); }
+    catch (e) { j = {error: e.message || 'האישור הביומטרי בוטל'}; r = {ok: false}; }
+  }
   const h = $('hint'); h.textContent = j.message || j.error || 'לא הצליח'; h.hidden = false; setTimeout(() => h.hidden = true, 5000);
   setTimeout(climate, 1500);
   return r.ok;
@@ -494,6 +529,7 @@ $('aSafeHere').addEventListener('click', async () => {
 });
 const EV = {approach:'התקרבות', leave:'התרחקות', auto_lock:'נעילה אוטומטית', auto_unlock:'פתיחה אוטומטית',
   manual_lock:'נעילה ידנית', manual_unlock:'פתיחה ידנית', control:'שליטה ברכב', blocked_door_open:'נעילה נחסמה: דלת פתוחה',
+  blocked_door_unknown:'נעילה דולגה: מצב הדלתות לא ידוע', blocked_inside:'נעילה דולגה: הנהג ברכב',
   blocked_safe_zone:'פתיחה נחסמה: אזור בטוח', fob_near:'השלט התקרב', fob_away:'השלט התרחק',
   handle_unlock:'פתיחה בידית', key_button_unlock:'פתיחה בכפתור השלט'};
 const SRC = {phone:'טלפון', fob:'שלט', dashboard:'דשבורד', telegram:'טלגרם', automation:'אוטומציה', handle:'ידית', key_button:'כפתור שלט'};
@@ -591,5 +627,85 @@ $('rTokSave').addEventListener('click', () => { if ($('rToken').value) post({tok
 $('rTokClear').addEventListener('click', () => { if (confirm('לנתק את חשבון zrok? הכתובת הנוכחית תפסיק לעבוד.')) post({clearToken: true}); });
 $('rCopy').addEventListener('click', () => { navigator.clipboard?.writeText($('rUrl').textContent); say('הועתק'); });
 loadRemote(); setInterval(loadRemote, 15000);
+async function loadParked() {
+  try {
+    const j = await (await fetch('/api/parked')).json();
+    painting = true; $('pWifi').checked = !!j.wifiKeepalive; $('pCell').checked = !!j.cellKeepalive; painting = false;
+    $('pNow').textContent = [j.wifi, j.cell, j.probe].filter(Boolean).join(' · ') || '—';
+  } catch (e) {}
+}
+$('pWifi').addEventListener('change', async e => { if (!painting) { await fetch('/api/parked', {method:'POST', headers:{'Content-Type':'application/json','x-shomer-req':'1'}, body: JSON.stringify({wifiKeepalive: e.target.checked})}); loadParked(); } });
+$('pCell').addEventListener('change', async e => { if (!painting) { await fetch('/api/parked', {method:'POST', headers:{'Content-Type':'application/json','x-shomer-req':'1'}, body: JSON.stringify({cellKeepalive: e.target.checked})}); loadParked(); } });
+loadParked(); setInterval(loadParked, 20000);
+}
+
+// ---------- connected devices & optional biometrics ----------
+{
+const $ = id => document.getElementById(id);
+const say = t => { const h = $('hint'); h.textContent = t; h.hidden = false; setTimeout(() => h.hidden = true, 4000); };
+const when = t => t ? new Date(t).toLocaleString('he-IL', {day:'numeric', month:'numeric', hour:'2-digit', minute:'2-digit'}) : '—';
+async function loadDev() {
+  try {
+    const j = await (await fetch('/api/sessions')).json();
+    const ul = $('devList'); ul.textContent = '';
+    const rows = j.devices || [];
+    if (!rows.length) { ul.innerHTML = '<li class="muted">אין מכשירים מחוברים</li>'; return; }
+    rows.forEach(d => {
+      const li = document.createElement('li');
+      const a = document.createElement('span');
+      a.textContent = (d.label || 'דפדפן') + (d.current ? ' · המכשיר הזה' : '');
+      const v = document.createElement('span'); v.className = 'v';
+      v.textContent = 'נראה ' + when(d.lastSeen) + ' · עד ' + when(d.expires);
+      const b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.textContent = 'נתק';
+      b.addEventListener('click', async () => {
+        await fetch('/api/sessions/revoke', {method:'POST', headers:{'Content-Type':'application/json','x-shomer-req':'1'}, body: JSON.stringify({id: d.id})});
+        if (d.current) { location.reload(); return; }
+        loadDev();
+      });
+      const right = document.createElement('span'); right.style.display = 'flex'; right.style.gap = '8px'; right.style.alignItems = 'center';
+      right.append(v, b); li.append(a, right); ul.append(li);
+    });
+  } catch (e) { $('devList').innerHTML = '<li class="muted">לא זמין</li>'; }
+}
+$('devAll').addEventListener('click', async () => {
+  if (!confirm('לנתק את כל המכשירים? תצטרכו להיכנס שוב.')) return;
+  await fetch('/api/sessions/revoke-all', {method:'POST', headers:{'x-shomer-req':'1'}});
+  location.reload();
+});
+async function loadBio() {
+  try {
+    const j = await (await fetch('/api/bio')).json();
+    $('bioOn').checked = !!j.enabled;
+    const https = location.protocol === 'https:';
+    $('bioHint').textContent = !https
+      ? 'אישור ביומטרי דורש HTTPS. ברשת הביתית (HTTP) השליטה ממשיכה לעבוד כרגיל.'
+      : (j.registered ? 'רשום במכשיר. בפתיחה ובתא מטען יתבקש אישור.' : 'אפשר לרשום Face ID או טביעת אצבע במכשיר הזה.');
+    $('bioReg').hidden = !https;
+  } catch (e) {}
+}
+$('bioOn').addEventListener('change', async e => {
+  await fetch('/api/bio', {method:'POST', headers:{'Content-Type':'application/json','x-shomer-req':'1'}, body: JSON.stringify({enabled: e.target.checked})});
+  loadBio();
+});
+$('bioReg').addEventListener('click', async () => {
+  try {
+    const opt = await (await fetch('/api/bio/register/options', {method:'POST', headers:{'Content-Type':'application/json','x-shomer-req':'1'}, body:'{}'})).json();
+    if (opt.error) { say(opt.error); return; }
+    const cred = await navigator.credentials.create({publicKey: {
+      challenge: window.unb64url(opt.challenge),
+      rp: opt.rp, user: {id: window.unb64url(opt.user.id), name: opt.user.name, displayName: opt.user.displayName},
+      pubKeyCredParams: opt.pubKeyCredParams, timeout: opt.timeout, attestation: 'none',
+      authenticatorSelection: opt.authenticatorSelection
+    }});
+    const r = await fetch('/api/bio/register', {method:'POST', headers:{'Content-Type':'application/json','x-shomer-req':'1'}, body: JSON.stringify({
+      clientDataJSON: window.b64url(cred.response.clientDataJSON),
+      attestationObject: window.b64url(cred.response.attestationObject)
+    })});
+    const j = await r.json().catch(() => ({}));
+    say(r.ok ? 'המכשיר נרשם' : (j.error || 'הרישום נכשל'));
+    loadBio();
+  } catch (e) { say(e.message || 'הרישום בוטל'); }
+});
+loadDev(); loadBio();
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

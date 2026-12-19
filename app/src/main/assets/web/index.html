@@ -229,9 +229,25 @@
         <div class="grid2"><button class="btn" id="rTokSave" type="button">שמירה</button><button class="btn" id="rTokClear" type="button">ניתוק החשבון</button></div>
       </details>
       <p class="foot">דרך zrok, מוצפן (HTTPS), בלי פורט פתוח ברכב. כניסה מבחוץ: הקוד שלך + קוד חד-פעמי שנשלח לטלגרם. כל כניסה מדווחת. לכיבוי מיידי: /remote_off בטלגרם.</p>
+      <h3 style="margin-top:12px">רשת בחניה</h3>
+      <label class="row"><span>לשמור על Wi-Fi כשהרכב חונה</span><input type="checkbox" class="sw" id="pWifi"></label>
+      <label class="row"><span>לשמור על נתונים סלולריים (רק אם כבר דלוקים)</span><input type="checkbox" class="sw" id="pCell"></label>
+      <p class="sec" id="pNow">—</p>
+      <p class="foot">הבדיקה פעם בדקה, ורק בחניה. אם נקודת הגישה של הרכב פעילה — לא נוגעים ב-Wi-Fi. נתונים סלולריים לא נדלקים מאפס.</p>
       <details class="adv"><summary>ריליי עצמאי (אופציונלי)</summary>
         <p class="foot">אם יש לכם שרת משלכם: מריצים את relay/ ומעתיקים לרכב את state/relay.properties ו-state/device.token. zrok ממשיך לעבוד; הריליי נדלק רק כשיש קבצים. כניסה מבחוץ עדיין דורשת קוד + טלגרם.</p>
       </details>
+    </div>
+
+    <div class="panel glass" id="devicesCard">
+      <h2>מכשירים מחוברים</h2>
+      <p class="sec">טלפונים ודפדפנים שנשארו מחוברים אחרי עדכון, הפעלה מחדש או כיבוי הרכב.</p>
+      <ul class="list" id="devList"><li class="muted">טוען…</li></ul>
+      <button class="btn" id="devAll" type="button" style="width:100%;margin-top:8px">נתק את כל המכשירים</button>
+      <h3 style="margin-top:12px">אישור ביומטרי</h3>
+      <label class="row"><span>Face ID / טביעת אצבע לפני פתיחה ותא מטען</span><input type="checkbox" class="sw" id="bioOn"></label>
+      <p class="sec" id="bioHint">—</p>
+      <button class="btn" id="bioReg" type="button" style="width:100%">רישום המכשיר הזה</button>
     </div>
 
     <div class="panel glass" id="tg" hidden>

@@ -31,12 +31,17 @@ class WebModule : Module {
     private var acceptThread: Thread? = null
     private var pool: ThreadPoolExecutor? = null
     private lateinit var auth: Auth
+    private lateinit var bio: com.shomer.core.web.WebAuthn
     private var live: com.shomer.core.stream.LiveHub? = null
     private var served = 0L
 
     override fun start(core: Core) {
         this.core = core
-        auth = Auth(core.paths.tokenFile, core.paths.pinFile)
+        auth = Auth(core.paths.tokenFile, core.paths.pinFile, sessionsFile = java.io.File(core.paths.state, "sessions"))
+        bio = com.shomer.core.web.WebAuthn(
+            java.io.File(core.paths.state, "webauthn"),
+            java.io.File(core.paths.state, "webauthn.conf"),
+        )
         live = com.shomer.core.stream.LiveHub(core).also { it.start() }
         val s = ServerSocket()
         s.reuseAddress = true
@@ -119,7 +124,9 @@ class WebModule : Module {
             r.method == "GET" && !r.path.startsWith("/api/") -> asset(core, r.path)
 
             r.path == "/api/session" -> Response.json(
-                JSONObject().put("signedIn", auth.allowed(r)).put("hasPin", auth.hasPin).toString()
+                JSONObject().put("signedIn", auth.allowed(r)).put("hasPin", auth.hasPin)
+                    .put("https", BioGate.https(auth.isRemote(r), r.header("x-forwarded-proto")))
+                    .put("bio", if (::bio.isInitialized) bio.enabled else false).toString()
             )
 
             r.path == "/api/login" && r.method == "POST" && auth.isRemote(r) -> {
@@ -129,7 +136,7 @@ class WebModule : Module {
                     tg == null || !tg.ready -> Response.error(403, "כניסה מרחוק דורשת טלגרם מחובר. חברו אותו קודם מהבית.")
                     !auth.limiter.mayTry() -> Response.error(429, "יותר מדי ניסיונות. נסו שוב בעוד ${auth.limiter.waitSeconds()} שניות")
                     b.optString("code").isNotEmpty() -> {
-                        val id = auth.remoteLogin(b.optString("code"))
+                        val id = auth.remoteLogin(b.optString("code"), SessionStore.deviceLabel(r.header("user-agent")))
                         if (id != null) {
                             tg.send("🌐 נכנסו ל-Shomer מרחוק (${r.header("x-forwarded-for")?.substringBefore(',')?.trim() ?: "?"}). אם זה לא אתה — כבה גישה מרחוק ב-/remote_off.")
                             Response.json("{\"ok\":true}", headers = mapOf("Set-Cookie" to auth.cookieHeader(id, remote = true)))
@@ -145,7 +152,7 @@ class WebModule : Module {
 
             r.path == "/api/login" && r.method == "POST" -> {
                 val pin = jsonBody(r).optString("pin")
-                val id = auth.login(pin)
+                val id = auth.login(pin, SessionStore.deviceLabel(r.header("user-agent")))
                 if (id != null) Response.json("{\"ok\":true}", headers = mapOf("Set-Cookie" to auth.cookieHeader(id)))
                 else if (!auth.limiter.mayTry()) Response.error(429, "יותר מדי ניסיונות. נסו שוב בעוד ${auth.limiter.waitSeconds()} שניות")
                 else Response.error(401, "קוד שגוי")
@@ -189,9 +196,107 @@ class WebModule : Module {
                 }
             }
 
+            r.path == "/api/sessions" && r.method == "GET" -> {
+                val cur = auth.sessions.current(r.cookie(Auth.COOKIE))
+                val arr = JSONArray()
+                for (s in auth.sessions.list()) {
+                    arr.put(JSONObject().put("id", s.sid).put("label", s.label)
+                        .put("created", s.created).put("lastSeen", s.lastSeen).put("expires", s.expires)
+                        .put("remote", s.remote).put("current", s.sid == cur?.sid))
+                }
+                Response.json(JSONObject().put("devices", arr).toString())
+            }
+
+            r.path == "/api/sessions/revoke" && r.method == "POST" -> {
+                val id = jsonBody(r).optString("id")
+                if (id.isEmpty() || !auth.sessions.revoke(id)) Response.error(404, "המכשיר לא נמצא")
+                else Response.json("{\"ok\":true}")
+            }
+
+            r.path == "/api/sessions/revoke-all" && r.method == "POST" -> {
+                auth.sessions.revokeAll()
+                Response.json("{\"ok\":true}")
+            }
+
+            r.path == "/api/bio" && r.method == "GET" -> {
+                val https = BioGate.https(auth.isRemote(r), null)
+                val hint = if (BioGate.lanExplains(bio.enabled, https))
+                    "אישור ביומטרי דורש HTTPS. ברשת הביתית השליטה ממשיכה לעבוד בלי Face ID." else ""
+                Response.json(bio.snapshotJson().dropLast(1) + ",\"https\":$https,\"lanHint\":${JSONObject.quote(hint)}}")
+            }
+
+            r.path == "/api/bio" && r.method == "POST" -> {
+                val b = jsonBody(r)
+                if (b.has("enabled")) bio.setEnabled(b.optBoolean("enabled"))
+                if (b.optBoolean("clear")) bio.clear()
+                Response.json(bio.snapshotJson().dropLast(1) + ",\"ok\":true}")
+            }
+
+            r.path == "/api/bio/register/options" && r.method == "POST" -> {
+                val https = BioGate.https(auth.isRemote(r), null)
+                if (!https) Response.error(400, "אישור ביומטרי דורש HTTPS. פתחו את הכתובת המרוחקת של zrok.")
+                else Response.json(bio.registerOptionsJson(WebAuthn.rpIdOf(r.header("host")), WebAuthn.originOf(true, r.header("host"))))
+            }
+
+            r.path == "/api/bio/register" && r.method == "POST" -> {
+                val https = BioGate.https(auth.isRemote(r), null)
+                if (!https) Response.error(400, "אישור ביומטרי דורש HTTPS")
+                else {
+                    val b = jsonBody(r)
+                    val ok = try {
+                        bio.register(
+                            WebAuthn.unb64url(b.optString("clientDataJSON")),
+                            WebAuthn.unb64url(b.optString("attestationObject")),
+                            WebAuthn.rpIdOf(r.header("host")),
+                            WebAuthn.originOf(true, r.header("host")),
+                            SessionStore.deviceLabel(r.header("user-agent")),
+                        )
+                    } catch (_: Exception) { false }
+                    if (ok) Response.json("{\"ok\":true}") else Response.error(400, "הרישום הביומטרי נכשל")
+                }
+            }
+
+            r.path == "/api/bio/assert/options" && r.method == "POST" -> {
+                val https = BioGate.https(auth.isRemote(r), null)
+                if (!https) Response.error(400, "אישור ביומטרי דורש HTTPS")
+                else Response.json(bio.assertOptionsJson(WebAuthn.rpIdOf(r.header("host"))))
+            }
+
+            r.path == "/api/parked" && r.method == "GET" -> {
+                val p = core.parked ?: return Response.error(409, "לא פעיל")
+                Response.json(JSONObject().put("wifiKeepalive", p.conf.wifiKeepalive).put("cellKeepalive", p.conf.cellKeepalive)
+                    .put("wifi", p.lastWifi).put("cell", p.lastCell).put("probe", p.lastProbe).toString())
+            }
+
+            r.path == "/api/parked" && r.method == "POST" -> {
+                val p = core.parked ?: return Response.error(409, "לא פעיל")
+                val b = jsonBody(r)
+                p.save(p.conf.copy(
+                    wifiKeepalive = b.optBoolean("wifiKeepalive", p.conf.wifiKeepalive),
+                    cellKeepalive = b.optBoolean("cellKeepalive", p.conf.cellKeepalive),
+                ))
+                Response.json("{\"ok\":true}")
+            }
+
             r.path == "/api/control" && r.method == "POST" -> {
                 val b = jsonBody(r)
                 val action = b.optString("action")
+                val https = BioGate.https(auth.isRemote(r), null)
+                if (BioGate.required(bio.enabled, https, action)) {
+                    val a = b.optJSONObject("bio")
+                    val ok = a != null && try {
+                        bio.verify(
+                            WebAuthn.unb64url(a.optString("clientDataJSON")),
+                            WebAuthn.unb64url(a.optString("authenticatorData")),
+                            WebAuthn.unb64url(a.optString("signature")),
+                            a.optString("id"),
+                            WebAuthn.rpIdOf(r.header("host")),
+                            WebAuthn.originOf(true, r.header("host")),
+                        )
+                    } catch (_: Exception) { false }
+                    if (!ok) return Response(401, "application/json; charset=utf-8",
+                        "{\"need\":\"bio\",\"error\":\"צריך לאשר עם Face ID או טביעת אצבע\"}".toByteArray())
+                }
                 val res = core.controls.run(action, b.optInt("value"))
                 val ev = when (action) { "lock" -> "manual_lock"; "unlock" -> "manual_unlock"; else -> "control" }
                 try { core.activity.append(ev, "dashboard", detail = res.message, ok = res.ok) } catch (_: Throwable) {}
@@ -431,7 +536,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.14.0"
+        const val VERSION = "0.15.0"
         private const val TAG = "Web"
     }
 }

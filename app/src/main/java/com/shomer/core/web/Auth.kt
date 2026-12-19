@@ -4,17 +4,22 @@ import com.shomer.core.security.Tokens
 import java.io.File
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Who may use the core's HTTP API.
  * - The app on the head unit: a random token it reads over ADB (header X-Shomer-Token).
  * - The phone: a PIN, exchanged for a session cookie. Wrong PINs lock out for longer and longer.
+ * Sessions are persisted (hashed) so a phone stays signed in across core restarts and car reboots.
  * Other apps on the head unit can reach localhost too, so localhost alone is never trusted.
  */
-class Auth(private val tokenFile: File, private val pinFile: File, private val clock: () -> Long = System::currentTimeMillis) {
+class Auth(
+    private val tokenFile: File,
+    private val pinFile: File,
+    sessionsFile: File? = File(tokenFile.parentFile, "sessions"),
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
     private val rnd = SecureRandom()
-    private val sessions = ConcurrentHashMap<String, Long>()
+    val sessions = SessionStore(sessionsFile, clock)
     val limiter = LoginLimiter(clock)
 
     val token: String = loadOrCreateToken()
@@ -31,12 +36,7 @@ class Auth(private val tokenFile: File, private val pinFile: File, private val c
 
     fun isSignedIn(r: Request): Boolean {
         val s = r.cookie(COOKIE) ?: return false
-        val exp = sessions[s] ?: return false
-        if (exp < clock()) {
-            sessions.remove(s)
-            return false
-        }
-        return true
+        return sessions.touch(s) != null
     }
 
     fun allowed(r: Request) = isAppCall(r) || isSignedIn(r)
@@ -49,14 +49,14 @@ class Auth(private val tokenFile: File, private val pinFile: File, private val c
     fun setPin(pin: String): Boolean {
         if (!pin.matches(Regex("\\d{4,8}"))) return false
         writePbkdf2(pin)
-        sessions.clear()
+        sessions.revokeAll()
         return true
     }
 
     /** Returns a new session id, or null for a wrong PIN / lockout. */
-    fun login(pin: String): String? {
+    fun login(pin: String, label: String = "דפדפן"): String? {
         if (!checkPin(pin)) return null
-        return newSession(SESSION_MS)
+        return newSession(SESSION_MS, label, remote = false)
     }
 
     fun checkPin(pin: String): Boolean {
@@ -68,10 +68,9 @@ class Auth(private val tokenFile: File, private val pinFile: File, private val c
         return ok
     }
 
-    private fun newSession(ms: Long): String {
-        if (sessions.size > 20) sessions.clear()
+    private fun newSession(ms: Long, label: String, remote: Boolean): String {
         val id = Tokens.hex(Tokens.bytes(24))
-        sessions[id] = clock() + ms
+        sessions.add(id, label, ms, remote)
         return id
     }
 
@@ -90,16 +89,16 @@ class Auth(private val tokenFile: File, private val pinFile: File, private val c
 
     /** Checks the Telegram code; a session for a week on success. */
     @Synchronized
-    fun remoteLogin(given: String): String? {
+    fun remoteLogin(given: String, label: String = "דפדפן"): String? {
         val c = code ?: return null
         if (clock() > codeUntil || ++codeTries > 3) { code = null; limiter.record(false); return null }
         if (!Tokens.constantEq(c, given.trim())) { limiter.record(false); return null }
         code = null
-        return newSession(REMOTE_SESSION_MS)
+        return newSession(REMOTE_SESSION_MS, label, remote = true)
     }
 
     fun logout(r: Request) {
-        r.cookie(COOKIE)?.let { sessions.remove(it) }
+        r.cookie(COOKIE)?.let { sessions.removeSecret(it) }
     }
 
     fun cookieHeader(id: String, remote: Boolean = false) =

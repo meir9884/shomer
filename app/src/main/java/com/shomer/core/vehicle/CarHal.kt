@@ -122,6 +122,9 @@ object CarHal {
     fun doorsClosed(): Boolean? = anyDoorOpen()?.not()
     fun trunkClosed(): Boolean? = trunkOpen()?.not()
 
+    /** True only when every door reports 0/1. Auto-lock refuses to guess. */
+    fun doorsFullyKnown(): Boolean = (1..4).all { doorOpen(it) != null }
+
     /** 1 or 10 = controller awake; null = unknown. */
     fun mcuStatus(): Int? = getInt(POWER, "getMcuStatus")
 
