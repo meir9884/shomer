@@ -29,7 +29,7 @@ remote dashboard on the phone. The one rule above all: **never slow down or free
   gh run download $R -n shomer-apk -D ../shomer-builds/<ver>
   tools/deploy.sh ../shomer-builds/<ver>/app-debug.apk      # P only; restarts the core safely
   ```
-- Car ADB: `adb connect 172.20.10.10:5555` (car on Meir's phone hotspot). The car usually has its own SIM; remote access later via a WireGuard VPN on the Oracle server.
+- Car ADB: at home `adb connect 10.0.0.144:5555` (Wi-Fi "Home 3"); on Meir's phone hotspot `172.20.10.10:5555`. Car Wi-Fi may sleep — scans can miss it; ask Meir for the IP from the car's Wi-Fi screen. The car usually has its own SIM; remote access is the zrok tunnel (remote/TunnelModule.kt).
 - Core status from the car: `adb shell 'T=$(cat /data/local/tmp/shomer/state/token); curl -s -H "x-shomer-token: $T" http://127.0.0.1:8080/api/status'`
 - Core log: `/data/local/tmp/shomer/logs/core.log`.
 

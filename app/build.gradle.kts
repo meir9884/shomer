@@ -13,7 +13,7 @@ android {
         // 29 = the head unit's Android 10. The privileged work runs in the core process
         // (shell UID), so the app itself needs no old-target tricks.
         targetSdk = 29
-        versionCode = 13
+        versionCode = 14
         versionName = "0.13.0"
     }
 
