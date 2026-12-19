@@ -20,11 +20,20 @@ class LibraryTest {
 
     @Test fun rangesAreCappedAndParsed() {
         val size = 10L * 1024 * 1024
-        assertEquals(Triple(0L, Ranges.MAX_PART, true), Ranges.parse(null, size))
+        assertEquals(Triple(0L, size, false), Ranges.parse(null, size))
         assertEquals(Triple(0L, 100L, false), Ranges.parse(null, 100))
         assertEquals(Triple(0L, 1L, true), Ranges.parse("bytes=0-0", size))
         assertEquals(Triple(size - 500, 500L, true), Ranges.parse("bytes=-500", size))
         assertEquals(Triple(1000L, Ranges.MAX_PART, true), Ranges.parse("bytes=1000-", size))
         assertNull(Ranges.parse("bytes=$size-", size))
+        assertEquals(Triple(0L, size, false), Ranges.forRequest("bytes=0-", size, download = true))
+    }
+
+    @Test fun downloadNamesAreClean() {
+        assertEquals("Shomer_2026-12-19_21-49-32.mp4", Library.downloadName("rec/2026-12-19/214932.mp4"))
+        assertEquals("Shomer_2026-12-19_21-49-32_parked.mp4", Library.downloadName("rec/2026-12-19/214932_p.mp4"))
+        assertEquals("Shomer_2026-12-19_21-49-32.mp4", Library.downloadName("saved/2026-12-19_214932.mp4"))
+        assertEquals("Shomer_2026-12-19_21-51-34_parked.mp4", Library.downloadName("events/2026-12-19_215134_p.mp4"))
+        assertTrue(Library.downloadName("rec/2026-12-19/214932.mp4").matches(Regex("[A-Za-z0-9._-]+")))
     }
 }

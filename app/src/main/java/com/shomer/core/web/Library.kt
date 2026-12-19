@@ -54,5 +54,26 @@ class Library(private val base: File) {
 
     companion object {
         val ID = Regex("(rec/\\d{4}-\\d{2}-\\d{2}/|saved/|events/)[A-Za-z0-9_-]{1,64}\\.mp4")
+
+        /**
+         * Human-readable download name from a clip id.
+         * rec/2026-12-19/214932.mp4 → Shomer_2026-12-19_21-49-32.mp4
+         */
+        fun downloadName(id: String): String {
+            val parked = id.endsWith("_p.mp4")
+            val rec = REC_NAME.matchEntire(id)
+            val kept = KEPT_NAME.matchEntire(id)
+            val m = rec ?: kept
+            val stem = if (m != null) {
+                "Shomer_${m.groupValues[1]}_${m.groupValues[2]}-${m.groupValues[3]}-${m.groupValues[4]}"
+            } else {
+                "Shomer_" + id.substringAfterLast('/').removeSuffix(".mp4")
+                    .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            }
+            return stem + (if (parked) "_parked" else "") + ".mp4"
+        }
+
+        private val REC_NAME = Regex("rec/(\\d{4}-\\d{2}-\\d{2})/(\\d{2})(\\d{2})(\\d{2})(?:_p)?\\.mp4")
+        private val KEPT_NAME = Regex("(?:saved|events)/(\\d{4}-\\d{2}-\\d{2})_(\\d{2})(\\d{2})(\\d{2})(?:_p)?\\.mp4")
     }
 }
