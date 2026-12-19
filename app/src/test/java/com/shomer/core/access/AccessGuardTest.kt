@@ -2,6 +2,7 @@ package com.shomer.core.access
 
 import com.shomer.core.vehicle.Gear
 import com.shomer.core.vehicle.Power
+import com.shomer.core.vehicle.TrunkSense
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -46,6 +47,27 @@ class AccessGuardTest {
         assertTrue(AccessGuard.openingBlocksLock(false, true))
         assertFalse(AccessGuard.openingBlocksLock(false, false))
         assertFalse(AccessGuard.openingBlocksLock(null, null))
+    }
+
+    @Test fun savedTailgateHeightDoesNotMeanTrunkOpen() {
+        // Real-car bug: getBackDoorOpenedHeight() returned 96 while the trunk was closed.
+        assertEquals(false, TrunkSense.trunkOpen(luggageDoorState = 0, openingHeight = 96))
+        assertEquals(false, TrunkSense.trunkOpen(luggageDoorState = TrunkSense.STATE_CLOSED, openingHeight = 96))
+        assertEquals(true, TrunkSense.trunkOpen(luggageDoorState = TrunkSense.STATE_OPEN, openingHeight = 96))
+        assertEquals(true, TrunkSense.trunkOpen(luggageDoorState = 1, openingHeight = 0))
+        assertNull(TrunkSense.trunkOpen(luggageDoorState = null, openingHeight = 96))
+        assertNull(TrunkSense.trunkOpen(luggageDoorState = 2, openingHeight = 96))
+        assertNull(TrunkSense.fromLuggageDoorState(96))
+        assertEquals(6, TrunkSense.DOOR_LUGGAGE)
+    }
+
+    @Test fun unknownTrunkStillBlocksAutoLockClosedTrunkDoesNot() {
+        val heightLooksOpen = TrunkSense.trunkOpen(0, 96)
+        assertEquals(false, heightLooksOpen)
+        assertNull(AccessGuard.autoLockSkip(Power.OFF, Gear.P, 0, false, heightLooksOpen))
+        assertEquals("blocked_door_open", AccessGuard.autoLockSkip(Power.OFF, Gear.P, 0, false, TrunkSense.trunkOpen(1, 96)))
+        assertEquals("blocked_door_unknown", AccessGuard.autoLockSkip(Power.OFF, Gear.P, 0, false, TrunkSense.trunkOpen(null, 96)))
+        assertEquals("blocked_door_unknown", AccessGuard.autoLockSkip(Power.OFF, Gear.P, 0, false, null))
     }
 
     @Test fun safeZoneBlocksUnlockInsideRadius() {
