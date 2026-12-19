@@ -49,6 +49,7 @@ remote dashboard on the phone. The one rule above all: **never slow down or free
 - `tools/cal/` Python calibration (lens, camera pose, steering model) — see `docs/CALIBRATION.md`.
 
 ## How to work here
+- Several agents (Claude, Grok, …) work on this repo in turns. **Always `git pull --rebase` before starting and push when done**; GitHub `main` is the truth, not a local copy or zip.
 - Small, clear modules; comments say *why*. Keep the code far smaller than OverDrive's. Facts from OverDrive (MIT) are fine, its code is not copied.
 - Every change that touches cameras: test reverse (BYD view must appear instantly), start after parking, overnight parking.
 - Verify on the car with `adb shell screencap` before saying something works.
