@@ -33,4 +33,12 @@ class KeyFobTest {
         k.lockedByUs(0)
         assertEquals(Action.NONE, k.observe(5_000, 8, 2))
     }
+
+    @Test fun ownerUnlockFrames() {
+        fun can(b6: Int, b7: Int) = byteArrayOf(0, 0, 1, 0x80.toByte(), 0, 0, b6.toByte(), b7.toByte(), 0, 0, 0, 0, 0, 0)
+        assertEquals(KeyFob.OwnerUnlock.KEY_BUTTON, KeyFob.ownerUnlock(can(0x01, 0x02)))
+        assertEquals(KeyFob.OwnerUnlock.HANDLE, KeyFob.ownerUnlock(can(0x20, 0x02)))
+        assertEquals(null, KeyFob.ownerUnlock(can(0x00, 0x08)))
+        assertEquals(null, KeyFob.ownerUnlock(frame(0x04)))
+    }
 }

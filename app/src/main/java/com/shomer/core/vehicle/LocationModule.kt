@@ -34,7 +34,9 @@ class LocationModule : Module {
     private val listener = object : LocationListener {
         override fun onLocationChanged(l: Location) {
             fixes++
-            core.location.publish(Fix(l.latitude, l.longitude, (l.speed * 3.6f).toInt(), l.accuracy.toInt(), System.currentTimeMillis()))
+            val fix = Fix(l.latitude, l.longitude, (l.speed * 3.6f).toInt(), l.accuracy.toInt(), System.currentTimeMillis())
+            core.location.publish(fix)
+            persist(fix)
         }
         override fun onStatusChanged(p: String?, s: Int, b: Bundle?) {}
         override fun onProviderEnabled(p: String) {}
@@ -48,8 +50,23 @@ class LocationModule : Module {
         val t = HandlerThread("mod-location").apply { start() }
         thread = t
         val h = Handler(t.looper)
+        restore()
         unsubscribe = core.vehicle.observe { v -> h.post { apply(v.power.on) } }
         h.post { apply(core.vehicle.value.power.on) }
+    }
+
+    /** Last fix survives a restart while parked (GPS is off then), for the proximity safe zone. */
+    private fun persist(f: Fix) {
+        try {
+            java.io.File(core.paths.state, "last_fix").writeText("${f.lat} ${f.lon} ${f.accuracyM} ${f.at}")
+        } catch (_: Throwable) {}
+    }
+
+    private fun restore() {
+        try {
+            val p = java.io.File(core.paths.state, "last_fix").readText().trim().split(' ')
+            if (p.size >= 4) core.location.publish(Fix(p[0].toDouble(), p[1].toDouble(), 0, p[2].toInt(), p[3].toLong()))
+        } catch (_: Throwable) {}
     }
 
     private fun apply(on: Boolean) {

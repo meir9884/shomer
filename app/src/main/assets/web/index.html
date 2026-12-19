@@ -128,19 +128,48 @@
         <button class="btn" type="button" data-a="find" data-confirm="הרכב יצפור ויהבהב. להמשיך?">איפה הרכב</button>
       </div>
       <details class="adv" id="accessBox"><summary>נעילה ופתיחה לפי קרבת הטלפון</summary>
-        <div class="row"><span>הטלפון</span><select id="aPhone"><option value="">בחירה…</option></select></div>
+        <h3 style="margin-top:8px">טלפונים</h3>
+        <div id="aPhones" class="phone-list"><p class="sec">טוען רשימת טלפונים…</p></div>
         <label class="row"><span>לנעול כשאני מתרחק</span><input type="checkbox" class="sw" id="aLock"></label>
         <label class="row"><span>לפתוח כשאני מתקרב</span><input type="checkbox" class="sw" id="aUnlock"></label>
         <h3 style="margin-top:8px">לפי שלט המפתח</h3>
         <label class="row"><span>לנעול כשהמפתח מתרחק</span><input type="checkbox" class="sw" id="kLock"></label>
         <label class="row"><span>לפתוח כשהמפתח מתקרב</span><input type="checkbox" class="sw" id="kUnlock"></label>
         <p class="sec" id="kNow">—</p>
-        <h3 style="margin-top:8px">לפי הטלפון</h3>
+        <h3 style="margin-top:8px">מצב חי</h3>
+        <ul class="list live-access" id="aLive">
+          <li><span>חיבור</span><span class="v" id="aConn">—</span></li>
+          <li><span>אות גולמי / חציון</span><span class="v num" id="aRssi">—</span></li>
+          <li><span>אזור</span><span class="v" id="aZone">—</span></li>
+          <li><span>דלתות / תא מטען</span><span class="v" id="aDoors">—</span></li>
+          <li><span>רכב</span><span class="v" id="aCar">—</span></li>
+        </ul>
+        <p class="sec" id="aNow">—</p>
+        <h3 style="margin-top:8px">כיול</h3>
         <div class="row"><span>קרוב מ- (dBm)</span><input class="txt tiny" id="aNear" inputmode="numeric"></div>
         <div class="row"><span>רחוק מ- (dBm)</span><input class="txt tiny" id="aAway" inputmode="numeric"></div>
-        <p class="sec" id="aNow">—</p>
-        <button class="btn" id="aSave" type="button" style="width:100%">שמירה</button>
-        <p class="foot">הטלפון צריך להיות מחובר לרכב בבלוטות׳ (כמו לשיחות). פועל רק כשהרכב כבוי ועומד. כדי לכייל: לעמוד ליד הדלת ולראות את המספר ב"עכשיו", ואז להתרחק.</p>
+        <div class="grid2">
+          <button class="btn" id="aCalNear" type="button">אני ליד הדלת</button>
+          <button class="btn" id="aCalAway" type="button">אני במרחק נעילה</button>
+        </div>
+        <h3 style="margin-top:8px">אזור בטוח (בית)</h3>
+        <label class="row"><span>לא לפתוח אוטומטית באזור הבטוח</span><input type="checkbox" class="sw" id="aSafe"></label>
+        <div class="row"><span>רדיוס (מטרים)</span><input class="txt tiny" id="aSafeR" inputmode="numeric"></div>
+        <p class="sec" id="aSafeNow">—</p>
+        <button class="btn" id="aSafeHere" type="button" style="width:100%">הגדר מיקום נוכחי כאזור בטוח</button>
+        <h3 style="margin-top:8px">בהתקרבות</h3>
+        <p class="sec">פתיחת הדלתות היא המתג למעלה. אפשר להוסיף:</p>
+        <label class="row"><span>פתיחת מראות</span><input type="checkbox" class="sw" id="apMir"></label>
+        <label class="row"><span>הבהוב אורות קבלת פנים</span><input type="checkbox" class="sw" id="apFlash"></label>
+        <label class="row"><span>התראה בטלגרם</span><input type="checkbox" class="sw" id="apTg"></label>
+        <h3 style="margin-top:8px">בהתרחקות</h3>
+        <p class="sec">נעילת הדלתות היא המתג למעלה. אפשר להוסיף:</p>
+        <label class="row"><span>קיפול מראות</span><input type="checkbox" class="sw" id="lvMir"></label>
+        <label class="row"><span>סגירת חלונות</span><input type="checkbox" class="sw" id="lvWin"></label>
+        <label class="row"><span>הפעלת Sentry</span><input type="checkbox" class="sw" id="lvSen"></label>
+        <label class="row"><span>התראה בטלגרם</span><input type="checkbox" class="sw" id="lvTg"></label>
+        <button class="btn" id="aSave" type="button" style="width:100%;margin-top:8px">שמירה</button>
+        <p class="foot">הטלפונים צריכים להיות מחוברים לרכב בבלוטות׳ (כמו לשיחות). נעילה ופתיחה רק כשהרכב כבוי, ב-P ובעמידה. כיול עובד גם כשהרכב דולק וגם כשהנעילה האוטומטית כבויה. נעילת התרחקות מחכה שכל הטלפונים שנבחרו יתרחקו.</p>
       </details>
       <p class="sec" id="climState">מזגן: —</p>
       <div class="btns"><button class="btn" data-a="ac_on" type="button">הפעלת מזגן</button><button class="btn" data-a="ac_off" type="button">כיבוי</button></div>
@@ -255,6 +284,19 @@
     <div class="panel glass">
       <h3>רכיבים</h3>
       <ul class="list" id="modules"></ul>
+    </div>
+
+    <div class="panel glass" id="actCard">
+      <h2>יומן פעילות</h2>
+      <p class="sec">נעילה, פתיחה, קרבה ושליטה — מה קרה ומאיפה.</p>
+      <div class="chips" id="actFilter">
+        <button class="chip" type="button" data-f="all" aria-pressed="true">הכול</button>
+        <button class="chip" type="button" data-f="lock" aria-pressed="false">נעילה ופתיחה</button>
+        <button class="chip" type="button" data-f="near" aria-pressed="false">קרבה</button>
+        <button class="chip" type="button" data-f="control" aria-pressed="false">שליטה</button>
+      </div>
+      <ul class="list" id="actList"><li class="muted">אין עדיין רשומות</li></ul>
+      <button class="ghost" id="actClear" type="button" style="width:100%;margin-top:8px">ניקוי היומן</button>
     </div>
 
     <details class="panel glass adv" id="logsBox"><summary>יומן מערכת (לאבחון תקלות)</summary>

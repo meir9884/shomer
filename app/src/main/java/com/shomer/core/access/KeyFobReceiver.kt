@@ -13,7 +13,7 @@ import java.lang.reflect.Proxy
  * - and the car is asked to forward CAN 384 with `setBuffer(1048, 0xAA000020, ADD)`; REMOVE undoes it.
  * Active only while the car is switched off. A marker file makes sure the forward is removed after a crash.
  */
-class KeyFobReceiver(private val marker: File, private val onMask: (Int) -> Unit) {
+class KeyFobReceiver(private val marker: File, private val onFrame: (Int, ByteArray?) -> Unit) {
     private var listener: Any? = null
     private var ota: Any? = null
     @Volatile var active = false
@@ -35,7 +35,7 @@ class KeyFobReceiver(private val marker: File, private val onMask: (Int) -> Unit
                         if (args != null && args.size == 2 && args[0] == DYNAMIC_REPORT) {
                             val buf = try { args[1]?.javaClass?.getField("bufferDataValue")?.get(args[1]) as? ByteArray } catch (_: Throwable) { null }
                             val mask = KeyFob.mask(buf)
-                            if (mask >= 0) onMask(mask)
+                            if (mask >= 0) onFrame(mask, buf)
                         }
                         null
                     }

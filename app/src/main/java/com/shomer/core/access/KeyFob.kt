@@ -10,6 +10,7 @@ package com.shomer.core.access
  */
 class KeyFob {
     enum class Action { NONE, LOCK, UNLOCK }
+    enum class OwnerUnlock { KEY_BUTTON, HANDLE }
 
     var lastNear = false
         private set
@@ -54,6 +55,21 @@ class KeyFob {
             if (id != 384 || frame[4].toInt() != 0 || frame[5].toInt() != 0) return -2
             if (frame.size < 14) return -1
             return frame[7].toInt() and 0x0c
+        }
+
+        /**
+         * Owner unlock on CAN 384 (DiLink 3/4 14-byte layout): bytes 6–7 `01 02` = key button,
+         * `20 02` = door handle. Other `xx 02` frames are ignored.
+         */
+        fun ownerUnlock(frame: ByteArray?): OwnerUnlock? {
+            if (mask(frame) < 0 || frame == null || frame.size < 8) return null
+            val b6 = frame[6].toInt() and 255
+            val b7 = frame[7].toInt() and 255
+            return when {
+                b6 == 0x01 && b7 == 0x02 -> OwnerUnlock.KEY_BUTTON
+                b6 == 0x20 && b7 == 0x02 -> OwnerUnlock.HANDLE
+                else -> null
+            }
         }
     }
 }
