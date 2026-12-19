@@ -132,7 +132,9 @@ details.adv summary{cursor:pointer;font-size:14px;font-weight:500;color:var(--ac
 .days button{flex:1;height:34px;border-radius:8px;border:1px solid var(--line);background:#fff;font:inherit;font-size:13px;font-weight:500;color:var(--muted)}
 .days button[aria-pressed="true"]{background:var(--ink);color:#fff;border-color:var(--ink)}
 input.tm{width:104px;height:38px;margin:0;text-align:center;direction:ltr}
-#rUrl{font-size:12px;word-break:break-all}
+#rUrl{font-size:12px;word-break:break-all;color:inherit}
+#rUrlBox{display:flex;align-items:center;gap:8px;justify-content:space-between}
+#rUrlBox .btn{flex:none;height:40px}
 .live{width:100%;aspect-ratio:4/3;border-radius:12px;border:1px solid var(--line);background:#0b0f17;margin-top:10px;display:block}
 #liveCams{margin-top:8px}
 @media(min-width:900px){

@@ -143,7 +143,7 @@ class ParkedModule : Module {
         val ok = probe("$url/api/session")
         lastProbe = if (ok) "הכתובת הציבורית עונה" else "הכתובת הציבורית לא ענתה"
         if (health.onProbe(now, ok)) {
-            Log.w(TAG, "zrok public probe failed twice: restarting tunnel")
+            Log.w(TAG, "remote public probe failed twice: restarting tunnel")
             tun.restartShare()
         }
     }
