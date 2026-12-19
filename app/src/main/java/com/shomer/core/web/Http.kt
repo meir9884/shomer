@@ -118,18 +118,25 @@ object Http {
                 if (n < 0) break
                 out.write(buf, 0, n); left -= n
             }
+            // Chunked 64 KB reads: a ~77 MB clip never lands in RAM, and a slow Wi-Fi write
+            // only occupies this worker — the other pool threads still answer /api/status.
         }
         out.flush()
     }
 }
 
-/** Byte range for a video request ("Range: bytes=a-b"). Parts are capped so one request never ties up a worker for long. */
+/**
+ * Byte range for a video request ("Range: bytes=a-b").
+ * A missing Range (or an explicit download) is the whole file: capping that at [MAX_PART]
+ * truncated dashboard MP4 downloads to 4 MB, and players then failed with "moov atom not found".
+ * [MAX_PART] applies only to 206 Partial Content so a seek never ties up a worker for a whole clip.
+ */
 object Ranges {
     const val MAX_PART = 4L * 1024 * 1024
 
     /** (offset, length, partial) for a file of [size] bytes; null when the range is not satisfiable. */
     fun parse(header: String?, size: Long): Triple<Long, Long, Boolean>? {
-        if (header == null || !header.startsWith("bytes=")) return Triple(0, minOf(size, MAX_PART), size > MAX_PART)
+        if (header == null || !header.startsWith("bytes=")) return Triple(0, size, false)
         val spec = header.removePrefix("bytes=").substringBefore(',').trim()
         val a = spec.substringBefore('-'); val b = spec.substringAfter('-')
         val start: Long; var end: Long
@@ -139,4 +146,8 @@ object Ranges {
         end = minOf(end, size - 1, start + MAX_PART - 1)
         return Triple(start, end - start + 1, true)
     }
+
+    /** Downloads ignore Range so a browser "Save" always gets every byte, even if it also sent Range. */
+    fun forRequest(header: String?, size: Long, download: Boolean): Triple<Long, Long, Boolean>? =
+        if (download) Triple(0, size, false) else parse(header, size)
 }

@@ -16,8 +16,9 @@ import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
 
 /**
- * The dashboard and API on port 8080. Small and bounded: 4 worker threads, a short queue,
- * 10 s socket timeouts, capped request sizes. The page itself is read straight from the APK,
+ * The dashboard and API on port 8080. Small and bounded: 4 worker threads from the start
+ * (a clip download must not sit in front of /api/status), a short queue, 10 s read timeouts,
+ * capped request sizes. The page itself is read straight from the APK,
  * so there is nothing to unpack or keep in sync on disk.
  */
 class WebModule : Module {
@@ -47,7 +48,10 @@ class WebModule : Module {
         s.reuseAddress = true
         s.bind(InetSocketAddress(PORT), 16)
         server = s
-        pool = ThreadPoolExecutor(1, 4, 30, TimeUnit.SECONDS, ArrayBlockingQueue(16), ModuleHost.named("web-worker"))
+        // core == max: ThreadPoolExecutor otherwise keeps a single worker until the queue is full,
+        // so one 77 MB download would stall every dashboard call behind it.
+        pool = ThreadPoolExecutor(4, 4, 30, TimeUnit.SECONDS, ArrayBlockingQueue(16), ModuleHost.named("web-worker"))
+            .apply { allowCoreThreadTimeOut(true) }
         acceptThread = Thread({ acceptLoop(s, false) }, "mod-web").apply { isDaemon = true; start() }
         val t = ServerSocket()
         t.reuseAddress = true
@@ -411,13 +415,7 @@ class WebModule : Module {
                     return Response(200, "application/x-ndjson", f.readBytes().let { if (it.size > 2_000_000) it.copyOf(2_000_000) else it })
                 }
                 val f = Library(base).file(id) ?: return Response.error(404, "לא נמצא")
-                val size = f.length()
-                val (off, len, partial) = Ranges.parse(r.header("range"), size)
-                    ?: return Response(416, "text/plain", ByteArray(0), mapOf("Content-Range" to "bytes */$size"))
-                val h = mutableMapOf("Accept-Ranges" to "bytes", "Cache-Control" to "private, max-age=3600")
-                if (partial) h["Content-Range"] = "bytes $off-${off + len - 1}/$size"
-                if (r.query["dl"] == "1") h["Content-Disposition"] = "attachment; filename=\"shomer_${id.replace('/', '_')}\""
-                Response(if (partial) 206 else 200, "video/mp4", ByteArray(0), h, f, off, len)
+                Videos.response(f, id, r.header("range"), Videos.wantsDownload(r.query))
             }
 
             (r.path == "/api/library/keep" || r.path == "/api/library/delete") && r.method == "POST" -> {
@@ -536,7 +534,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.15.0"
+        const val VERSION = "0.15.1"
         private const val TAG = "Web"
     }
 }
