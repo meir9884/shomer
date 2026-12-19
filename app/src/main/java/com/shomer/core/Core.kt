@@ -36,6 +36,8 @@ class Core(
     @Volatile
     var access: com.shomer.core.access.AccessModule? = null
 
+    val activity by lazy { com.shomer.core.access.ActivityLog(java.io.File(paths.state, "activity.jsonl")) }
+
     @Volatile
     var automations: com.shomer.core.auto.AutomationModule? = null
 

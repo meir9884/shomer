@@ -114,16 +114,22 @@ class AutomationModule : Module {
                 when (what) {
                     "notify" -> core.notifier?.send("⚙️ ${a.optString("text").ifEmpty { r.optString("name") }}")
                     "save_clip" -> core.recorder?.saveClip()
-                    "sentry_on" -> core.recorder?.setSentry(true)
-                    "sentry_off" -> core.recorder?.setSentry(false)
+                    "sentry_on" -> { core.recorder?.setSentry(true); note("control", "Sentry הופעל", true) }
+                    "sentry_off" -> { core.recorder?.setSentry(false); note("control", "Sentry כובה", true) }
                     "wait" -> Thread.sleep(a.optLong("value").coerceIn(0, 600) * 1000)
                     else -> {
                         val res = core.controls.run(what, a.optInt("value"))
+                        val ev = when (what) { "lock" -> "manual_lock"; "unlock" -> "manual_unlock"; else -> "control" }
+                        note(ev, res.message, res.ok)
                         if (!res.ok) Log.w(TAG, "rule action $what: ${res.message}")
                     }
                 }
             } catch (t: Throwable) { Log.w(TAG, "rule action $what failed: ${t.message}") }
         }
+    }
+
+    private fun note(event: String, detail: String, ok: Boolean) {
+        try { core.activity.append(event, "automation", detail = detail, ok = ok) } catch (_: Throwable) {}
     }
 
     companion object {

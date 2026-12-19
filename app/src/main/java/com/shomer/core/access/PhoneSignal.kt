@@ -25,6 +25,8 @@ class PhoneSignal(private val address: String) : AutoCloseable {
     @Volatile private var regLatch = CountDownLatch(1)
     @Volatile private var rssiLatch: CountDownLatch? = null
     @Volatile private var lastRssi: Int? = null
+    @Volatile var last: Int? = null
+        private set
 
     private val descriptor = "android.bluetooth.IBluetoothGattCallback"
     private var txReg = -1
@@ -42,7 +44,7 @@ class PhoneSignal(private val address: String) : AutoCloseable {
             if (code == txRssi) {
                 data.enforceInterface(descriptor)
                 val addr = data.readString(); val v = data.readInt(); val status = data.readInt()
-                if (status == 0 && addr.equals(address, true)) lastRssi = v
+                if (status == 0 && addr.equals(address, true)) { lastRssi = v; last = v }
                 rssiLatch?.countDown(); return true
             }
             if (code in 1..40) { try { data.enforceInterface(descriptor) } catch (_: Throwable) {}; return true }

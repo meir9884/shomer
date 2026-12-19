@@ -1,0 +1,87 @@
+package com.shomer.core.access
+
+import java.io.File
+
+/**
+ * Lightweight JSONL of proximity, lock and control events. Capped at [CAP] lines so it cannot
+ * fill the disk. Thread-safe; writes are tiny and synchronous.
+ *
+ * JSON is written by hand so unit tests do not need Android's org.json stubs.
+ */
+class ActivityLog(private val file: File, private val cap: Int = CAP) {
+    data class Entry(
+        val t: Long,
+        val event: String,
+        val source: String,
+        val rssi: Int? = null,
+        val detail: String = "",
+        val ok: Boolean = true,
+    )
+
+    @Synchronized
+    fun append(e: Entry) {
+        file.parentFile?.mkdirs()
+        file.appendText(line(e) + "\n")
+        trim()
+    }
+
+    fun append(
+        event: String, source: String, rssi: Int? = null, detail: String = "", ok: Boolean = true,
+        t: Long = System.currentTimeMillis(),
+    ) = append(Entry(t, event, source, rssi, detail, ok))
+
+    @Synchronized
+    fun lines(): List<String> = try { file.readLines().filter { it.isNotBlank() } } catch (_: Throwable) { emptyList() }
+
+    @Synchronized
+    fun clear() {
+        try { file.writeText("") } catch (_: Throwable) {}
+    }
+
+    @Synchronized
+    private fun trim() {
+        val all = try { file.readLines() } catch (_: Throwable) { return }
+        if (all.size <= cap) return
+        file.writeText(all.takeLast(cap).joinToString("\n", postfix = "\n"))
+    }
+
+    companion object {
+        const val CAP = 500
+
+        fun line(e: Entry): String = buildString {
+            append("{\"t\":").append(e.t)
+            append(",\"event\":").append(quote(e.event))
+            append(",\"source\":").append(quote(e.source))
+            if (e.rssi != null) append(",\"rssi\":").append(e.rssi)
+            if (e.detail.isNotEmpty()) append(",\"detail\":").append(quote(e.detail))
+            append(",\"ok\":").append(e.ok)
+            append('}')
+        }
+
+        fun quote(s: String): String = buildString {
+            append('"')
+            for (c in s) when (c) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> if (c.code < 32) append("\\u%04x".format(c.code)) else append(c)
+            }
+            append('"')
+        }
+
+        fun matches(event: String, filter: String): Boolean = when (filter) {
+            "lock" -> event in LOCK
+            "near", "proximity" -> event in NEAR
+            "control" -> event == "control" || event == "manual_lock" || event == "manual_unlock"
+            else -> true
+        }
+
+        private val LOCK = setOf(
+            "auto_lock", "auto_unlock", "manual_lock", "manual_unlock",
+            "blocked_door_open", "blocked_safe_zone", "handle_unlock", "key_button_unlock",
+        )
+        private val NEAR = setOf("approach", "leave", "fob_near", "fob_away")
+    }
+}

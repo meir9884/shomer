@@ -171,11 +171,11 @@ class TelegramModule : Module, Notifier {
             "/sentry_off" -> { rec?.setSentry(false); reply("Sentry כובה") }
             "/remote_off" -> { core.remote?.set(false, null); reply("הגישה מרחוק כובתה. אפשר להדליק שוב רק מהבית או מהרכב.") }
             "/remote" -> reply(core.remote?.url?.let { "הכתובת: $it" } ?: "גישה מרחוק: ${core.remote?.state ?: "לא פעילה"}")
-            "/lock" -> reply(core.controls.run("lock").message)
-            "/unlock" -> reply(core.controls.run("unlock").message)
-            "/find" -> reply(core.controls.run("find").message)
-            "/ac_on" -> reply(core.controls.run("ac_on").message)
-            "/ac_off" -> reply(core.controls.run("ac_off").message)
+            "/lock" -> reply(tgControl("lock"))
+            "/unlock" -> reply(tgControl("unlock"))
+            "/find" -> reply(tgControl("find"))
+            "/ac_on" -> reply(tgControl("ac_on"))
+            "/ac_off" -> reply(tgControl("ac_off"))
             "/save" -> reply(rec?.saveClip() ?: "ההקלטה לא פעילה")
             "/stop" -> {
                 reply("עוצר את Shomer. הפעלה חוזרת רק מהמסך ברכב.")
@@ -184,6 +184,13 @@ class TelegramModule : Module, Notifier {
             }
             else -> reply("פקודות: /status /snap /lock /unlock /find /sentry_on /sentry_off /ac_on /ac_off /save /stop")
         }
+    }
+
+    private fun tgControl(action: String): String {
+        val res = core.controls.run(action)
+        val ev = when (action) { "lock" -> "manual_lock"; "unlock" -> "manual_unlock"; else -> "control" }
+        try { core.activity.append(ev, "telegram", detail = res.message, ok = res.ok) } catch (_: Throwable) {}
+        return res.message
     }
 
     private fun reply(t: String) = send(t, null)

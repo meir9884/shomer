@@ -191,7 +191,10 @@ class WebModule : Module {
 
             r.path == "/api/control" && r.method == "POST" -> {
                 val b = jsonBody(r)
-                val res = core.controls.run(b.optString("action"), b.optInt("value"))
+                val action = b.optString("action")
+                val res = core.controls.run(action, b.optInt("value"))
+                val ev = when (action) { "lock" -> "manual_lock"; "unlock" -> "manual_unlock"; else -> "control" }
+                try { core.activity.append(ev, "dashboard", detail = res.message, ok = res.ok) } catch (_: Throwable) {}
                 if (res.ok) Response.json(JSONObject().put("ok", true).put("message", res.message).toString())
                 else Response.error(409, res.message)
             }
@@ -220,19 +223,34 @@ class WebModule : Module {
 
             r.path == "/api/access" && r.method == "GET" -> {
                 val a = core.access ?: return Response.error(409, "מודול הגישה לא פעיל")
-                val c = a.conf
-                Response.json(JSONObject().put("phone", c.phone).put("autoLock", c.autoLock).put("autoUnlock", c.autoUnlock)
-                    .put("near", c.near).put("away", c.away).put("connected", a.connected).put("rssi", a.rssi)
-                    .put("zone", a.zoneHe()).put("last", a.lastAction).put("phones", a.phones())
-                    .put("keyLock", c.keyLock).put("keyUnlock", c.keyUnlock).put("fob", a.fobState).put("fobLast", a.fobLast).toString())
+                Response.json(a.snapshot().toString())
             }
 
             r.path == "/api/access" && r.method == "POST" -> {
                 val a = core.access ?: return Response.error(409, "מודול הגישה לא פעיל")
-                val b = jsonBody(r); val c = a.conf
-                a.save(c.copy(phone = b.optString("phone", c.phone), autoLock = b.optBoolean("autoLock", c.autoLock),
-                    autoUnlock = b.optBoolean("autoUnlock", c.autoUnlock), near = b.optInt("near", c.near), away = b.optInt("away", c.away),
-                    keyLock = b.optBoolean("keyLock", c.keyLock), keyUnlock = b.optBoolean("keyUnlock", c.keyUnlock)))
+                val b = jsonBody(r)
+                when (b.optString("calibrate")) {
+                    "near", "away" -> if (!a.calibrate(b.optString("calibrate"))) return Response.error(409, "אין עדיין מדידת אות מהטלפון")
+                    else -> {}
+                }
+                if (b.optBoolean("safeZoneHere") && !a.setSafeZoneHere()) return Response.error(409, "אין מיקום ידוע של הרכב")
+                if (!b.has("calibrate") && !b.optBoolean("safeZoneHere")) a.apply(b)
+                else if (b.has("near") || b.has("phones") || b.has("autoLock")) a.apply(b)
+                Response.json(a.snapshot().put("ok", true).toString())
+            }
+
+            r.path == "/api/activity" && r.method == "GET" -> {
+                val filter = r.query["filter"] ?: "all"
+                val arr = JSONArray()
+                for (line in core.activity.lines()) {
+                    val o = try { JSONObject(line) } catch (_: Throwable) { continue }
+                    if (com.shomer.core.access.ActivityLog.matches(o.optString("event"), filter)) arr.put(o)
+                }
+                Response.json(JSONObject().put("entries", arr).toString())
+            }
+
+            r.path == "/api/activity/clear" && r.method == "POST" -> {
+                core.activity.clear()
                 Response.json("{\"ok\":true}")
             }
 
@@ -413,7 +431,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.13.0"
+        const val VERSION = "0.14.0"
         private const val TAG = "Web"
     }
 }
