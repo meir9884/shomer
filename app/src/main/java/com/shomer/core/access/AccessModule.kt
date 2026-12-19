@@ -39,7 +39,7 @@ class AccessModule : Module {
     @Volatile private var running = false
     private var thread: Thread? = null
     private val wake = Object()
-    private var receiver: BroadcastReceiver? = null
+    private var receiver: com.shomer.core.SystemBroadcasts? = null
     private val prox = Proximity()
     private var signal: PhoneSignal? = null
     private var lastActionAt = 0L
@@ -64,13 +64,9 @@ class AccessModule : Module {
         fobWorker.execute { fobRx.cleanupLeftover(); fobApply() }
         unsubVehicle = core.vehicle.observe { fobWorker.execute { fobApply() } }
         try {
-            val r = object : BroadcastReceiver() {
-                override fun onReceive(c: Context?, i: Intent?) { synchronized(wake) { wake.notifyAll() } }
-            }
-            CarContext.get()?.registerReceiver(r, IntentFilter().apply {
+            receiver = com.shomer.core.SystemBroadcasts(IntentFilter().apply {
                 addAction(BluetoothDevice.ACTION_ACL_CONNECTED); addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
-            })
-            receiver = r
+            }) { synchronized(wake) { wake.notifyAll() } }
         } catch (t: Throwable) { Log.w(TAG, "no Bluetooth broadcasts: ${t.message}") }
         thread = Thread({ loop() }, "mod-access").apply { isDaemon = true; start() }
     }
@@ -81,7 +77,7 @@ class AccessModule : Module {
         unsubVehicle?.invoke(); unsubVehicle = null
         fobWorker.execute { fobRx.stop() }
         fobWorker.shutdown()
-        try { receiver?.let { CarContext.get()?.unregisterReceiver(it) } } catch (_: Throwable) {}
+        receiver?.close(); receiver = null
         thread?.interrupt(); thread = null
         signal?.close(); signal = null
     }

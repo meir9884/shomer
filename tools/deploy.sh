@@ -4,10 +4,12 @@
 # always restart the core by itself after an update; this does the same steps over ADB.
 # Usage: tools/deploy.sh <apk> [device]   — only when the car is in P.
 set -e
-APK=$1; D=${2:-172.20.10.10:5555}
+APK=$1; D=${2:-${SHOMER_CAR:-10.0.0.144:5555}}   # home Wi-Fi; on the phone hotspot it is 172.20.10.10:5555
 adb connect $D >/dev/null
-G=$(adb -s $D shell 'logcat -d -t 400 | grep -o "getGearboxAutoModeType type is: [0-9]*" | tail -1')
-case "$G" in *": 1") ;; *) echo "not in P ($G) — not installing"; exit 1;; esac
+# P check: the running core's own reading first; else the BYD log line (it only appears when something asks).
+G=$(adb -s $D shell 'T=$(cat /data/local/tmp/shomer/state/token 2>/dev/null); curl -s -m 4 -H "x-shomer-token: $T" http://127.0.0.1:8080/api/status' | grep -o '"gear":"[A-Z]*"' | head -1)
+[ -z "$G" ] && G=$(adb -s $D shell 'logcat -d | grep -o "getGearboxAutoModeType type is: [0-9]*" | tail -1')
+case "$G" in *'"P"'|*": 1") ;; *) echo "not in P (${G:-unknown}) — not installing. If the core is off, open Shomer on the car screen first."; exit 1;; esac
 adb -s $D install -r "$APK"
 adb -s $D shell '
 R=/data/local/tmp/shomer; T=$(cat $R/state/token 2>/dev/null)
