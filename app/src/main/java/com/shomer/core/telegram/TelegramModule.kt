@@ -4,6 +4,7 @@ import com.shomer.core.Core
 import com.shomer.core.Log
 import com.shomer.core.Module
 import com.shomer.core.Notifier
+import com.shomer.core.vehicle.CarHal
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -15,7 +16,7 @@ import java.util.Properties
 import java.util.concurrent.Executors
 
 /**
- * Telegram: alerts to the owner's phone, and a few commands back (status, picture, Sentry on/off, stop).
+ * Telegram: alerts to the owner's phone, Hebrew reply-keyboard buttons, and a few commands.
  *
  * Setup, from the dashboard: the owner makes a bot with @BotFather and pastes its token; Shomer shows a
  * 6-digit code, and the owner sends "/start <code>" to the bot. Only that chat is linked; everything
@@ -38,6 +39,102 @@ class TelegramModule : Module, Notifier {
     private val sender = Executors.newSingleThreadExecutor { r -> Thread(r, "mod-telegram-send").apply { isDaemon = true } }
     private var offset = 0L
     @Volatile private var sent = 0
+    @Volatile private var commandsFor = ""
+
+    private val sink = object : TelegramSink {
+        override fun sendText(chatId: Long, text: String, inline: JSONObject?) {
+            enqueue {
+                val p = mutableMapOf("chat_id" to chatId.toString(), "text" to text)
+                p["reply_markup"] = (inline ?: TelegramUi.replyKeyboard()).toString()
+                call(token, "sendMessage", p, 15_000)
+            }
+        }
+        override fun sendPhoto(chatId: Long, caption: String, jpeg: ByteArray) {
+            enqueue { sendPhotoNow(chatId, caption, jpeg) }
+        }
+        override fun sendLocation(chatId: Long, lat: Double, lon: Double) {
+            enqueue {
+                call(token, "sendLocation", mapOf(
+                    "chat_id" to chatId.toString(),
+                    "latitude" to lat.toString(),
+                    "longitude" to lon.toString(),
+                    "reply_markup" to TelegramUi.replyKeyboard().toString(),
+                ), 15_000)
+            }
+        }
+        override fun answerCallback(queryId: String, text: String?) {
+            enqueue {
+                val p = mutableMapOf("callback_query_id" to queryId)
+                if (!text.isNullOrEmpty()) p["text"] = text
+                call(token, "answerCallbackQuery", p, 10_000)
+            }
+        }
+        override fun editText(chatId: Long, messageId: Int, text: String) {
+            enqueue {
+                call(token, "editMessageText", mapOf(
+                    "chat_id" to chatId.toString(),
+                    "message_id" to messageId.toString(),
+                    "text" to text,
+                ), 15_000)
+            }
+        }
+    }
+
+    private val car = object : TelegramCar {
+        override fun statusText() = buildStatus()
+        override fun snapshot(done: (ByteArray?) -> Unit) {
+            val rec = core.recorder
+            if (rec == null) done(null) else rec.snapshot(done)
+        }
+        override fun location(): Triple<Double, Double, Long>? {
+            val f = core.location.value ?: return null
+            return Triple(f.lat, f.lon, f.at)
+        }
+        override fun lock() = tgControl("lock")
+        override fun unlock() = tgControl("unlock")
+        override fun openTrunk() = tgControl("tailgate_open")
+        override fun climateText(): String {
+            val c = try { core.controls.climate() } catch (_: Throwable) { JSONObject() }
+            val on = when {
+                !c.has("acOn") -> "לא ידוע"
+                c.optBoolean("acOn") -> "דולק"
+                else -> "כבוי"
+            }
+            val t = if (c.has("setpoint")) " · ${c.optInt("setpoint")}°" else ""
+            val fan = if (c.has("fan")) " · מאוורר ${c.optInt("fan")}" else ""
+            return "מזגן: $on$t$fan"
+        }
+        override fun acOn() = tgControl("ac_on")
+        override fun acOff() = tgControl("ac_off")
+        override fun acTemp(c: Int): String {
+            val res = core.controls.run("ac_temp", c)
+            try { core.activity.append("control", "telegram", detail = res.message, ok = res.ok) } catch (_: Throwable) {}
+            return res.message
+        }
+        override fun sentryText(): String {
+            val rec = core.recorder ?: return "מצב שמירה: ההקלטה לא פעילה"
+            return "מצב שמירה: ${rec.sentryState}"
+        }
+        override fun setSentry(on: Boolean): String {
+            val rec = core.recorder ?: return "ההקלטה לא פעילה"
+            rec.setSentry(on)
+            return if (on) "Sentry הופעל" else "Sentry כובה"
+        }
+        override fun remoteUrl() = core.remote?.url
+        override fun remoteState() = core.remote?.state ?: "לא פעילה"
+        override fun find() = tgControl("find")
+        override fun saveClip() = core.recorder?.saveClip() ?: "ההקלטה לא פעילה"
+        override fun remoteOff(): String {
+            core.remote?.set(false, null)
+            return "הגישה מרחוק כובתה. אפשר להדליק שוב רק מהבית או מהרכב."
+        }
+        override fun stop() {
+            core.paths.stopFlag.writeText(System.currentTimeMillis().toString())
+            Thread({ Thread.sleep(2000); core.shutdown("stopped from Telegram") }, "tg-stop").start()
+        }
+    }
+
+    private lateinit var bot: TelegramBot
 
     override val ready get() = token.isNotEmpty() && chat != 0L
 
@@ -45,10 +142,16 @@ class TelegramModule : Module, Notifier {
         this.core = core
         file = File(core.paths.state, "telegram.conf")
         load()
+        bot = TelegramBot(sink, car, { chat }, { linkCode }) { id ->
+            chat = id; linkCode = ""; save()
+            Log.i(TAG, "linked to the owner's chat")
+            registerCommands()
+        }
         running = true
         poller = Thread({ pollLoop() }, "mod-telegram").apply { isDaemon = true; start() }
         core.notifier = this
         core.telegram = this
+        if (token.isNotEmpty()) sender.execute { registerCommands() }
     }
 
     override fun stop() {
@@ -76,12 +179,14 @@ class TelegramModule : Module, Notifier {
         if (me?.optBoolean("ok") != true) return null
         token = tok; chat = 0L; offset = 0
         linkCode = newCode()
+        commandsFor = ""
         save()
         poller?.interrupt() // restart the long poll with the new token
+        sender.execute { registerCommands() }
         return linkCode
     }
 
-    fun unlink() { token = ""; chat = 0L; linkCode = ""; save() }
+    fun unlink() { token = ""; chat = 0L; linkCode = ""; commandsFor = ""; save() }
 
     val state get() = JSONObject().put("configured", token.isNotEmpty()).put("linked", chat != 0L)
         .put("code", if (token.isNotEmpty() && chat == 0L) linkCode else "")
@@ -92,8 +197,12 @@ class TelegramModule : Module, Notifier {
         if (!ready) return
         sender.execute {
             try {
-                if (jpeg != null) sendPhoto(text, jpeg)
-                else call(token, "sendMessage", mapOf("chat_id" to chat.toString(), "text" to text), 15_000)
+                if (jpeg != null) sendPhotoNow(chat, text, jpeg)
+                else call(token, "sendMessage", mapOf(
+                    "chat_id" to chat.toString(),
+                    "text" to text,
+                    "reply_markup" to TelegramUi.replyKeyboard().toString(),
+                ), 15_000)
                 sent++; lastError = ""
             } catch (t: Throwable) {
                 lastError = t.message?.take(60) ?: "שגיאה"
@@ -102,7 +211,7 @@ class TelegramModule : Module, Notifier {
         }
     }
 
-    private fun sendPhoto(caption: String, jpeg: ByteArray) {
+    private fun sendPhotoNow(chatId: Long, caption: String, jpeg: ByteArray) {
         val boundary = "shomer" + System.nanoTime()
         val c = URL("https://api.telegram.org/bot$token/sendPhoto").openConnection() as HttpURLConnection
         c.connectTimeout = 10_000; c.readTimeout = 30_000; c.doOutput = true
@@ -111,8 +220,9 @@ class TelegramModule : Module, Notifier {
             fun field(name: String, value: String) {
                 o.write("--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n".toByteArray())
             }
-            field("chat_id", chat.toString())
+            field("chat_id", chatId.toString())
             field("caption", caption)
+            field("reply_markup", TelegramUi.replyKeyboard().toString())
             o.write("--$boundary\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"shomer.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".toByteArray())
             o.write(jpeg)
             o.write("\r\n--$boundary--\r\n".toByteArray())
@@ -129,60 +239,35 @@ class TelegramModule : Module, Notifier {
             val tok = token
             if (tok.isEmpty()) { sleep(30_000); continue }
             try {
-                val r = call(tok, "getUpdates", mapOf("timeout" to "50", "offset" to offset.toString(),
-                    "allowed_updates" to "[\"message\"]"), 60_000)
+                val r = call(tok, "getUpdates", mapOf(
+                    "timeout" to "50",
+                    "offset" to offset.toString(),
+                    "allowed_updates" to TelegramUi.ALLOWED_UPDATES,
+                ), 60_000)
                 val list = r.optJSONArray("result") ?: continue
                 for (i in 0 until list.length()) {
                     val u = list.getJSONObject(i)
                     offset = u.optLong("update_id") + 1
+                    val q = u.optJSONObject("callback_query")
+                    if (q != null) {
+                        val from = q.optJSONObject("message")?.optJSONObject("chat")?.optLong("id")
+                            ?: q.optJSONObject("from")?.optLong("id") ?: 0L
+                        bot.onCallback(
+                            from,
+                            q.optString("id"),
+                            q.optString("data"),
+                            q.optJSONObject("message")?.optInt("message_id") ?: 0,
+                        )
+                        continue
+                    }
                     val m = u.optJSONObject("message") ?: continue
-                    handle(m.optJSONObject("chat")?.optLong("id") ?: 0L, m.optString("text").trim())
+                    bot.onMessage(m.optJSONObject("chat")?.optLong("id") ?: 0L, m.optString("text").trim())
                 }
             } catch (_: InterruptedException) {
             } catch (t: Throwable) {
                 lastError = t.message?.take(60) ?: "שגיאה"
                 sleep(60_000) // no network (car parked underground…): try again in a minute
             }
-        }
-    }
-
-    private fun handle(from: Long, text: String) {
-        if (chat == 0L) {
-            if (linkCode.isNotEmpty() && text == "/start $linkCode") {
-                chat = from; linkCode = ""; save()
-                reply("מחובר ✅ מעכשיו Shomer ישלח לכאן התראות.\nפקודות: /status /snap /lock /unlock /find /sentry_on /sentry_off /ac_on /ac_off /save /stop")
-                Log.i(TAG, "linked to the owner's chat")
-            }
-            return
-        }
-        if (from != chat) return
-        val rec = core.recorder
-        when (text.substringBefore('@')) {
-            "/status" -> {
-                val v = core.vehicle.value; val h = core.health.value
-                reply("רכב: ${v.power.name} · ${v.gear.label} · ${v.speedKmh} קמ״ש\n" +
-                    "Sentry: ${if (rec?.sentryOn == true) "פעיל" else "כבוי"}\n" +
-                    "עומס: ${h.systemCpu}% · ${h.maxTempC}°C\n" +
-                    core.host.snapshot().joinToString("\n") { "• ${it.first}: ${it.third}" })
-            }
-            "/snap" -> if (rec == null) reply("המצלמות לא פעילות עכשיו")
-                else rec.snapshot { jpg -> if (jpg != null) send("תמונה עכשיו", jpg) else reply("לא הצלחתי לצלם") }
-            "/sentry_on" -> { rec?.setSentry(true); reply("Sentry הופעל") }
-            "/sentry_off" -> { rec?.setSentry(false); reply("Sentry כובה") }
-            "/remote_off" -> { core.remote?.set(false, null); reply("הגישה מרחוק כובתה. אפשר להדליק שוב רק מהבית או מהרכב.") }
-            "/remote" -> reply(core.remote?.url?.let { "הכתובת: $it" } ?: "גישה מרחוק: ${core.remote?.state ?: "לא פעילה"}")
-            "/lock" -> reply(tgControl("lock"))
-            "/unlock" -> reply(tgControl("unlock"))
-            "/find" -> reply(tgControl("find"))
-            "/ac_on" -> reply(tgControl("ac_on"))
-            "/ac_off" -> reply(tgControl("ac_off"))
-            "/save" -> reply(rec?.saveClip() ?: "ההקלטה לא פעילה")
-            "/stop" -> {
-                reply("עוצר את Shomer. הפעלה חוזרת רק מהמסך ברכב.")
-                core.paths.stopFlag.writeText(System.currentTimeMillis().toString())
-                Thread({ Thread.sleep(2000); core.shutdown("stopped from Telegram") }, "tg-stop").start()
-            }
-            else -> reply("פקודות: /status /snap /lock /unlock /find /sentry_on /sentry_off /ac_on /ac_off /save /stop")
         }
     }
 
@@ -193,7 +278,56 @@ class TelegramModule : Module, Notifier {
         return res.message
     }
 
-    private fun reply(t: String) = send(t, null)
+    private fun buildStatus(): String {
+        val v = core.vehicle.value
+        val h = core.health.value
+        val st = core.stats.value
+        val rec = core.recorder
+        val sb = StringBuilder()
+        sb.append("רכב: ${v.power.name} · ${v.gear.label} · ${v.speedKmh} קמ״ש\n")
+        if (!st.socPct.isNaN()) sb.append("סוללה: ${st.socPct.toInt()}%")
+        if (st.evRangeKm >= 0) sb.append(if (!st.socPct.isNaN()) " · " else "").append("טווח: ${st.evRangeKm} ק״מ")
+        if (!st.socPct.isNaN() || st.evRangeKm >= 0) sb.append('\n')
+        if (st.fuelPct >= 0) sb.append("דלק: ${st.fuelPct}%\n")
+        sb.append("דלתות: ${openLabel(CarHal.anyDoorOpen())} · תא מטען: ${openLabel(CarHal.trunkOpen())}")
+        CarHal.driverDoor()?.let { sb.append(if (it == 2) " · נעול" else " · פתוח לנעילה") }
+        sb.append('\n')
+        if (h.maxTempC >= 0) sb.append("חום היחידה: ${h.maxTempC}°C\n")
+        sb.append("הקלטה: ${if (rec != null) "פעילה" else "כבויה"}\n")
+        sb.append("Sentry: ${rec?.sentryState ?: "כבוי"}\n")
+        val url = core.remote?.url
+        sb.append(if (url != null) "אתר: $url" else "אתר: ${core.remote?.state ?: "לא פעיל"}")
+        return sb.toString()
+    }
+
+    private fun openLabel(v: Boolean?) = when (v) {
+        true -> "פתוח"
+        false -> "סגור"
+        null -> "לא ידוע"
+    }
+
+    private fun registerCommands() {
+        val tok = token
+        if (tok.isEmpty() || commandsFor == tok) return
+        try {
+            call(tok, "setMyCommands", mapOf("commands" to TelegramUi.myCommandsPayload()), 15_000)
+            commandsFor = tok
+        } catch (t: Throwable) {
+            Log.w(TAG, "setMyCommands failed: ${t.message}")
+        }
+    }
+
+    private fun enqueue(block: () -> Unit) {
+        if (token.isEmpty()) return
+        sender.execute {
+            try {
+                block(); sent++; lastError = ""
+            } catch (t: Throwable) {
+                lastError = t.message?.take(60) ?: "שגיאה"
+                Log.w(TAG, "send failed: ${t.message}")
+            }
+        }
+    }
 
     // ---------- plumbing ----------
 
