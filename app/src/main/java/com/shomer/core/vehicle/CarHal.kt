@@ -35,6 +35,10 @@ object CarHal {
     private const val OTA = "android.hardware.bydauto.ota.BYDAutoOtaDevice"
     private const val BODY = "android.hardware.bydauto.bodywork.BYDAutoBodyworkDevice"
     private const val MCU_SLEEP_WAKE = -1442840502
+    private const val REMOTE_POWER_MODE = 782237711   // 0x2EA0000F
+    private const val DATA_MODULE_POWER = 782237728   // 0x2EA00020
+    private const val ISP_409 = 0x4090103E
+    private const val ISP_409_STATE = 0x4090103C
 
     private val devices = HashMap<String, Any?>()
     @Synchronized
@@ -148,6 +152,24 @@ object CarHal {
         Log.i(TAG, "controller sleep: power=$a sentry=$b")
         return a || b
     }
+
+    /**
+     * Parked power rails, as the car's own Sentry app sets them (facts from OverDrive's AccSentryDaemon):
+     * 782237711/782237728 hold the 5V/modem/USB rails, 0x4090103E/0x4090103C are the camera/ISP "409" vote
+     * (without it the 360 cameras go black after ~30 min parked). Off = the stock release values.
+     * Returns how many writes the car accepted (0..4).
+     */
+    fun parkedRails(on: Boolean): Int {
+        if (on) ensureAwake()
+        val w = if (on) listOf(REMOTE_POWER_MODE to 1, DATA_MODULE_POWER to 1, ISP_409 to 1, ISP_409_STATE to 1)
+                else listOf(REMOTE_POWER_MODE to 0, DATA_MODULE_POWER to 2, ISP_409 to 0, ISP_409_STATE to 0)
+        val ok = w.count { (id, v) -> setRaw(SPECIAL, id, v) == 0 }
+        Log.i(TAG, "parked rails ${if (on) "on" else "off"}: $ok/4 accepted")
+        return ok
+    }
+
+    /** Re-casts only the camera/ISP vote (the car can drop it mid-park). */
+    fun ispVote(): Boolean = setRaw(SPECIAL, ISP_409, 1) == 0 && setRaw(SPECIAL, ISP_409_STATE, 1) == 0
 
     /** Power level from bodywork: 0 off, 1 accessory, 2/3 on. Null when the HAL does not answer. */
     fun powerLevel(): Int? = getInt(BODY, "getPowerLevel")

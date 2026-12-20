@@ -23,7 +23,8 @@ import java.util.Properties
 class ParkedModule : Module {
     override val id = "parked"
 
-    data class Conf(val wifiKeepalive: Boolean = true, val cellKeepalive: Boolean = true)
+    /** [hold]: keep Shomer (and the head unit) awake while the car is off — Sentry, proximity, Telegram, remote. */
+    data class Conf(val wifiKeepalive: Boolean = true, val cellKeepalive: Boolean = true, val hold: Boolean = true)
 
     private lateinit var core: Core
     private lateinit var confFile: File
@@ -44,6 +45,11 @@ class ParkedModule : Module {
         private set
     @Volatile var lastProbe = ""
         private set
+    @Volatile var lastHold = ""
+        private set
+    @Volatile private var parkTick = 0L
+    @Volatile private var railsOn = false
+    @Volatile private var pokeOk = 0L
 
     override fun start(core: Core) {
         this.core = core
@@ -70,33 +76,38 @@ class ParkedModule : Module {
 
     override fun detail() = when {
         !parked() -> "רק בחניה"
+        lastHold.isNotEmpty() -> lastHold
         conf.wifiKeepalive || conf.cellKeepalive -> "שומר רשת"
         else -> "פועל"
     }
 
     fun save(c: Conf) {
         conf = c
-        OwnerFiles.atomicWrite(confFile, "wifi=${c.wifiKeepalive}\ncell=${c.cellKeepalive}\n")
+        OwnerFiles.atomicWrite(confFile, "wifi=${c.wifiKeepalive}\ncell=${c.cellKeepalive}\nhold=${c.hold}\n")
+        thread?.interrupt()
     }
 
     private fun load(): Conf {
         val p = Properties().apply { try { confFile.inputStream().use { load(it) } } catch (_: Throwable) {} }
-        return Conf(p.getProperty("wifi")?.toBoolean() ?: true, p.getProperty("cell")?.toBoolean() ?: true)
+        return Conf(p.getProperty("wifi")?.toBoolean() ?: true, p.getProperty("cell")?.toBoolean() ?: true,
+            p.getProperty("hold")?.toBoolean() ?: true)
     }
 
     private fun loop() {
         while (running) {
             try { tick() } catch (t: Throwable) { Log.w(TAG, "tick: ${t.message}") }
-            try { Thread.sleep(TICK_MS) } catch (_: InterruptedException) {}
+            try { Thread.sleep(if (parked()) ParkHold.TICK_MS else TICK_MS) } catch (_: InterruptedException) {}
         }
     }
 
     private fun tick() {
         val parked = parked()
-        writeBeat(parked)
         if (!parked) {
+            if (wasParked) onAccOn()
+            writeBeat(false)
             dataWanted = false
             wasParked = false
+            parkTick = 0
             wake.acquire()
             return
         }
@@ -106,22 +117,67 @@ class ParkedModule : Module {
         val volt = CarHal.volt12()
         val soc = CarHal.soc()
         val radiosOk = ParkedNet.radiosAllowed(h.level, volt, soc, minSoc)
-        if (!radiosOk && hardStop(volt, soc, minSoc)) {
-            wake.release()
-            Log.w(TAG, "wake lock released: battery hard-stop")
-        } else wake.acquire()
+        val stop = hardStop(volt, soc, minSoc)
+        val holding = conf.hold && !stop
 
-        if (!wasParked) onAccOff(radiosOk)
+        if (!wasParked) { parkTick = 0; onAccOff(radiosOk, holding) }
         wasParked = true
-        wifiTick(radiosOk)
-        cellTick(radiosOk)
-        probeTick(h.level)
+        val step = ParkHold.step(parkTick, holding)
+        parkTick++
+
+        if (holding) {
+            wake.acquire()
+            if (step.poke && wake.poke()) pokeOk++
+            if (step.isp) CarHal.ispVote()
+            if (step.mcu) { CarHal.mcuWake(); CarHal.parkedRails(true); railsOn = true }
+            lastHold = "ער בחניה · ${parkTick * ParkHold.TICK_MS / 60_000} דק׳"
+        } else {
+            // Battery stop or user choice: hand everything back and let the car sleep normally.
+            if (railsOn) { CarHal.parkedRails(false); railsOn = false }
+            wake.release()
+            lastHold = if (stop) "הרכב ישן: הגנת סוללה" else "הרכב ישן: כבוי בהגדרות"
+            if (step.net) Log.i(TAG, "not holding the head unit (${if (stop) "battery" else "setting"})")
+        }
+
+        if (step.net) {
+            writeBeat(true)
+            if (holding) bluetoothTick()
+            wifiTick(radiosOk)
+            cellTick(radiosOk)
+            probeTick(h.level)
+        }
+    }
+
+    /**
+     * Proximity needs Bluetooth: some BYD firmware turns the radio off at ACC-OFF. Only when a phone is selected,
+     * and only turning it on (never off). Same idea as OverDrive's parked Bluetooth keep-alive.
+     */
+    private fun bluetoothTick() {
+        if (core.access?.conf?.watching != true) return
+        val bt = try { android.bluetooth.BluetoothAdapter.getDefaultAdapter() } catch (_: Throwable) { null } ?: return
+        if (bt.isEnabled) return
+        Log.i(TAG, "parked: Bluetooth was off, turning it on for proximity")
+        val ok = try { @Suppress("DEPRECATION") bt.enable() } catch (_: Throwable) { false }
+        if (!ok) ShellSettings.run("svc", "bluetooth", "enable")
+    }
+
+    /** ACC on: give the rails back to the car exactly as its own Sentry app does on exit. */
+    private fun onAccOn() {
+        if (railsOn) { try { CarHal.parkedRails(false) } catch (_: Throwable) {}; railsOn = false }
+        lastHold = ""
+        Log.i(TAG, "ACC-ON after ${parkTick * ParkHold.TICK_MS / 60_000} min parked, sleep-timer pokes ok=$pokeOk")
+        pokeOk = 0
     }
 
     /** Immediate ACC-OFF path: wake the MCU, restore radios BYD just dropped, bounce the tunnel. */
-    private fun onAccOff(radiosOk: Boolean) {
-        Log.i(TAG, "ACC-OFF: keeping radios and remote access up")
-        try { CarHal.mcuWake() } catch (_: Throwable) {}
+    private fun onAccOff(radiosOk: Boolean, holding: Boolean) {
+        Log.i(TAG, "ACC-OFF: ${if (holding) "holding the head unit awake" else "letting the car sleep"}")
+        if (holding) {
+            try { CarHal.mcuWake(); railsOn = CarHal.parkedRails(true) > 0 } catch (_: Throwable) {}
+            // Wi-Fi never sleeps with the screen off (OverDrive applies the same setting).
+            ShellSettings.run("settings", "put", "global", "wifi_sleep_policy", "2")
+            ShellSettings.run("dumpsys", "deviceidle", "whitelist", "+com.shomer.app")
+        }
         if (radiosOk) {
             if (conf.wifiKeepalive && !hotspotOn()) setWifi(true)
             if (conf.cellKeepalive) {

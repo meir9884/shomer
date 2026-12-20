@@ -24,6 +24,30 @@ internal class ParkWake {
         }
     }
 
+    /**
+     * Resets the head unit's sleep timer without lighting the screen: PowerManager.userActivity(time, noChangeLights=true).
+     * A wake lock alone is not enough on BYD: at ACC-OFF their power manager suspends the unit when the
+     * activity timer runs out. OverDrive does the same every 10 s while parked.
+     */
+    fun poke(): Boolean = try {
+        val ctx = CarContext.shell() ?: CarContext.get()
+        val pm = ctx?.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (pm == null) false else {
+            val now = android.os.SystemClock.uptimeMillis()
+            try {
+                PowerManager::class.java.getMethod("userActivity", Long::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+                    .invoke(pm, now, true)
+            } catch (_: NoSuchMethodException) {
+                PowerManager::class.java.getMethod("userActivity", Long::class.javaPrimitiveType).invoke(pm, now)
+            }
+            true
+        }
+    } catch (t: Throwable) {
+        if (!pokeFailLogged) { pokeFailLogged = true; Log.w(TAG, "userActivity: ${t.cause?.message ?: t.message}") }
+        false
+    }
+    @Volatile private var pokeFailLogged = false
+
     @Synchronized fun release() {
         try {
             lock?.takeIf { it.isHeld }?.release()

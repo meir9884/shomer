@@ -340,7 +340,7 @@ class WebModule : Module {
 
             r.path == "/api/parked" && r.method == "GET" -> {
                 val p = core.parked ?: return Response.error(409, "לא פעיל")
-                Response.json(JSONObject().put("wifiKeepalive", p.conf.wifiKeepalive).put("cellKeepalive", p.conf.cellKeepalive)
+                Response.json(JSONObject().put("hold", p.conf.hold).put("holdState", p.lastHold).put("wifiKeepalive", p.conf.wifiKeepalive).put("cellKeepalive", p.conf.cellKeepalive)
                     .put("wifi", p.lastWifi).put("cell", p.lastCell).put("probe", p.lastProbe).toString())
             }
 
@@ -350,6 +350,7 @@ class WebModule : Module {
                 p.save(p.conf.copy(
                     wifiKeepalive = b.optBoolean("wifiKeepalive", p.conf.wifiKeepalive),
                     cellKeepalive = b.optBoolean("cellKeepalive", p.conf.cellKeepalive),
+                    hold = b.optBoolean("hold", p.conf.hold),
                 ))
                 Response.json("{\"ok\":true}")
             }
@@ -635,7 +636,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.22.1"
+        const val VERSION = "0.23.0"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

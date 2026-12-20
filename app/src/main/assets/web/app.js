@@ -824,10 +824,11 @@ loadRemote(); setInterval(loadRemote, 15000);
 async function loadParked() {
   try {
     const j = await (await fetch('/api/parked')).json();
-    painting = true; $('pWifi').checked = !!j.wifiKeepalive; $('pCell').checked = !!j.cellKeepalive; painting = false;
+    painting = true; $('pHold').checked = j.hold !== false; $('pHoldNow').textContent = j.holdState || '—'; $('pWifi').checked = !!j.wifiKeepalive; $('pCell').checked = !!j.cellKeepalive; painting = false;
     $('pNow').textContent = [j.wifi, j.cell, j.probe].filter(Boolean).join(' · ') || '—';
   } catch (e) {}
 }
+$('pHold').addEventListener('change', async e => { if (!painting) { await fetch('/api/parked', {method:'POST', headers:{'Content-Type':'application/json','x-shomer-req':'1'}, body: JSON.stringify({hold: e.target.checked})}); loadParked(); } });
 $('pWifi').addEventListener('change', async e => { if (!painting) { await fetch('/api/parked', {method:'POST', headers:{'Content-Type':'application/json','x-shomer-req':'1'}, body: JSON.stringify({wifiKeepalive: e.target.checked})}); loadParked(); } });
 $('pCell').addEventListener('change', async e => { if (!painting) { await fetch('/api/parked', {method:'POST', headers:{'Content-Type':'application/json','x-shomer-req':'1'}, body: JSON.stringify({cellKeepalive: e.target.checked})}); loadParked(); } });
 loadParked(); setInterval(loadParked, 20000);

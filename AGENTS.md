@@ -19,7 +19,7 @@ remote dashboard on the phone. The one rule above all: **never slow down or free
 3. Delete anything on the car only with his explicit OK. Keep backups.
 4. **Never close our AVM camera around a gear change** — it once crashed bmmcameraserver and the reverse view went black.
 5. Inside `adb shell` never `pkill -f shomer.core` (kills the shell itself); use `pidof`.
-6. No watchdog scripts, no synchronous broadcasts (`am broadcast -W`), no polling loops when the car is off.
+6. No watchdog scripts, no synchronous broadcasts (`am broadcast -W`), no polling loops when the car is off — **one exception**: `parked/ParkedModule` ticks every 10 s while parked to keep the head unit awake (sleep-timer poke, ISP vote, controller re-wake), exactly as OverDrive does; Meir requires Shomer to work while the car is off. It stops at the battery limits.
 7. The signing key (`../shomer-builds/signing`, GitHub secrets `SIGNING_KEYSTORE_B64`, `SIGNING_PASSWORD`) must never be lost or committed.
 
 ## Build & deploy
