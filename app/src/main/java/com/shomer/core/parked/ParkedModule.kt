@@ -1,16 +1,14 @@
 package com.shomer.core.parked
 
-import android.content.Context
-import android.net.wifi.WifiManager
 import com.shomer.core.Core
 import com.shomer.core.CrashRecovery
 import com.shomer.core.Log
 import com.shomer.core.Module
+import com.shomer.core.ShellSettings
 import com.shomer.core.camera.BatteryKeeper
 import com.shomer.core.health.Level
 import com.shomer.core.security.OwnerFiles
 import com.shomer.core.vehicle.CarHal
-import com.shomer.core.vehicle.CarContext
 import com.shomer.core.vehicle.Power
 import java.io.File
 import java.net.HttpURLConnection
@@ -18,13 +16,14 @@ import java.net.URL
 import java.util.Properties
 
 /**
- * Gentle parked networking: optional Wi-Fi / cellular keepalive, zrok public-endpoint probe,
- * and a heartbeat the app uses to restart a dead core. One tick a minute, no shell watchdog.
+ * Parked networking and 24/7 keep-alive. Defaults keep Wi-Fi and mobile data up after ACC-OFF,
+ * still cutting radios when 12V or SoC is in BatteryKeeper's stop zone.
+ * Settings are read with `settings get`, never ContentResolver (UID 2000).
  */
 class ParkedModule : Module {
     override val id = "parked"
 
-    data class Conf(val wifiKeepalive: Boolean = false, val cellKeepalive: Boolean = false)
+    data class Conf(val wifiKeepalive: Boolean = true, val cellKeepalive: Boolean = true)
 
     private lateinit var core: Core
     private lateinit var confFile: File
@@ -35,7 +34,10 @@ class ParkedModule : Module {
     private var thread: Thread? = null
     private val health = com.shomer.core.remote.TunnelHealth()
     private val recovery = CrashRecovery()
+    private val wake = ParkWake()
+    private var unobserve: (() -> Unit)? = null
     @Volatile private var dataWanted = false
+    @Volatile private var wasParked = false
     @Volatile var lastWifi = ""
         private set
     @Volatile var lastCell = ""
@@ -50,13 +52,20 @@ class ParkedModule : Module {
         conf = load()
         core.parked = this
         running = true
+        wake.acquire()
+        unobserve = core.vehicle.observe { v ->
+            val parked = v.power == Power.OFF || v.power == Power.ACCESSORY
+            if (parked && !wasParked) thread?.interrupt() // ACC-OFF: do not wait out the 60 s sleep
+        }
         thread = Thread({ loop() }, "mod-parked").apply { isDaemon = true; start() }
     }
 
     override fun stop() {
         running = false
+        unobserve?.invoke(); unobserve = null
         core.parked = null
         thread?.interrupt(); thread = null
+        wake.release()
     }
 
     override fun detail() = when {
@@ -72,7 +81,7 @@ class ParkedModule : Module {
 
     private fun load(): Conf {
         val p = Properties().apply { try { confFile.inputStream().use { load(it) } } catch (_: Throwable) {} }
-        return Conf(p.getProperty("wifi")?.toBoolean() ?: false, p.getProperty("cell")?.toBoolean() ?: false)
+        return Conf(p.getProperty("wifi")?.toBoolean() ?: true, p.getProperty("cell")?.toBoolean() ?: true)
     }
 
     private fun loop() {
@@ -85,14 +94,48 @@ class ParkedModule : Module {
     private fun tick() {
         val parked = parked()
         writeBeat(parked)
-        if (!parked) { dataWanted = false; return }
+        if (!parked) {
+            dataWanted = false
+            wasParked = false
+            wake.acquire()
+            return
+        }
 
         val h = core.health.value
         val minSoc = core.recorder?.sentrySettings?.first ?: 10
-        val radiosOk = ParkedNet.radiosAllowed(h.level, CarHal.volt12(), CarHal.soc(), minSoc)
+        val volt = CarHal.volt12()
+        val soc = CarHal.soc()
+        val radiosOk = ParkedNet.radiosAllowed(h.level, volt, soc, minSoc)
+        if (!radiosOk && hardStop(volt, soc, minSoc)) {
+            wake.release()
+            Log.w(TAG, "wake lock released: battery hard-stop")
+        } else wake.acquire()
+
+        if (!wasParked) onAccOff(radiosOk)
+        wasParked = true
         wifiTick(radiosOk)
         cellTick(radiosOk)
         probeTick(h.level)
+    }
+
+    /** Immediate ACC-OFF path: wake the MCU, restore radios BYD just dropped, bounce the tunnel. */
+    private fun onAccOff(radiosOk: Boolean) {
+        Log.i(TAG, "ACC-OFF: keeping radios and remote access up")
+        try { CarHal.mcuWake() } catch (_: Throwable) {}
+        if (radiosOk) {
+            if (conf.wifiKeepalive && !hotspotOn()) setWifi(true)
+            if (conf.cellKeepalive) {
+                dataWanted = true
+                setMobileData(true)
+            }
+        }
+        try { core.remote?.restartShare() } catch (_: Throwable) {}
+    }
+
+    private fun hardStop(volt: Double?, soc: Double?, minSoc: Int): Boolean {
+        if (volt != null && volt < BatteryKeeper.HARD_STOP) return true
+        if (soc != null && minSoc > 0 && soc <= minSoc) return true
+        return false
     }
 
     private fun wifiTick(radiosOk: Boolean) {
@@ -121,7 +164,7 @@ class ParkedModule : Module {
             ParkedNet.Cell.RESTORE -> {
                 setMobileData(true)
                 lastCell = "נתונים סלולריים הוחזרו"
-                Log.i(TAG, "parked cellular keepalive: restoring data that was already on")
+                Log.i(TAG, "parked cellular keepalive: restoring data")
             }
             ParkedNet.Cell.NONE -> lastCell = when {
                 !conf.cellKeepalive -> "כבוי"
@@ -170,43 +213,28 @@ class ParkedModule : Module {
         } catch (_: Throwable) {}
     }
 
-    private fun wifiManager(): WifiManager? = try {
-        CarContext.get()?.applicationContext?.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-    } catch (_: Throwable) { null }
-
-    private fun wifiUp(): Boolean = try {
-        wifiManager()?.isWifiEnabled == true
-    } catch (_: Throwable) { false }
+    private fun wifiUp(): Boolean {
+        if (ShellSettings.getInt("global", "wifi_on", 0) == 1) return true
+        val state = try { File("/sys/class/net/wlan0/operstate").readText().trim() } catch (_: Throwable) { "" }
+        return state == "up"
+    }
 
     private fun hotspotOn(): Boolean {
-        try {
-            val wm = wifiManager()
-            val m = wm?.javaClass?.methods?.firstOrNull { it.name == "isWifiApEnabled" && it.parameterTypes.isEmpty() }
-            if (m?.invoke(wm) as? Boolean == true) return true
-        } catch (_: Throwable) {}
         val names = File("/sys/class/net").list()?.toList().orEmpty()
         return names.any { it == "ap0" || it == "swlan0" || it.startsWith("softap") }
     }
 
     private fun setWifi(on: Boolean) {
-        try { wifiManager()?.isWifiEnabled = on } catch (_: Throwable) {
-            try { Runtime.getRuntime().exec(arrayOf("svc", "wifi", if (on) "enable" else "disable")).waitFor() } catch (_: Throwable) {}
-        }
+        ShellSettings.run("svc", "wifi", if (on) "enable" else "disable")
     }
 
-    private fun mobileDataOn(): Boolean = try {
-        val cr = CarContext.get()?.contentResolver ?: return false
-        android.provider.Settings.Global.getInt(cr, "mobile_data", 0) == 1
-    } catch (_: Throwable) { false }
+    private fun mobileDataOn(): Boolean = ShellSettings.getInt("global", "mobile_data", 0) == 1
 
     private fun setMobileData(on: Boolean) {
-        if (!on) return // never turn data off from here
-        try {
-            Runtime.getRuntime().exec(arrayOf("svc", "data", "enable")).waitFor()
-        } catch (_: Throwable) {}
+        if (!on) return
+        ShellSettings.run("svc", "data", "enable")
     }
 
-    /** Used by the recover path: crash-loop guard, never overrides stop. */
     fun recoverDelay(now: Long, crashes: List<Long>, stopped: Boolean) =
         recovery.decide(now, crashes, stopped, parked = true)
 

@@ -155,12 +155,10 @@ object CarHal {
     fun lock(): Boolean {
         ensureAwake()
         if (!key(KEY_LOCK)) return false
-        if (driverDoor() == null) return true
-        repeat(12) { Thread.sleep(250); if (driverDoor() == 2) return true }
-        Log.w(TAG, "lock accepted but the door still reads unlocked, sending again")
+        if (waitDoor(2, 12)) return true
+        Log.w(TAG, "lock accepted but the door did not confirm locked, sending again")
         if (!key(KEY_LOCK)) return false
-        repeat(12) { Thread.sleep(250); if (driverDoor() == 2) return true }
-        return false
+        return waitDoor(2, 12)
     }
 
     /**
@@ -181,16 +179,44 @@ object CarHal {
         return key(KEY_POWER_OFF)
     }
 
-    /** Unlock is two frames 500 ms apart; with a door reading, checked and sent once more if still locked. */
+    /** Unlock is two frames 500 ms apart; if the door does not confirm, try the four-door bodywork write. */
     fun unlock(): Boolean {
         ensureAwake()
         fun pair() = key(KEY_UNLOCK) && run { Thread.sleep(500); key(KEY_UNLOCK) }
+        if (pair() && waitDoor(1, 16)) return true
+        Log.w(TAG, "unlock frames did not confirm an unlocked door, trying four-door set")
+        fourDoorUnlock()
+        if (waitDoor(1, 16)) return true
         if (!pair()) return false
-        if (driverDoor() == null) return true
-        repeat(16) { Thread.sleep(250); if (driverDoor() == 1) return true }
-        Log.w(TAG, "unlock accepted but the door still reads locked, sending again")
-        if (!pair()) return false
-        repeat(16) { Thread.sleep(250); if (driverDoor() == 1) return true }
-        return false
+        fourDoorUnlock()
+        return waitDoor(1, 16)
     }
+
+    /**
+     * Seal / DiLink 3.0 often returns 0 from the key-fob buffer while ignoring unlock.
+     * Bodywork four-door set: device 1001, event 1276141590, value 1 = unlock.
+     */
+    fun fourDoorUnlock(): Boolean {
+        val r = setRaw(BODY, BODYWORK_FOUR_DOOR_SET, VALUE_UNLOCK)
+        Log.i(TAG, "four-door unlock → $r")
+        if (r == 0) return true
+        return Deadline.run(3, "four-door") {
+            val mgr = CarContext.get()?.getSystemService("auto") ?: return@run false
+            val set = mgr.javaClass.methods.firstOrNull { it.name == "setInt" && it.parameterTypes.size == 3 }
+                ?: mgr.javaClass.methods.firstOrNull { it.name == "set" && it.parameterTypes.size == 3 }
+            val v = set?.invoke(mgr, 1001, BODYWORK_FOUR_DOOR_SET, VALUE_UNLOCK)
+            v == 0 || v == true
+        } == true
+    }
+
+    private fun waitDoor(want: Int, tries: Int): Boolean {
+        repeat(tries) {
+            Thread.sleep(250)
+            if (driverDoor() == want) return true
+        }
+        return driverDoor() == want
+    }
+
+    private const val BODYWORK_FOUR_DOOR_SET = 1276141590
+    private const val VALUE_UNLOCK = 1
 }

@@ -51,6 +51,10 @@ class LocationModule : Module {
             val current = core.location.value
             if (fromFile != null && (current == null || fromFile.at > current.at)) ingest(fromFile)
             if (core.location.value?.fresh() != true) maybeFallback()
+            val at = core.location.value?.at ?: 0L
+            if (System.currentTimeMillis() - at > 60_000L) {
+                try { com.shomer.core.LocationGrant.apply() } catch (_: Throwable) {}
+            }
             handler?.postDelayed(this, 2_000)
         }
     }

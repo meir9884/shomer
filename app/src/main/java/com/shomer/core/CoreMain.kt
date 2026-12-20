@@ -99,6 +99,7 @@ object CoreMain {
         }
 
         core.host.startAll(safeMode)
+        try { LocationGrant.apply() } catch (t: Throwable) { Log.w(TAG, "location grant: ${t.message}") }
         Looper.loop()
     }
 

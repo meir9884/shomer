@@ -1,5 +1,5 @@
 /** Live view. Dewarp and zoom happen here, on the phone, never on the car's GPU. */
-const Live = (() => {
+window.Live = (() => {
   const LENS = { f: 350.6593, cx: 636.3759, cy: 497.4888, k1: 1.900855, k2: -1.335138 };
   // Recorded grid (canvas y down): front, rear / left, right — same as the clip player.
   const TILE = { front: [0, 0], rear: [1, 0], left: [0, 1], right: [1, 1] };
@@ -22,7 +22,7 @@ const Live = (() => {
   }
 
   function mediaCtor() {
-    return window.MediaSource || window.ManagedMediaSource || null;
+    return window.ManagedMediaSource || window.MediaSource || null;
   }
 
   function pickMime(codec) {
@@ -89,7 +89,7 @@ const Live = (() => {
       ws.onerror = () => fail("החיבור לשידור נכשל");
       ws.onclose = () => { ws = null; if (opened && !document.getElementById("tab-live").hidden) fail("השידור נותק"); };
     } catch (e) { fail("לא ניתן לפתוח שידור"); }
-    watchT = setTimeout(() => { if (opened && !gotFrame) fail("אין תמונה מהשידור"); }, 3000);
+    watchT = setTimeout(() => { if (opened && !gotFrame) fail("אין תמונה מהשידור"); }, 2500);
     paintLoop();
   }
 

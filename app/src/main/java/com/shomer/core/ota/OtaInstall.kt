@@ -69,6 +69,10 @@ internal object OtaInstall {
         |pm grant com.shomer.app android.permission.RECORD_AUDIO || true
         |pm grant com.shomer.app android.permission.ACCESS_FINE_LOCATION || true
         |pm grant com.shomer.app android.permission.ACCESS_COARSE_LOCATION || true
+        |pm grant com.shomer.app android.permission.ACCESS_BACKGROUND_LOCATION || true
+        |APP_UID=${'$'}(pm list packages -U com.shomer.app | sed -n 's/.*uid://p')
+        |[ -n "${'$'}APP_UID" ] && cmd appops set --uid "${'$'}APP_UID" COARSE_LOCATION allow || true
+        |[ -n "${'$'}APP_UID" ] && cmd appops set --uid "${'$'}APP_UID" FINE_LOCATION allow || true
         |appops set com.shomer.app SYSTEM_ALERT_WINDOW allow || true
         |dumpsys deviceidle whitelist +com.shomer.app || true
         |append_ssc global || true

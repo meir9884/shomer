@@ -6,11 +6,15 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.Log
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -22,8 +26,10 @@ import java.util.concurrent.Executors
  */
 class KeeperService : Service() {
     private val io = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
     private var lm: LocationManager? = null
     @Volatile private var lastPost = 0L
+    @Volatile private var lastFixAt = 0L
 
     private val listener = object : LocationListener {
         override fun onLocationChanged(l: Location) { postFix(l) }
@@ -32,26 +38,48 @@ class KeeperService : Service() {
         override fun onProviderDisabled(p: String) {}
     }
 
+    /** OverDrive-style fallback: if the callback is silent, read the last GPS fix. */
+    private val poll = object : Runnable {
+        override fun run() {
+            if (System.currentTimeMillis() - lastFixAt >= 3_000L) {
+                try {
+                    lm?.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { postFix(it) }
+                } catch (t: Throwable) {
+                    Log.w(TAG, "gps last: ${t.message}")
+                }
+            }
+            main.postDelayed(this, 3_000L)
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
-        startForeground(NOTE_ID, notification())
+        startFg()
         startGps()
         RecoverReceiver.schedule(applicationContext)
         io.execute { reviveCore() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(NOTE_ID, notification())
+        startFg()
         io.execute { reviveCore() }
         return START_STICKY
     }
 
     override fun onDestroy() {
+        main.removeCallbacks(poll)
         try { lm?.removeUpdates(listener) } catch (_: Throwable) {}
         io.shutdownNow()
         super.onDestroy()
+    }
+
+    private fun startFg() {
+        val n = notification()
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        } else startForeground(NOTE_ID, n)
     }
 
     private fun reviveCore() {
@@ -79,15 +107,19 @@ class KeeperService : Service() {
                 Log.w(TAG, "gps $p: ${t.message}")
             }
         }
+        main.removeCallbacks(poll)
+        main.postDelayed(poll, 3_000L)
     }
 
     private fun postFix(l: Location) {
         val now = System.currentTimeMillis()
+        lastFixAt = now
         if (now - lastPost < 900) return
         lastPost = now
         io.execute {
             try {
-                CoreControl(applicationContext).call(
+                val c = CoreControl(applicationContext)
+                val r = c.call(
                     "/api/location",
                     JSONObject()
                         .put("lat", l.latitude)
@@ -96,7 +128,14 @@ class KeeperService : Service() {
                         .put("acc", l.accuracy.toInt())
                         .put("at", if (l.time > 0) l.time else now),
                 )
-            } catch (_: Throwable) {}
+                val st = r?.optInt("_status") ?: 0
+                if (st == 401 || st == 403) {
+                    Log.w(TAG, "location post HTTP $st, refreshing token")
+                    c.refreshToken()
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "location post: ${t.message}")
+            }
         }
     }
 

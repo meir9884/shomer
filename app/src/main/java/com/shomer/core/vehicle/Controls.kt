@@ -77,6 +77,30 @@ class Controls(private val core: Core) {
         }
     }
 
+    /** OverDrive-style: if AC is asked while the car is off, wake and power on first (parked only). */
+    private fun wakeVehicleIfOff(): Result? {
+        if (livePower() == Power.ON) return null
+        val sample = core.readPowerCheck()
+        PowerRemote.refuseReason(sample, 0)?.let { return Result(false, it) }
+        if (sample!!.power == Power.OFF) {
+            CarHal.ensureAwake()
+            val now = System.currentTimeMillis()
+            if (!CarHal.powerOn(true, lastPowerOnAt, now)) return Result(false, "הרכב לא קיבל את פקודת ההדלקה")
+            lastPowerOnAt = now
+            val deadline = android.os.SystemClock.elapsedRealtime() + PowerRemote.VERIFY_MS
+            val seen = ArrayList<Int>()
+            while (android.os.SystemClock.elapsedRealtime() < deadline) {
+                CarHal.powerLevel()?.let { seen += it }
+                if (PowerRemote.confirmed(seen, true)) return null
+                try { Thread.sleep(250) } catch (_: InterruptedException) { break }
+            }
+            if (livePower() != Power.ON) return Result(false, PowerRemote.UNCONFIRMED_ON)
+        }
+        return requireCarOn()
+    }
+
+    private fun acAlreadyOn() = code(call(AC, "getAcStartState")) == 1
+
     /** Runs one action. [value] is the action's number (temperature, level, side…) where it has one. */
     fun run(action: String, value: Int = 0): Result {
         if (!action.startsWith("ac_")) return execute(action, value)
@@ -84,7 +108,7 @@ class Controls(private val core: Core) {
         return try {
             if (action != "ac_preset") execute(action, value)
             else {
-                requireCarOn()?.let { return it }
+                wakeVehicleIfOff()?.let { return it }
                 val applied = ClimatePreset.apply(value, {
                     val v = core.vehicle.value
                     !core.safeMode && livePower() == Power.ON && v.gear == Gear.P && v.speedKmh == 0
@@ -102,13 +126,15 @@ class Controls(private val core: Core) {
         return try {
             when (action) {
                 "ac_on" -> {
-                    requireCarOn()?.let { return it }
+                    wakeVehicleIfOff()?.let { return it }
                     // Keep the last confirmed set-point before start(), same order as the presets.
                     climate().optInt("setpoint", -1).takeIf { it in 17..33 }?.let { t ->
                         val unit = code(call(AC, "getTemperatureUnit")).takeIf { it != -99 } ?: 1
                         call(AC, "setAcTemperature", 0, t, 0, unit)
                     }
-                    val started = ok(call(AC, "start", 0), "המזגן הופעל")
+                    val raw = call(AC, "start", 0)
+                    val started = if (code(raw) != 0 && acAlreadyOn()) Result(true, "המזגן הופעל")
+                    else ok(raw, "המזגן הופעל")
                     if (!started.ok) started else confirmAc(wantOn = true, fallback = started.message)
                 }
                 "ac_off" -> {
@@ -154,7 +180,7 @@ class Controls(private val core: Core) {
                     if (r != null) Result(true, "תא המטען נפתח") else Result(false, "הרכב לא ענה")
                 }
                 "lock" -> confirmLock()
-                "unlock" -> if (CarHal.unlock()) Result(true, "הרכב נפתח") else Result(false, "הרכב לא נפתח")
+                "unlock" -> confirmUnlock()
                 "flash" -> if (CarHal.key(CarHal.KEY_FLASH)) Result(true, "האורות מהבהבים") else Result(false, "הרכב לא קיבל את הפקודה")
                 "find" -> if (CarHal.key(CarHal.KEY_FIND)) Result(true, "הרכב צופר ומהבהב") else Result(false, "הרכב לא קיבל את הפקודה")
                 "power_on" -> remotePower(wantOn = true)
@@ -168,15 +194,20 @@ class Controls(private val core: Core) {
     }
 
     private fun confirmLock(): Result {
-        if (!CarHal.lock()) {
-            val door = CarHal.driverDoor()
-            return if (door == 2) Result(true, "הרכב ננעל")
-            else Result(false, if (door == null) "הרכב לא קיבל את הפקודה" else "הפקודה נשלחה אבל הרכב לא ננעל")
-        }
+        if (CarHal.lock() && CarHal.driverDoor() == 2) return Result(true, "הרכב ננעל")
         return when (CarHal.driverDoor()) {
             2 -> Result(true, "הרכב ננעל")
             1 -> Result(false, "הפקודה נשלחה אבל הרכב לא ננעל")
-            else -> Result(true, "הרכב ננעל")
+            else -> Result(false, "הפקודה נשלחה אבל מצב הנעילה לא אומת")
+        }
+    }
+
+    private fun confirmUnlock(): Result {
+        if (CarHal.unlock() && CarHal.driverDoor() == 1) return Result(true, "הרכב נפתח")
+        return when (CarHal.driverDoor()) {
+            1 -> Result(true, "הרכב נפתח")
+            2 -> Result(false, "הפקודה נשלחה אבל הרכב לא נפתח")
+            else -> Result(false, "הפקודה נשלחה אבל מצב הנעילה לא אומת")
         }
     }
 
