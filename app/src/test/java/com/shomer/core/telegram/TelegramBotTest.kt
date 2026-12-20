@@ -12,7 +12,7 @@ class TelegramBotTest {
         val kb = TelegramUi.replyKeyboard()
         assertTrue(kb.getBoolean("resize_keyboard"))
         val rows = kb.getJSONArray("keyboard")
-        assertEquals(3, rows.length())
+        assertEquals(4, rows.length())
         assertEquals(TelegramUi.BTN_STATUS, rows.getJSONArray(0).getJSONObject(0).getString("text"))
         assertEquals(TelegramUi.BTN_PHOTO, rows.getJSONArray(0).getJSONObject(1).getString("text"))
         assertEquals(TelegramUi.BTN_LOCATION, rows.getJSONArray(0).getJSONObject(2).getString("text"))
@@ -22,6 +22,8 @@ class TelegramBotTest {
         assertEquals(TelegramUi.BTN_AC, rows.getJSONArray(2).getJSONObject(0).getString("text"))
         assertEquals(TelegramUi.BTN_SENTRY, rows.getJSONArray(2).getJSONObject(1).getString("text"))
         assertEquals(TelegramUi.BTN_SITE, rows.getJSONArray(2).getJSONObject(2).getString("text"))
+        assertEquals(TelegramUi.BTN_POWER_ON, rows.getJSONArray(3).getJSONObject(0).getString("text"))
+        assertEquals(TelegramUi.BTN_POWER_OFF, rows.getJSONArray(3).getJSONObject(1).getString("text"))
         for (r in 0 until rows.length()) {
             val n = rows.getJSONArray(r).length()
             assertTrue("row $r should have 2 or 3 buttons", n == 2 || n == 3)
@@ -38,6 +40,10 @@ class TelegramBotTest {
         assertEquals(TelegramUi.Action.AC_MENU, TelegramUi.route(TelegramUi.BTN_AC))
         assertEquals(TelegramUi.Action.SENTRY_MENU, TelegramUi.route(TelegramUi.BTN_SENTRY))
         assertEquals(TelegramUi.Action.SITE, TelegramUi.route(TelegramUi.BTN_SITE))
+        assertEquals(TelegramUi.Action.POWER_ON_ASK, TelegramUi.route(TelegramUi.BTN_POWER_ON))
+        assertEquals(TelegramUi.Action.POWER_OFF_ASK, TelegramUi.route(TelegramUi.BTN_POWER_OFF))
+        assertEquals(TelegramUi.Action.POWER_ON_ASK, TelegramUi.route("/power_on"))
+        assertEquals(TelegramUi.Action.POWER_OFF_ASK, TelegramUi.route("/power_off"))
         assertEquals(TelegramUi.Action.MENU, TelegramUi.route("/menu"))
         assertEquals(TelegramUi.Action.MENU, TelegramUi.route("/start"))
         assertEquals(TelegramUi.Action.STATUS, TelegramUi.route("/status"))
@@ -59,7 +65,7 @@ class TelegramBotTest {
         val arr = JSONArray(TelegramUi.myCommandsPayload())
         val names = (0 until arr.length()).map { arr.getJSONObject(it).getString("command") }
         assertEquals(
-            listOf("menu", "status", "photo", "location", "lock", "unlock", "sentry", "link"),
+            listOf("menu", "status", "photo", "location", "lock", "unlock", "sentry", "link", "power_on", "power_off"),
             names,
         )
         for (i in 0 until arr.length()) {
@@ -104,6 +110,24 @@ class TelegramBotTest {
         assertEquals(listOf("q3"), env.sink.answered)
     }
 
+    @Test fun powerOnAsksThenConfirmRunsPowerOn() {
+        val env = Env()
+        env.bot.onMessage(OWNER, TelegramUi.BTN_POWER_ON)
+        assertEquals(0, env.car.powerOns)
+        assertEquals("האם להדליק את הרכב מרחוק?", env.sink.texts.last().text)
+        env.bot.onCallback(OWNER, "qp", TelegramUi.CB_POWER_ON_YES, 11)
+        assertEquals(1, env.car.powerOns)
+        assertEquals("הרכב דולק", env.sink.edits.last().text)
+    }
+
+    @Test fun powerOffCancelDoesNotPowerOff() {
+        val env = Env()
+        env.bot.onMessage(OWNER, "/power_off")
+        env.bot.onCallback(OWNER, "qo", TelegramUi.CB_POWER_OFF_NO, 4)
+        assertEquals(0, env.car.powerOffs)
+        assertEquals("בוטל", env.sink.edits.last().text)
+    }
+
     @Test fun trunkCancelDoesNotOpen() {
         val env = Env()
         env.bot.onMessage(OWNER, TelegramUi.BTN_TRUNK)
@@ -127,10 +151,12 @@ class TelegramBotTest {
         val env = Env()
         env.bot.onCallback(STRANGER, "qx", TelegramUi.CB_UNLOCK_YES, 1)
         env.bot.onCallback(STRANGER, "qy", TelegramUi.CB_TRUNK_YES, 1)
+        env.bot.onCallback(STRANGER, "qz", TelegramUi.CB_POWER_ON_YES, 1)
         assertEquals(0, env.car.unlocks)
         assertEquals(0, env.car.trunks)
-        assertEquals(listOf("qx", "qy"), env.sink.answered)
-        assertEquals(listOf("לא מורשה", "לא מורשה"), env.sink.answerTexts)
+        assertEquals(0, env.car.powerOns)
+        assertEquals(listOf("qx", "qy", "qz"), env.sink.answered)
+        assertEquals(listOf("לא מורשה", "לא מורשה", "לא מורשה"), env.sink.answerTexts)
         assertTrue(env.sink.edits.isEmpty())
         assertTrue(env.sink.texts.isEmpty())
     }
@@ -205,6 +231,8 @@ class TelegramBotTest {
         var trunks = 0
         var acOns = 0
         var lastTemp = 0
+        var powerOns = 0
+        var powerOffs = 0
         var sentry: Boolean? = null
         var url: String? = null
         var fix: Triple<Double, Double, Long>? = null
@@ -218,6 +246,8 @@ class TelegramBotTest {
         override fun acOn(): String { acOns++; return "המזגן הופעל" }
         override fun acOff() = "המזגן כובה"
         override fun acTemp(c: Int): String { lastTemp = c; return "הטמפרטורה כוונה ל-$c°" }
+        override fun powerOn(): String { powerOns++; return "הרכב דולק" }
+        override fun powerOff(): String { powerOffs++; return "הרכב כבוי" }
         override fun sentryText() = "מצב שמירה: כבוי"
         override fun setSentry(on: Boolean): String { sentry = on; return if (on) "Sentry הופעל" else "Sentry כובה" }
         override fun remoteUrl() = url

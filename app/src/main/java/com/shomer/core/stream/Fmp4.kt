@@ -11,7 +11,9 @@ object Fmp4 {
     data class Sample(val data: ByteArray, val durationMs: Int, val keyframe: Boolean)
 
     fun initSegment(codec: Int, width: Int, height: Int, codecPrivate: ByteArray): ByteArray {
-        val config = if (codec == Wire.CODEC_HEVC) box("hvcC", codecPrivate) else box("avcC", codecPrivate)
+        // Live CSD is Annex-B (start codes). hvcC must be a HEVCDecoderConfigurationRecord, not those raw bytes.
+        val priv = if (codec == Wire.CODEC_HEVC) HevcConfig.decoderRecord(codecPrivate) else codecPrivate
+        val config = if (codec == Wire.CODEC_HEVC) box("hvcC", priv) else box("avcC", codecPrivate)
         val coding = if (codec == Wire.CODEC_HEVC) "hvc1" else "avc1"
         val sample = box(coding, visualHead(width, height), config)
         val stbl = box(

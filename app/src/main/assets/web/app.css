@@ -135,7 +135,11 @@ input.tm{width:104px;height:38px;margin:0;text-align:center;direction:ltr}
 #rUrl{font-size:12px;word-break:break-all;color:inherit}
 #rUrlBox{display:flex;align-items:center;gap:8px;justify-content:space-between}
 #rUrlBox .btn{flex:none;height:40px}
-.live{width:100%;aspect-ratio:4/3;border-radius:12px;border:1px solid var(--line);background:#0b0f17;margin-top:10px;display:block}
+.live-stage{position:relative;margin-top:10px}
+.live{width:100%;aspect-ratio:4/3;border-radius:12px;border:1px solid var(--line);background:#0b0f17;display:block}
+#liveVideo.live-direct{position:relative;z-index:1}
+#liveVideo.live-decode{position:absolute;inset:0;width:100%;height:100%;opacity:.02;pointer-events:none;z-index:0}
+#liveImg{margin:0}
 #liveCams{margin-top:8px}
 @media(min-width:900px){
   main{max-width:980px}
@@ -156,7 +160,8 @@ input.tm{width:104px;height:38px;margin:0;text-align:center;direction:ltr}
 .quickHead h2{margin:0}
 #powerNow{background:#eef6ff;color:#16487a;padding:5px 10px;border-radius:999px;font-size:13px}
 #car .grid2 .btn{padding:0 5px;min-width:0}
-#car [data-a="ac_on"],#car [data-a="lock"]{color:#0b6bcb;background:#eef6ff}
+#car [data-a].on{color:#0b6bcb;background:#eef6ff}
+#quickLive{font-weight:500;color:var(--ink)}
 #updateCard summary{font-weight:600;cursor:pointer}
 #updateCard input{padding:8px;font-size:14px;letter-spacing:0;direction:ltr}
 #apkProgress{width:100%;accent-color:#0b6bcb}

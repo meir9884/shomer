@@ -18,6 +18,8 @@ object TelegramUi {
     const val BTN_AC = "❄️ מזגן"
     const val BTN_SENTRY = "🛡️ מצב שמירה"
     const val BTN_SITE = "🌐 אתר הרכב"
+    const val BTN_POWER_ON = "הדלקת רכב"
+    const val BTN_POWER_OFF = "כיבוי רכב"
 
     const val CB_UNLOCK_YES = "unlock_yes"
     const val CB_UNLOCK_NO = "unlock_no"
@@ -28,6 +30,10 @@ object TelegramUi {
     const val CB_SENTRY_ON = "sentry_on"
     const val CB_SENTRY_OFF = "sentry_off"
     const val CB_AC_TEMP_PREFIX = "ac_t_"
+    const val CB_POWER_ON_YES = "power_on_yes"
+    const val CB_POWER_ON_NO = "power_on_no"
+    const val CB_POWER_OFF_YES = "power_off_yes"
+    const val CB_POWER_OFF_NO = "power_off_no"
 
     /** Common set-points inside BYD's 17–33 °C range. */
     val AC_TEMPS = intArrayOf(18, 20, 22, 24, 26)
@@ -36,6 +42,7 @@ object TelegramUi {
 
     enum class Action {
         MENU, STATUS, PHOTO, LOCATION, LOCK, UNLOCK_ASK, TRUNK_ASK, AC_MENU, SENTRY_MENU, SITE,
+        POWER_ON_ASK, POWER_OFF_ASK,
         FIND, SAVE, STOP, REMOTE_OFF, SENTRY_ON, SENTRY_OFF, AC_ON, AC_OFF, LINK, UNKNOWN
     }
 
@@ -43,7 +50,8 @@ object TelegramUi {
         .put("keyboard", JSONArray()
             .put(row(BTN_STATUS, BTN_PHOTO, BTN_LOCATION))
             .put(row(BTN_LOCK, BTN_UNLOCK, BTN_TRUNK))
-            .put(row(BTN_AC, BTN_SENTRY, BTN_SITE)))
+            .put(row(BTN_AC, BTN_SENTRY, BTN_SITE))
+            .put(row(BTN_POWER_ON, BTN_POWER_OFF)))
         .put("resize_keyboard", true)
         .put("is_persistent", true)
 
@@ -56,6 +64,8 @@ object TelegramUi {
         .put(cmd("unlock", "פתיחת הרכב"))
         .put(cmd("sentry", "מצב שמירה"))
         .put(cmd("link", "קישור הצ'אט עם קוד"))
+        .put(cmd("power_on", "הדלקת הרכב"))
+        .put(cmd("power_off", "כיבוי הרכב"))
 
     fun myCommandsPayload(): String = myCommands().toString()
 
@@ -73,6 +83,8 @@ object TelegramUi {
             BTN_AC -> return Action.AC_MENU
             BTN_SENTRY -> return Action.SENTRY_MENU
             BTN_SITE -> return Action.SITE
+            BTN_POWER_ON -> return Action.POWER_ON_ASK
+            BTN_POWER_OFF -> return Action.POWER_OFF_ASK
         }
         val cmd = raw.substringBefore(' ').substringBefore('@').lowercase()
         return when (cmd) {
@@ -94,6 +106,8 @@ object TelegramUi {
             "/sentry_off" -> Action.SENTRY_OFF
             "/ac_on" -> Action.AC_ON
             "/ac_off" -> Action.AC_OFF
+            "/power_on" -> Action.POWER_ON_ASK
+            "/power_off" -> Action.POWER_OFF_ASK
             "/link" -> Action.LINK
             else -> Action.UNKNOWN
         }
@@ -116,6 +130,14 @@ object TelegramUi {
 
     fun trunkConfirmKeyboard(): JSONObject = inline(
         row(cb("✅ כן, פתח", CB_TRUNK_YES), cb("❌ ביטול", CB_TRUNK_NO)),
+    )
+
+    fun powerOnConfirmKeyboard(): JSONObject = inline(
+        row(cb("✅ כן, הדלק", CB_POWER_ON_YES), cb("❌ ביטול", CB_POWER_ON_NO)),
+    )
+
+    fun powerOffConfirmKeyboard(): JSONObject = inline(
+        row(cb("✅ כן, כבה", CB_POWER_OFF_YES), cb("❌ ביטול", CB_POWER_OFF_NO)),
     )
 
     fun acKeyboard(): JSONObject {
