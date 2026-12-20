@@ -11,7 +11,7 @@ class ClimatePresetTest {
                 calls.add(a to v)
                 Controls.Result(true, "")
             }.ok)
-            assertEquals(listOf("ac_on" to 0, "ac_temp" to temp, "ac_fan" to fan), calls)
+            assertEquals(listOf("ac_temp" to temp, "ac_on" to 0, "ac_fan" to fan), calls)
         }
     }
 

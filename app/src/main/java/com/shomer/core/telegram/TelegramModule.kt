@@ -111,6 +111,8 @@ class TelegramModule : Module, Notifier {
             try { core.activity.append("control", "telegram", detail = res.message, ok = res.ok) } catch (_: Throwable) {}
             return res.message
         }
+        override fun powerOn() = tgControl("power_on")
+        override fun powerOff() = tgControl("power_off")
         override fun sentryText(): String {
             val rec = core.recorder ?: return "מצב שמירה: ההקלטה לא פעילה"
             return "מצב שמירה: ${rec.sentryState}"

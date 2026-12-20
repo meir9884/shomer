@@ -92,9 +92,11 @@
           <button type="button" data-c="left">שמאל</button>
           <button type="button" data-c="right">ימין</button>
         </div>
-        <canvas id="liveView" class="live"></canvas>
-        <video id="liveVideo" playsinline muted hidden></video>
-        <img id="liveImg" alt="מבט חי מהמצלמות" hidden>
+        <div class="live-stage">
+          <canvas id="liveView" class="live"></canvas>
+          <video id="liveVideo" class="live live-decode" playsinline webkit-playsinline muted autoplay disableRemotePlayback></video>
+          <img id="liveImg" class="live" alt="מבט חי מהמצלמות" hidden>
+        </div>
         <div class="row"><span>זום</span><input type="range" id="liveZoom" min="100" max="250" value="100" dir="ltr"></div>
         <div class="row"><span>יישור עין-דג</span><input type="range" id="liveDewarp" min="0" max="100" value="0" dir="ltr"></div>
         <p class="foot" id="liveAt"></p>
@@ -114,6 +116,7 @@
 
     <div class="panel glass" id="car">
       <div class="quickHead"><h2>שליטה מהירה</h2><span id="powerNow" role="status">ממתין לרכב</span></div>
+      <p class="sec" id="quickLive" role="status">ממתין למצב הרכב</p>
       <p class="sec" id="lockState">—</p>
       <div class="grid2">
         <button class="btn" type="button" data-a="lock">נעילה</button>
@@ -124,6 +127,10 @@
       <div class="grid2">
         <button class="btn" data-a="ac_on" type="button">הפעלת מזגן</button>
         <button class="btn" data-a="ac_off" type="button">כיבוי מזגן</button>
+      </div>
+      <div class="grid2">
+        <button class="btn" type="button" data-a="power_on" data-confirm="להדליק את הרכב מרחוק? ודאו שהרכב בחניה.">הדלקת רכב</button>
+        <button class="btn" type="button" data-a="power_off" data-confirm="לכבות את הרכב מרחוק? ודאו שאין איש ברכב ושאין נסיעה.">כיבוי רכב</button>
       </div>
       <p id="quickResult" class="sec" role="status" hidden></p>
       <details class="adv" id="powerTest">
@@ -300,7 +307,7 @@
     </div>
 
     <details class="panel glass" id="updateCard">
-      <summary>עדכון Shomer · <b dir="ltr">0.20.0</b></summary>
+      <summary>עדכון Shomer · <b dir="ltr">0.21.0</b></summary>
       <p class="sec">בחרו קובץ APK שחולץ מההורדה של GitHub. השאירו את הדף פתוח ואת הרכב דולק ב־P. לבדיקת החתימה והמשך ההתקנה לחצו על ״עדכון גרסה״ במסך הרכב.</p>
       <input type="file" id="apkFile" aria-label="קובץ עדכון" accept=".apk,application/vnd.android.package-archive">
       <progress id="apkProgress" max="100" value="0" hidden></progress>

@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const STATE = {RUNNING:'פועל', STARTING:'מופעל…', WAITING_RETRY:'ממתין לניסיון חוזר', FAILED_OFF:'כבוי אחרי תקלות', DISABLED:'כבוי', OFF:'כבוי'};
 const NAMES = {vehicle:'נתוני רכב', health:'שומר בריאות', web:'דשבורד', recorder:'הקלטה ומצלמות', location:'מיקום', access:'קרבה ונעילה', remote:'גישה מרחוק', relay:'ריליי', telegram:'טלגרם', trips:'נסיעות', auto:'אוטומציות', parked:'רשת בחניה'};
 const POWER = {ON:'דולק', ACCESSORY:'אביזרים', OFF:'כבוי', UNKNOWN:'לא ידוע'};
-let rec = null, timer = 0, hintT = 0, painting = false;
+let rec = null, timer = 0, hintT = 0, painting = false, lastVehicle = null;
 
 async function api(path, body) {
   const r = await fetch(path, body ? {method:'POST', headers:{'Content-Type':'application/json','x-shomer-req':'1'}, body:JSON.stringify(body)} : {});
@@ -36,6 +36,8 @@ function render(s) {
   $('sub').textContent = 'מחובר · גרסה ' + s.version;
   $('safe').hidden = !s.safeMode;
   const v = s.vehicle, h = s.health;
+  lastVehicle = v;
+  window.paintQuickLive && window.paintQuickLive();
   $('powerNow').textContent = (POWER[v.power] || 'מצב לא ידוע') + ' · ' + v.gear + ' · ' + new Date().toLocaleTimeString('he-IL');
   $('state').textContent = s.safeMode ? 'מצב בטוח' : (s.recorder ? 'פועל ומקליט' : 'פועל');
   $('drive').textContent = (POWER[v.power] || v.power) + ' · ' + v.gear + ' · ' + v.speed + ' קמ״ש';
@@ -77,6 +79,7 @@ async function poll() {
     const s = await api('/api/status');
     if (s._status === 401) { show('login'); return; }
     render(s);
+    window.refreshClimate && window.refreshClimate();
   } catch (e) { $('powerNow').textContent = 'אין חיבור'; $('lockState').textContent = 'מצב נעילה לא ידוע'; $('sub').textContent = 'החיבור לרכב נותק, מנסה שוב…'; }
   timer = setTimeout(poll, 3000);
 }
@@ -262,7 +265,7 @@ $('pDel').addEventListener('click', () => { if (confirm('למחוק את הקל�
 {
 const $ = id => document.getElementById(id);
 const {api, hint} = window.shomerUI;
-let temp = 22;
+let temp = 22, lastClimate = null;
 window.b64url = b64url;
 window.unb64url = unb64url;
 function b64url(buf) {
@@ -306,6 +309,28 @@ async function control(action, value) {
   return {ok: r.ok && j.ok === true, message};
 }
 let tT = 0, readId = 0, busy = false;
+function paintQuickLive() {
+  const v = lastVehicle;
+  const j = lastClimate;
+  const power = v ? (v.on ? 'רכב דולק' : (v.power === 'ACCESSORY' ? 'מצב אביזרים' : v.power === 'OFF' ? 'רכב כבוי' : 'מצב לא ידוע')) : 'מצב לא ידוע';
+  const lock = !j || j.locked === undefined ? 'נעילה לא ידועה' : j.locked ? 'נעול' : 'לא נעול';
+  let ac = 'מזגן לא ידוע';
+  if (j && j.acOn === true) ac = 'מזגן פועל' + (j.setpoint ? ' · ' + j.setpoint + '°' : '') + (j.fan != null ? ' · מאוורר ' + j.fan : '');
+  else if (j && j.acOn === false) ac = 'מזגן כבוי';
+  $('quickLive').textContent = power + ' · ' + lock + ' · ' + ac;
+  document.querySelectorAll('#car [data-a="ac_on"]').forEach(b => b.classList.toggle('on', !!(j && j.acOn === true)));
+  document.querySelectorAll('#car [data-a="lock"]').forEach(b => b.classList.toggle('on', !!(j && j.locked === true)));
+  document.querySelectorAll('#car [data-a="power_on"]').forEach(b => b.classList.toggle('on', !!(v && v.on === true)));
+}
+window.paintQuickLive = paintQuickLive;
+function paintSeats(j) {
+  const map = {seat_heat_driver: j.heatDriver, seat_heat_passenger: j.heatPassenger, seat_vent_driver: j.ventDriver, seat_vent_passenger: j.ventPassenger};
+  document.querySelectorAll('#car [data-seat]').forEach(seg => {
+    const v = map[seg.dataset.seat];
+    seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(v != null && +b.dataset.v === v)));
+  });
+  if (j.wheelHeat !== undefined) $('wheelHeat').checked = !!j.wheelHeat;
+}
 async function climate() {
   if (busy || tT) return;
   const id = ++readId;
@@ -313,18 +338,23 @@ async function climate() {
     const j = await api('/api/climate');
     if (id !== readId) return;
     if (j._status !== 200) throw Error();
+    lastClimate = j;
     if (j.setpoint) temp = j.setpoint;
     $('tVal').textContent = j.setpoint ? temp + '°' : '?';
     $('climState').textContent = 'מזגן · ' + (j.acOn === undefined ? 'לא ידוע' : j.acOn ? 'פועל' : 'כבוי') +
       (j.fan != null ? ' · מאוורר ' + j.fan : '') + ' · ' + clock(Date.now());
     $('lockState').textContent = 'דלת הנהג · ' + (j.locked === undefined ? 'לא ידוע' : j.locked ? 'נעולה' : 'לא נעולה') + ' · ' + clock(Date.now());
     $('fanLevels').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(+b.textContent === j.fan)));
+    paintSeats(j);
+    paintQuickLive();
   } catch {
     if (id !== readId) return;
+    lastClimate = null;
     $('climState').textContent = 'אין נתוני מיזוג עדכניים';
     $('lockState').textContent = 'מצב הדלתות אינו ידוע';
     $('tVal').textContent = '?';
     $('fanLevels').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed','false'));
+    paintQuickLive();
   }
 }
 const climateButtons = '#prep button,#fanLevels button,#tPlus,#tMinus,#climRefresh,#car [data-a^="ac_"]';
@@ -332,7 +362,7 @@ async function issue(action, value, button) {
   const ac = action.startsWith('ac_');
   const status = $('prepFeedback');
   if (ac) {
-    if (busy) return false;
+    if (busy) return {ok: false, message: 'פעולת מיזוג כבר מתבצעת'};
     busy = true;
     clearTimeout(tT); tT = 0; ++readId;
     document.querySelectorAll(climateButtons).forEach(b => b.disabled = true);
@@ -342,18 +372,19 @@ async function issue(action, value, button) {
   try {
     const result = await control(action, value);
     if (ac) status.textContent = result.message;
-    return result.ok;
+    return result;
   } catch {
     const msg = 'החיבור נותק. יש לבדוק את מצב הרכב לפני ניסיון נוסף';
     hint(msg);
     if (ac) status.textContent = msg;
-    return false;
+    return {ok: false, message: msg};
   } finally {
     button?.removeAttribute('aria-busy');
     if (ac) {
       busy = false;
       document.querySelectorAll(climateButtons).forEach(b => b.disabled = false);
     }
+    climate();
     setTimeout(climate, 1500);
   }
 }
@@ -369,9 +400,10 @@ document.querySelectorAll('#car [data-a]').forEach(b => b.addEventListener('clic
   line.hidden = false;
   line.textContent = 'ממתין לרכב…';
   buttons.forEach(x => x.disabled = true);
-  issue(key, 0, b).then(ok => {
+  issue(key, 0, b).then(result => {
     buttons.forEach(x => x.disabled = false);
-    line.textContent = (ok ? 'הפקודה התקבלה' : 'לא התקבל אישור') + ' · ' + clock(Date.now());
+    line.textContent = ((result && result.message) || 'לא התקבל אישור מהרכב') + ' · ' + clock(Date.now());
+    climate();
   });
 }));
 function setTemp(d) {
@@ -386,16 +418,15 @@ $('tPlus').onclick = () => setTemp(1);
 document.querySelectorAll('#car [data-seat]').forEach(seg => seg.querySelectorAll('button').forEach(b => b.onclick = async () => {
   const buttons = seg.querySelectorAll('button');
   buttons.forEach(x => x.disabled = true);
-  const ok = await issue(seg.dataset.seat, +b.dataset.v, b);
-  buttons.forEach(x => {
-    x.disabled = false;
-    x.setAttribute('aria-pressed', String(ok && x === b));
-  });
+  await issue(seg.dataset.seat, +b.dataset.v, b);
+  buttons.forEach(x => { x.disabled = false; });
+  climate();
 }));
 $('wheelHeat').onchange = async e => {
   const input = e.target;
   input.disabled = true;
-  if (!await issue('wheel_heat', +input.checked)) input.checked = !input.checked;
+  const heat = await issue('wheel_heat', +input.checked);
+  if (!heat || !heat.ok) input.checked = !input.checked;
   input.disabled = false;
 };
 function clock(ms) {

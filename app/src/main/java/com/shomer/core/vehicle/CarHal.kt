@@ -16,8 +16,10 @@ import com.shomer.core.Log
 object CarHal {
     private const val TAG = "CarHal"
 
+    const val KEY_POWER_ON = 1
     const val KEY_UNLOCK = 5
     const val KEY_LOCK = 7
+    const val KEY_POWER_OFF = 9
     const val KEY_FIND = 10
     const val KEY_FLASH = 22
 
@@ -147,7 +149,37 @@ object CarHal {
         return a || b
     }
 
-    fun lock(): Boolean { ensureAwake(); return key(KEY_LOCK) }
+    /** Power level from bodywork: 0 off, 1 accessory, 2/3 on. Null when the HAL does not answer. */
+    fun powerLevel(): Int? = getInt(BODY, "getPowerLevel")
+
+    fun lock(): Boolean {
+        ensureAwake()
+        if (!key(KEY_LOCK)) return false
+        if (driverDoor() == null) return true
+        repeat(12) { Thread.sleep(250); if (driverDoor() == 2) return true }
+        Log.w(TAG, "lock accepted but the door still reads unlocked, sending again")
+        if (!key(KEY_LOCK)) return false
+        repeat(12) { Thread.sleep(250); if (driverDoor() == 2) return true }
+        return false
+    }
+
+    /**
+     * Remote power-on. BYD ignores code 1 until it has seen code 9, so a confirmed-off car
+     * gets power-off, 2 s, then power-on — unless we already did that in the last 60 s.
+     */
+    fun powerOn(carOff: Boolean, lastOnAt: Long, now: Long = System.currentTimeMillis()): Boolean {
+        ensureAwake()
+        if (PowerRemote.needsPreOff(carOff, lastOnAt, now)) {
+            key(KEY_POWER_OFF)
+            Thread.sleep(PowerRemote.PRE_OFF_WAIT_MS)
+        }
+        return key(KEY_POWER_ON)
+    }
+
+    fun powerOff(): Boolean {
+        ensureAwake()
+        return key(KEY_POWER_OFF)
+    }
 
     /** Unlock is two frames 500 ms apart; with a door reading, checked and sent once more if still locked. */
     fun unlock(): Boolean {

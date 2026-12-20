@@ -3,51 +3,148 @@ const Live = (() => {
   const LENS = { f: 350.6593, cx: 636.3759, cy: 497.4888, k1: 1.900855, k2: -1.335138 };
   // Recorded grid (canvas y down): front, rear / left, right — same as the clip player.
   const TILE = { front: [0, 0], rear: [1, 0], left: [0, 1], right: [1, 1] };
-  let ws = null, cam = "all", source = null, media = null, mime = "", usingVideo = false, snapT = 0, raf = 0;
+  const CODECS = [
+    'video/mp4; codecs="hvc1.1.6.L120.90"',
+    'video/mp4; codecs="hvc1.1.6.L93.B0"',
+    'video/mp4; codecs="hvc1"',
+  ];
+  let ws = null, cam = "all", source = null, media = null, mime = "", usingVideo = false, usingSnap = false;
+  let snapT = 0, raf = 0, watchT = 0, gotFrame = false, opened = false;
 
   function url() {
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     return proto + "//" + location.host + "/api/live";
   }
 
+  function status(t) {
+    const el = document.getElementById("liveAt");
+    if (el) el.textContent = t;
+  }
+
+  function mediaCtor() {
+    return window.MediaSource || window.ManagedMediaSource || null;
+  }
+
+  function pickMime(codec) {
+    const MS = mediaCtor();
+    if (!MS) return "";
+    const list = codec === 2 ? CODECS : ['video/mp4; codecs="avc1.640028"', 'video/mp4; codecs="avc1"'];
+    for (const m of list) {
+      try { if (MS.isTypeSupported(m)) return m; } catch (e) {}
+    }
+    return "";
+  }
+
+  function videoEl() {
+    return document.getElementById("liveVideo");
+  }
+
+  function prepareVideo(video) {
+    video.playsInline = true;
+    video.setAttribute("playsinline", "");
+    video.setAttribute("webkit-playsinline", "");
+    video.muted = true;
+    video.autoplay = true;
+    video.disableRemotePlayback = true;
+    video.controls = false;
+    video.hidden = false;
+    video.removeAttribute("hidden");
+  }
+
+  function simpleView() {
+    const zoom = Number(document.getElementById("liveZoom").value) / 100;
+    const dewarp = Number(document.getElementById("liveDewarp").value);
+    return cam === "all" && zoom <= 1.001 && dewarp < 2;
+  }
+
+  function layout() {
+    const video = videoEl();
+    const canvas = document.getElementById("liveView");
+    const img = document.getElementById("liveImg");
+    const direct = usingVideo && gotFrame && simpleView() && !usingSnap;
+    const snapDirect = usingSnap && simpleView();
+    if (video) {
+      video.classList.toggle("live-direct", direct);
+      video.classList.toggle("live-decode", usingVideo && !direct);
+    }
+    if (canvas) canvas.hidden = direct || snapDirect;
+    if (img) img.hidden = !snapDirect;
+  }
+
   function open() {
     close();
+    opened = true;
+    gotFrame = false;
+    usingSnap = false;
+    status("מתחבר לשידור…");
+    const video = videoEl();
+    if (video) {
+      prepareVideo(video);
+      video.onerror = () => fail("שגיאה בנגן הווידאו");
+    }
     try {
       ws = new WebSocket(url());
       ws.binaryType = "arraybuffer";
       ws.onmessage = (ev) => onPacket(ev.data);
-      ws.onerror = () => fallback();
-      ws.onclose = () => { ws = null; if (!document.getElementById("tab-live").hidden) fallback(); };
-    } catch (e) { fallback(); }
+      ws.onerror = () => fail("החיבור לשידור נכשל");
+      ws.onclose = () => { ws = null; if (opened && !document.getElementById("tab-live").hidden) fail("השידור נותק"); };
+    } catch (e) { fail("לא ניתן לפתוח שידור"); }
+    watchT = setTimeout(() => { if (opened && !gotFrame) fail("אין תמונה מהשידור"); }, 3000);
     paintLoop();
   }
 
   function close() {
+    opened = false;
     clearTimeout(snapT);
+    clearTimeout(watchT);
     cancelAnimationFrame(raf);
-    if (ws) { ws.onclose = null; ws.close(); ws = null; }
-    media = null; usingVideo = false; source = null;
-    const v = document.getElementById("liveVideo");
-    if (v) { v.pause(); v.removeAttribute("src"); }
+    if (ws) { ws.onclose = null; ws.onerror = null; ws.close(); ws = null; }
+    media = null; usingVideo = false; usingSnap = false; source = null; gotFrame = false;
+    const v = videoEl();
+    if (v) { v.onerror = null; v.pause(); v.removeAttribute("src"); v.load(); }
+    const img = document.getElementById("liveImg");
+    if (img) { img.hidden = true; img.removeAttribute("src"); }
+  }
+
+  function fail(why) {
+    if (!opened) return;
+    if (usingSnap) { status(why); return; }
+    status(why + " · עוברים לתמונות");
+    fallback();
   }
 
   function fallback() {
-    if (usingVideo) return;
+    if (!opened) return;
+    usingVideo = false;
+    usingSnap = true;
+    gotFrame = false;
+    clearTimeout(watchT);
+    if (ws) { ws.onclose = null; ws.close(); ws = null; }
+    const v = videoEl();
+    if (v) { v.pause(); v.removeAttribute("src"); }
     snap();
   }
 
   function snap() {
-    if (document.getElementById("tab-live").hidden || document.hidden) return;
+    if (!opened || document.getElementById("tab-live").hidden || document.hidden) return;
+    const imgEl = document.getElementById("liveImg");
     const img = new Image();
     img.onload = () => {
       source = img;
-      document.getElementById("liveAt").textContent = new Date().toLocaleTimeString("he-IL") + " · תמונה";
+      gotFrame = true;
+      usingSnap = true;
+      if (imgEl && simpleView()) {
+        imgEl.src = img.src;
+        imgEl.hidden = false;
+      }
+      status("שידור חי · תמונות (רענון אוטומטי)");
+      layout();
       paint();
-      snapT = setTimeout(snap, 2000);
+      snapT = setTimeout(snap, 1200);
     };
     img.onerror = () => {
-      document.getElementById("liveAt").textContent = "המצלמות לא פעילות עכשיו";
-      snapT = setTimeout(snap, 5000);
+      status("המצלמות לא פעילות עכשיו");
+      snapT = setTimeout(snap, 1500);
     };
     img.src = "/api/snapshot?t=" + Date.now();
   }
@@ -61,30 +158,36 @@ const Live = (() => {
     const len = view.getUint32(12, true);
     const payload = new Uint8Array(buf, 16, Math.min(len, buf.byteLength - 16));
     if (type !== 2) return;
-    clearTimeout(snapT);
     appendMp4(payload, flags, codec);
   }
 
   function appendMp4(bytes, flags, codec) {
-    const next = codec === 2 ? 'video/mp4; codecs="hvc1.1.6.L120.90"' : 'video/mp4; codecs="avc1.640028"';
-    const video = document.getElementById("liveVideo");
-    if (!window.MediaSource || !MediaSource.isTypeSupported(next)) {
-      document.getElementById("liveAt").textContent = "הדפדפן לא מנגן HEVC חי — עוברים לתמונות";
-      fallback();
+    const next = pickMime(codec);
+    const video = videoEl();
+    const MS = mediaCtor();
+    if (!MS || !next || !video) {
+      fail("הדפדפן לא מנגן HEVC חי");
       return;
     }
     if (!media || mime !== next) {
       mime = next;
-      media = new MediaSource();
+      media = new MS();
+      prepareVideo(video);
       video.src = URL.createObjectURL(media);
       usingVideo = true;
+      usingSnap = false;
       media.addEventListener("sourceopen", () => {
-        const sb = media.addSourceBuffer(next);
-        sb.mode = "segments";
-        media._sb = sb;
-        media._q = [bytes];
-        pump();
+        try {
+          const sb = media.addSourceBuffer(next);
+          sb.mode = "segments";
+          sb.addEventListener("error", () => fail("שגיאה במאגר הווידאו"));
+          media._sb = sb;
+          media._q = [bytes];
+          pump();
+        } catch (e) { fail("הדפדפן סירב לנגן את השידור"); }
       }, { once: true });
+      media.addEventListener("sourceclose", () => { if (opened && !gotFrame) fail("השידור נסגר"); });
+      video.play().catch(() => {});
       return;
     }
     (media._q = media._q || []).push(bytes);
@@ -94,24 +197,37 @@ const Live = (() => {
   function pump() {
     const sb = media && media._sb;
     if (!sb || sb.updating || !media._q || !media._q.length) return;
-    try { sb.appendBuffer(media._q.shift()); } catch { fallback(); }
+    try { sb.appendBuffer(media._q.shift()); } catch { fail("הוספת פריים נכשלה"); }
     sb.onupdateend = pump;
-    const video = document.getElementById("liveVideo");
-    if (video.paused) video.play().catch(() => {});
-    document.getElementById("liveAt").textContent = "חי";
+    const video = videoEl();
+    if (video && video.paused) video.play().catch(() => {});
+  }
+
+  function markVideoFrame() {
+    const v = videoEl();
+    if (!v || v.readyState < 2 || !(v.videoWidth > 0)) return false;
+    source = v;
+    if (!gotFrame) {
+      gotFrame = true;
+      clearTimeout(watchT);
+      status("שידור חי · וידאו");
+    }
+    layout();
+    return true;
   }
 
   function paintLoop() {
     raf = requestAnimationFrame(paintLoop);
-    if (usingVideo) {
-      const v = document.getElementById("liveVideo");
-      if (v.readyState >= 2) { source = v; paint(); }
-    }
+    if (usingVideo && markVideoFrame()) paint();
   }
 
   function paint() {
     if (!source) return;
+    layout();
+    if (usingVideo && simpleView() && gotFrame && !usingSnap) return;
+    if (usingSnap && simpleView()) return;
     const canvas = document.getElementById("liveView");
+    if (!canvas || canvas.hidden) return;
     const w = canvas.clientWidth || 640;
     const h = canvas.clientHeight || 480;
     if (canvas.width !== w) { canvas.width = w; canvas.height = h; }
@@ -178,10 +294,11 @@ const Live = (() => {
     if (!btn) return;
     cam = btn.dataset.c;
     document.querySelectorAll("#liveCams button").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+    layout();
     paint();
   };
-  document.getElementById("liveDewarp").oninput = paint;
-  document.getElementById("liveZoom").oninput = paint;
+  document.getElementById("liveDewarp").oninput = () => { layout(); paint(); };
+  document.getElementById("liveZoom").oninput = () => { layout(); paint(); };
 
   return { open, close };
 })();

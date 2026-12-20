@@ -184,6 +184,8 @@ class CloudflareRemoteTest {
         override fun acOn() = ""
         override fun acOff() = ""
         override fun acTemp(c: Int) = ""
+        override fun powerOn() = ""
+        override fun powerOff() = ""
         override fun sentryText() = ""
         override fun setSentry(on: Boolean) = ""
         override fun remoteUrl() = url

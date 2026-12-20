@@ -11,6 +11,7 @@ import org.json.JSONObject
  * Safety:
  * - Only a fixed list of actions, each with a checked value range.
  * - Anything that moves (windows, mirrors, tailgate) only in P at 0 km/h.
+ * - Power on/off only when the car is confirmed off, or on in P at 0 km/h with a fresh reading.
  * - Every call has a deadline (BYD's HAL can hang) and is logged.
  * BYD's return codes: 0 ok, 1 failed, 2 timeout, 3 busy, 4 invalid value.
  */
@@ -20,6 +21,7 @@ class Controls(private val core: Core) {
 
     private val climateBusy = java.util.concurrent.atomic.AtomicBoolean()
     private val devices = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    @Volatile private var lastPowerOnAt = 0L
 
     private fun device(cls: String): Any? = devices[cls] ?: run {
         try {
@@ -28,11 +30,19 @@ class Controls(private val core: Core) {
         } catch (t: Throwable) { Log.w(TAG, "no $cls: ${t.message}"); null }
     }
 
-    private fun call(cls: String, method: String, vararg args: Int): Any? {
+    private fun invoke(cls: String, method: String, vararg args: Int): Any? {
         val d = device(cls) ?: return null
         val m = d.javaClass.methods.firstOrNull { it.name == method && it.parameterTypes.size == args.size &&
             it.parameterTypes.all { p -> p == Int::class.javaPrimitiveType } } ?: return null
         return com.shomer.core.Deadline.run(3, "control-$method") { m.invoke(d, *args.toTypedArray()) }
+    }
+
+    /** BYD code 3 is busy: wait half a second and try once more. */
+    private fun call(cls: String, method: String, vararg args: Int): Any? {
+        val first = invoke(cls, method, *args)
+        if (code(first) != 3) return first
+        try { Thread.sleep(500) } catch (_: InterruptedException) { return first }
+        return invoke(cls, method, *args)
     }
 
     private fun code(r: Any?) = (r as? Int) ?: -99
@@ -51,16 +61,36 @@ class Controls(private val core: Core) {
         return v.speedKmh == 0 && (v.gear == Gear.P || !v.power.on)
     }
 
+    private fun livePower(): Power {
+        val level = CarHal.powerLevel()
+        if (level != null) return Power.of(level)
+        return core.vehicle.value.power
+    }
+
+    /** AC start/stop/presets need the car actually on. Off or unreadable is refused in Hebrew. */
+    private fun requireCarOn(): Result? {
+        val p = livePower()
+        return when {
+            p == Power.ON -> null
+            p == Power.OFF || p == Power.ACCESSORY -> Result(false, "הרכב כבוי — הדלק קודם את הרכב מרחוק")
+            else -> Result(false, "לא ניתן לקרוא את מצב הרכב")
+        }
+    }
+
     /** Runs one action. [value] is the action's number (temperature, level, side…) where it has one. */
     fun run(action: String, value: Int = 0): Result {
         if (!action.startsWith("ac_")) return execute(action, value)
         if (!climateBusy.compareAndSet(false, true)) return Result(false, "פעולת מיזוג כבר מתבצעת")
         return try {
             if (action != "ac_preset") execute(action, value)
-            else ClimatePreset.apply(value, {
-                val v = core.vehicle.value
-                !core.safeMode && v.power == Power.ON && v.gear == Gear.P && v.speedKmh == 0
-            }, ::execute)
+            else {
+                requireCarOn()?.let { return it }
+                val applied = ClimatePreset.apply(value, {
+                    val v = core.vehicle.value
+                    !core.safeMode && livePower() == Power.ON && v.gear == Gear.P && v.speedKmh == 0
+                }, ::execute)
+                if (!applied.ok) applied else confirmAc(wantOn = true, fallback = applied.message)
+            }
         } finally { climateBusy.set(false) }
     }
 
@@ -71,14 +101,32 @@ class Controls(private val core: Core) {
         if (moving && !parkedStill()) return Result(false, "רק כשהרכב בחניה (P) ועומד")
         return try {
             when (action) {
-                "ac_on" -> ok(call(AC, "start", 0), "המזגן הופעל")
-                "ac_off" -> ok(call(AC, "stop", 0), "המזגן כובה")
+                "ac_on" -> {
+                    requireCarOn()?.let { return it }
+                    // Keep the last confirmed set-point before start(), same order as the presets.
+                    climate().optInt("setpoint", -1).takeIf { it in 17..33 }?.let { t ->
+                        val unit = code(call(AC, "getTemperatureUnit")).takeIf { it != -99 } ?: 1
+                        call(AC, "setAcTemperature", 0, t, 0, unit)
+                    }
+                    val started = ok(call(AC, "start", 0), "המזגן הופעל")
+                    if (!started.ok) started else confirmAc(wantOn = true, fallback = started.message)
+                }
+                "ac_off" -> {
+                    requireCarOn()?.let { return it }
+                    val stopped = ok(call(AC, "stop", 0), "המזגן כובה")
+                    if (!stopped.ok) stopped else confirmAc(wantOn = false, fallback = stopped.message)
+                }
                 "ac_temp" -> {
                     if (value !in 17..33) return Result(false, "טמפרטורה בין 17 ל-33")
                     val unit = code(call(AC, "getTemperatureUnit")).takeIf { it != -99 } ?: 1
-                    ok(call(AC, "setAcTemperature", 0, value, 0, unit), "הטמפרטורה כוונה ל-$value°")
+                    val set = ok(call(AC, "setAcTemperature", 0, value, 0, unit), "הטמפרטורה כוונה ל-$value°")
+                    if (!set.ok) set else confirmTemp(value, set.message)
                 }
-                "ac_fan" -> if (value !in 1..7) Result(false, "מהירות 1 עד 7") else ok(call(AC, "setAcWindLevel", 0, value), "מהירות מאוורר $value")
+                "ac_fan" -> {
+                    if (value !in 1..7) return Result(false, "מהירות 1 עד 7")
+                    val set = ok(call(AC, "setAcWindLevel", 0, value), "מהירות מאוורר $value")
+                    if (!set.ok) set else confirmFan(value, set.message)
+                }
                 "seat_heat_driver", "seat_heat_passenger" -> {
                     if (value !in 0..2) return Result(false, "רמה 0 עד 2")
                     val pos = if (action.endsWith("driver")) 1 else 2
@@ -105,15 +153,114 @@ class Controls(private val core: Core) {
                     val r = call(SETTING, "voiceCtlBackDoor", 1)
                     if (r != null) Result(true, "תא המטען נפתח") else Result(false, "הרכב לא ענה")
                 }
-                "lock" -> if (CarHal.lock()) Result(true, "הרכב ננעל") else Result(false, "הרכב לא קיבל את הפקודה")
+                "lock" -> confirmLock()
                 "unlock" -> if (CarHal.unlock()) Result(true, "הרכב נפתח") else Result(false, "הרכב לא נפתח")
                 "flash" -> if (CarHal.key(CarHal.KEY_FLASH)) Result(true, "האורות מהבהבים") else Result(false, "הרכב לא קיבל את הפקודה")
                 "find" -> if (CarHal.key(CarHal.KEY_FIND)) Result(true, "הרכב צופר ומהבהב") else Result(false, "הרכב לא קיבל את הפקודה")
+                "power_on" -> remotePower(wantOn = true)
+                "power_off" -> remotePower(wantOn = false)
                 else -> Result(false, "פעולה לא מוכרת")
             }
         } catch (t: Throwable) {
             Log.w(TAG, "control $action failed: ${t.message}")
             Result(false, "שגיאה: ${t.message?.take(40)}")
+        }
+    }
+
+    private fun confirmLock(): Result {
+        if (!CarHal.lock()) {
+            val door = CarHal.driverDoor()
+            return if (door == 2) Result(true, "הרכב ננעל")
+            else Result(false, if (door == null) "הרכב לא קיבל את הפקודה" else "הפקודה נשלחה אבל הרכב לא ננעל")
+        }
+        return when (CarHal.driverDoor()) {
+            2 -> Result(true, "הרכב ננעל")
+            1 -> Result(false, "הפקודה נשלחה אבל הרכב לא ננעל")
+            else -> Result(true, "הרכב ננעל")
+        }
+    }
+
+    private fun remotePower(wantOn: Boolean): Result {
+        if (core.safeMode) return Result(false, "מצב בטוח: אין שליטה מרחוק")
+        // readPowerCheck itself refuses a sample older than 1.5 s; a returned sample is fresh.
+        val sample = core.readPowerCheck()
+        PowerRemote.refuseReason(sample, 0)?.let { return Result(false, it) }
+        val sent = if (wantOn) {
+            val now = System.currentTimeMillis()
+            val ok = CarHal.powerOn(sample!!.power == Power.OFF, lastPowerOnAt, now)
+            lastPowerOnAt = now
+            ok
+        } else CarHal.powerOff()
+        if (!sent) return Result(false, "הרכב לא קיבל את הפקודה")
+        return verifyPower(wantOn)
+    }
+
+    /** Two consecutive matching power-level reads within 5 s. Accessory does not count as off. */
+    private fun verifyPower(wantOn: Boolean): Result {
+        val deadline = android.os.SystemClock.elapsedRealtime() + PowerRemote.VERIFY_MS
+        val seen = ArrayList<Int>()
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            CarHal.powerLevel()?.let { seen += it }
+            if (PowerRemote.confirmed(seen, wantOn)) {
+                return Result(true, if (wantOn) PowerRemote.CONFIRMED_ON else PowerRemote.CONFIRMED_OFF)
+            }
+            try { Thread.sleep(250) } catch (_: InterruptedException) { break }
+        }
+        return Result(false, if (wantOn) PowerRemote.UNCONFIRMED_ON else PowerRemote.UNCONFIRMED_OFF)
+    }
+
+    private fun climateLine(c: JSONObject, acOn: Boolean): String {
+        if (!acOn) return "המזגן כובה"
+        val t = if (c.has("setpoint")) " · ${c.optInt("setpoint")}°" else ""
+        val fan = if (c.has("fan")) " · מאוורר ${c.optInt("fan")}" else ""
+        return "המזגן הופעל$t$fan"
+    }
+
+    private fun confirmAc(wantOn: Boolean, fallback: String): Result {
+        val deadline = android.os.SystemClock.elapsedRealtime() + 3_000
+        var last = climate()
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            last = climate()
+            if (last.has("acOn") && last.optBoolean("acOn") == wantOn) {
+                return Result(true, climateLine(last, wantOn))
+            }
+            try { Thread.sleep(250) } catch (_: InterruptedException) { break }
+        }
+        return if (last.has("acOn") && last.optBoolean("acOn") == wantOn) Result(true, climateLine(last, wantOn))
+        else Result(false, "הפקודה נשלחה אבל מצב המזגן לא השתנה")
+    }
+
+    private fun confirmTemp(want: Int, fallback: String): Result {
+        val deadline = android.os.SystemClock.elapsedRealtime() + 3_000
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            val c = climate()
+            if (c.optInt("setpoint", -1) == want) return Result(true, "הטמפרטורה כוונה ל-$want°")
+            try { Thread.sleep(250) } catch (_: InterruptedException) { break }
+        }
+        val now = climate().optInt("setpoint", -1)
+        return if (now == want) Result(true, "הטמפרטורה כוונה ל-$want°")
+        else Result(false, "הפקודה נשלחה אבל הטמפרטורה לא השתנתה")
+    }
+
+    private fun confirmFan(want: Int, fallback: String): Result {
+        val deadline = android.os.SystemClock.elapsedRealtime() + 3_000
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            val c = climate()
+            if (c.optInt("fan", -1) == want) return Result(true, "מהירות מאוורר $want")
+            try { Thread.sleep(250) } catch (_: InterruptedException) { break }
+        }
+        return if (climate().optInt("fan", -1) == want) Result(true, "מהירות מאוורר $want")
+        else Result(false, "הפקודה נשלחה אבל מהירות המאוורר לא השתנתה")
+    }
+
+    /** Seat getter: BYD stores 1 off / 2 low / 3 high; the UI uses 0 / 1 / 2. */
+    private fun seatLevel(method: String, pos: Int): Int? {
+        val raw = code(call(SETTING, method, pos))
+        return when (raw) {
+            0, 1 -> 0
+            2 -> 1
+            3 -> 2
+            else -> null
         }
     }
 
@@ -125,6 +272,19 @@ class Controls(private val core: Core) {
             call(AC, "getTemprature", 1)?.let { val t = code(it); if (t in 10..40) o.put("setpoint", t) }
             call(AC, "getAcWindLevel")?.let { val f = code(it); if (f in 0..7) o.put("fan", f) }
             CarHal.driverDoor()?.let { o.put("locked", it == 2) }
+            val p = livePower()
+            if (p != Power.UNKNOWN) {
+                o.put("power", p.name)
+                o.put("on", p.on)
+            }
+            seatLevel("getSeatHeatingState", 1)?.let { o.put("heatDriver", it) }
+            seatLevel("getSeatHeatingState", 2)?.let { o.put("heatPassenger", it) }
+            seatLevel("getSeatVentilatingState", 1)?.let { o.put("ventDriver", it) }
+            seatLevel("getSeatVentilatingState", 2)?.let { o.put("ventPassenger", it) }
+            call(SETTING, "getSteeringWheelHeatingState")?.let {
+                val w = code(it)
+                if (w == 1 || w == 2) o.put("wheelHeat", w == 2)
+            }
         } catch (_: Throwable) {}
         return o
     }

@@ -26,6 +26,8 @@ interface TelegramCar {
     fun acOn(): String
     fun acOff(): String
     fun acTemp(c: Int): String
+    fun powerOn(): String
+    fun powerOff(): String
     fun sentryText(): String
     fun setSentry(on: Boolean): String
     fun remoteUrl(): String?
@@ -65,12 +67,17 @@ class TelegramBot(
         }
         sink.answerCallback(queryId)
         when (data) {
-            TelegramUi.CB_UNLOCK_NO, TelegramUi.CB_TRUNK_NO ->
+            TelegramUi.CB_UNLOCK_NO, TelegramUi.CB_TRUNK_NO,
+            TelegramUi.CB_POWER_ON_NO, TelegramUi.CB_POWER_OFF_NO ->
                 editOrSend(chatId, messageId, "בוטל")
             TelegramUi.CB_UNLOCK_YES ->
                 editOrSend(chatId, messageId, car.unlock())
             TelegramUi.CB_TRUNK_YES ->
                 editOrSend(chatId, messageId, car.openTrunk())
+            TelegramUi.CB_POWER_ON_YES ->
+                editOrSend(chatId, messageId, car.powerOn())
+            TelegramUi.CB_POWER_OFF_YES ->
+                editOrSend(chatId, messageId, car.powerOff())
             TelegramUi.CB_AC_ON -> reply(chatId, car.acOn())
             TelegramUi.CB_AC_OFF -> reply(chatId, car.acOff())
             TelegramUi.CB_SENTRY_ON -> reply(chatId, car.setSentry(true))
@@ -105,6 +112,10 @@ class TelegramBot(
                 sink.sendText(chatId, "האם לפתוח את הדלתות?", TelegramUi.unlockConfirmKeyboard())
             TelegramUi.Action.TRUNK_ASK ->
                 sink.sendText(chatId, "האם לפתוח את תא המטען?", TelegramUi.trunkConfirmKeyboard())
+            TelegramUi.Action.POWER_ON_ASK ->
+                sink.sendText(chatId, "האם להדליק את הרכב מרחוק?", TelegramUi.powerOnConfirmKeyboard())
+            TelegramUi.Action.POWER_OFF_ASK ->
+                sink.sendText(chatId, "האם לכבות את הרכב מרחוק?", TelegramUi.powerOffConfirmKeyboard())
             TelegramUi.Action.AC_MENU ->
                 sink.sendText(chatId, car.climateText(), TelegramUi.acKeyboard())
             TelegramUi.Action.SENTRY_MENU ->

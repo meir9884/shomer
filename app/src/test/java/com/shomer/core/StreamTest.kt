@@ -4,6 +4,7 @@ import com.shomer.core.camera.AudioIngest
 import com.shomer.core.remote.DeviceMac
 import com.shomer.core.stream.Fmp4
 import com.shomer.core.stream.Frame
+import com.shomer.core.stream.HevcConfig
 import com.shomer.core.stream.Wire
 import com.shomer.core.stream.WsCodec
 import com.shomer.core.web.WebModule
@@ -24,6 +25,12 @@ class StreamTest {
         val boxes = Fmp4.boxes(init).map { it.first }
         assertTrue(boxes.contains("ftyp"))
         assertTrue(boxes.contains("moov"))
+    }
+
+    @Test fun annexBStartCodesAreNotAnHvcCRecord() {
+        val annexB = byteArrayOf(0, 0, 0, 1, 0x40, 0x01, 0x0c)
+        assertFalse(HevcConfig.looksLikeRecord(annexB))
+        assertTrue(HevcConfig.looksLikeRecord(byteArrayOf(1, 1, 0x60)))
     }
 
     @Test fun wireRoundTrip() {
