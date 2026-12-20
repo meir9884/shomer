@@ -56,7 +56,7 @@ function render(s) {
   const tg = s.telegram;
   if (tg) {
     $('tgSetup').hidden = tg.configured; $('tgLink').hidden = !tg.configured || tg.linked; $('tgDone').hidden = !tg.linked;
-    if (tg.code) $('tgCode').textContent = '/start ' + tg.code;
+    $('tgPairCode').textContent = tg.code ? '/start ' + tg.code : '';
   }
   if (rec) {
     painting = true;
@@ -484,6 +484,8 @@ const DO = {notify: 'הודעה לטלגרם', ac_on: 'הפעלת מזגן', ac_
   save_clip: 'שמירת קליפ', lock: 'נעילת הרכב', flash: 'הבהוב אורות', sentry_on: 'הפעלת Sentry', sentry_off: 'כיבוי Sentry'};
 const ARG = {notify: ['טקסט', ''], ac_temp: ['מעלות', '22'], seat_heat_driver: ['רמה 1–2', '2'], wheel_heat: ['1 = הפעלה', '1']};
 const PRESETS = [
+  {name: 'טלגרם כשהרכב נדלק', when: 'car_on', do: [{a: 'notify', text: 'Shomer · הרכב עבר למצב דולק'}]},
+  {name: 'טלגרם כשהרכב כבה', when: 'car_off', do: [{a: 'notify', text: 'Shomer · הרכב יצא ממצב דולק'}]},
   {name: 'קיפול מראות כשהרכב כבה', when: 'car_off', do: [{a: 'mirrors_fold'}]},
   {name: 'סגירת חלונות כשהרכב כבה', when: 'car_off', do: [{a: 'windows_close'}]},
   {name: 'הודעה כשהטעינה הסתיימה', when: 'charge_end', do: [{a: 'notify', text: 'הטעינה הסתיימה ⚡'}]},
