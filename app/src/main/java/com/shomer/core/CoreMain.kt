@@ -65,6 +65,7 @@ object CoreMain {
         }
 
         Looper.prepareMainLooper()
+        ShellIdentity.apply()
         val core = Core(paths, apk, safeMode, now)
         core.host.add(HealthModule())
         core.host.add(WebModule())

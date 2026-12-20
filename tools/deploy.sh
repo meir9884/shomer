@@ -15,6 +15,23 @@ then
 fi
 adb -s "$D" install -r "$APK"
 adb -s "$D" shell '
+# One-time BYD start-control: append Shomer, never replace the existing whitelist.
+append_ssc() {
+  ns=$1
+  cur=$(settings get "$ns" ssc_whitelist 2>/dev/null || true)
+  case "$cur" in
+    *com.shomer.app*) ;;
+    ""|null|NULL) settings put "$ns" ssc_whitelist com.shomer.app ;;
+    *) settings put "$ns" ssc_whitelist "$cur,com.shomer.app" ;;
+  esac
+}
+append_ssc global || true
+append_ssc secure || true
+cmd appops set com.shomer.app BOOT_COMPLETED allow || true
+cmd appops set com.shomer.app AUTO_START allow || true
+dumpsys deviceidle whitelist +com.shomer.app || true
+pm grant com.shomer.app android.permission.ACCESS_FINE_LOCATION || true
+pm grant com.shomer.app android.permission.ACCESS_COARSE_LOCATION || true
 R=/data/local/tmp/shomer; T=$(cat $R/state/token 2>/dev/null)
 pm grant com.shomer.app android.permission.RECORD_AUDIO; appops set com.shomer.app SYSTEM_ALERT_WINDOW allow
 [ -n "$T" ] && curl -s -m 5 -X POST -H "x-shomer-token: $T" -d "{}" http://127.0.0.1:8080/api/prepare-update >/dev/null

@@ -724,13 +724,29 @@ $('sAddRule').addEventListener('click', () => { editing = true; $('sRules').appe
 const $ = id => document.getElementById(id);
 const say = t => { const h = $('hint'); h.textContent = t; h.hidden = false; setTimeout(() => h.hidden = true, 4000); };
 let painting = false;
+function paintProv(p) {
+  document.querySelectorAll('#rProv button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.p === p)));
+  const cf = p === 'cloudflare';
+  $('rSetup').hidden = cf; $('rCf').hidden = !cf;
+}
+function paintCfMode(m) {
+  document.querySelectorAll('#rCfMode button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === m)));
+  $('rCfNamed').hidden = m === 'quick';
+  $('rCfQuickHint').hidden = m !== 'quick';
+}
 async function loadRemote() {
   try {
     const j = await (await fetch('/api/remote')).json();
     painting = true; $('rOn').checked = !!j.enabled; painting = false;
+    const prov = j.provider === 'cloudflare' ? 'cloudflare' : 'zrok';
+    paintProv(prov); paintCfMode(j.cfMode === 'quick' ? 'quick' : 'named');
     $('rState').textContent = 'מצב: ' + (j.state || '—') + (!j.telegram ? ' · צריך קודם לחבר טלגרם' : '');
-    if (!j.hasToken && !$('rSetup').open) $('rSetup').open = true;
-    $('rUrlBox').hidden = !j.url; $('rUrl').textContent = j.url || '';
+    if (prov === 'zrok' && !j.hasToken && !$('rSetup').open) $('rSetup').open = true;
+    if (prov === 'cloudflare' && j.cfMode !== 'quick' && !j.hasCfToken && !$('rCfSetup').open) $('rCfSetup').open = true;
+    if (j.cfUrl && !$('rCfUrl').value) $('rCfUrl').value = j.cfUrl;
+    $('rUrlBox').hidden = !j.url;
+    $('rUrl').textContent = j.url || '';
+    $('rUrl').href = j.url || '#';
   } catch (e) {}
 }
 async function post(body) {
@@ -738,8 +754,17 @@ async function post(body) {
   const j = await r.json().catch(() => ({})); say(r.ok ? 'נשמר' : (j.error || 'לא הצליח')); setTimeout(loadRemote, 1500); return r.ok;
 }
 $('rOn').addEventListener('change', e => { if (!painting) post({enabled: e.target.checked}); });
+document.querySelectorAll('#rProv button').forEach(b => b.addEventListener('click', () => { if (!painting) post({provider: b.dataset.p}); }));
+document.querySelectorAll('#rCfMode button').forEach(b => b.addEventListener('click', () => { if (!painting) post({cfMode: b.dataset.m, provider: 'cloudflare'}); }));
 $('rTokSave').addEventListener('click', () => { if ($('rToken').value) post({token: $('rToken').value}).then(() => $('rToken').value = ''); });
 $('rTokClear').addEventListener('click', () => { if (confirm('לנתק את חשבון zrok? הכתובת הנוכחית תפסיק לעבוד.')) post({clearToken: true}); });
+$('rCfSave').addEventListener('click', () => {
+  const body = {provider: 'cloudflare', cfMode: 'named'};
+  if ($('rCfToken').value) body.cfToken = $('rCfToken').value;
+  body.cfUrl = $('rCfUrl').value || '';
+  post(body).then(() => { $('rCfToken').value = ''; });
+});
+$('rCfClear').addEventListener('click', () => { if (confirm('לנתק את Cloudflare Tunnel?')) post({clearCfToken: true, cfUrl: ''}); });
 $('rCopy').addEventListener('click', () => { navigator.clipboard?.writeText($('rUrl').textContent); say('הועתק'); });
 loadRemote(); setInterval(loadRemote, 15000);
 async function loadParked() {

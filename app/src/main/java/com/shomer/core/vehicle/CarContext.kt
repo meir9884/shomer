@@ -59,7 +59,10 @@ object CarContext {
         shellCtx?.let { return it }
         val base = get() ?: return null
         return try {
-            base.createPackageContext("com.android.shell", 0).also { shellCtx = it }
+            base.createPackageContext("com.android.shell", 0).also {
+                forceOpPackage(it, com.shomer.core.ShellPackage.NAME)
+                shellCtx = it
+            }
         } catch (t: Throwable) {
             Log.e("CarContext", "no shell context: " + rootCause(t), t)
             null
@@ -73,7 +76,36 @@ object CarContext {
             ?: return null
         val system = at.getMethod("getSystemContext").invoke(thread) as Context
         val pkg = system.createPackageContext(PACKAGE, Context.CONTEXT_IGNORE_SECURITY)
+        // createPackageContext keeps the parent's op package ("android"). UID 2000 then fails AppOps.
+        forceOpPackage(pkg, PACKAGE)
+        forceOpPackage(system, com.shomer.core.ShellPackage.opPackage(android.os.Process.myUid(), system.opPackageName))
         return LocalChecks(pkg)
+    }
+
+    /**
+     * ContextImpl stores mOpPackageName separately from the package name. AMS compares that
+     * op package to the caller UID; leaving "android" on a shell process is the SecurityException
+     * seen when Sentry starts the recorder.
+     */
+    internal fun forceOpPackage(ctx: Context, pkg: String) {
+        var c: Class<*>? = ctx.javaClass
+        while (c != null) {
+            try {
+                val f = c.getDeclaredField("mOpPackageName")
+                f.isAccessible = true
+                f.set(ctx, pkg)
+                return
+            } catch (_: NoSuchFieldException) {
+                c = c.superclass
+            } catch (t: Throwable) {
+                Log.w("CarContext", "op package: ${t.message}")
+                return
+            }
+        }
+        try {
+            val base = (ctx as? android.content.ContextWrapper)?.baseContext ?: return
+            if (base !== ctx) forceOpPackage(base, pkg)
+        } catch (_: Throwable) {}
     }
 
     private class LocalChecks(base: Context) : ContextWrapper(base) {

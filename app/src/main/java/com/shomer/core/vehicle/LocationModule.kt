@@ -18,8 +18,11 @@ data class Fix(val lat: Double, val lon: Double, val speedKmh: Int, val accuracy
 
 /**
  * GPS position while the car is on (off = no updates at all, nothing runs).
- * Uses the system's shell package as the caller: the core runs as the shell user, and that package
- * holds the location permission for it, so no tricks with other packages are needed.
+ *
+ * Live BYD logs showed the GPS chip locked (~23 satellites, ~4 m) while this process (UID 2000)
+ * had every `requestLocationUpdates` refused by appops, once a second. The car app now forwards
+ * fixes over `/api/location`. The shell listener stays as a quiet fallback: one attempt, and only
+ * when no app fix has arrived.
  */
 class LocationModule : Module {
     override val id = "location"
@@ -28,68 +31,97 @@ class LocationModule : Module {
     private var thread: HandlerThread? = null
     private var lm: LocationManager? = null
     private var listening = false
+    private var fallbackTried = false
     private var unsubscribe: (() -> Unit)? = null
-    private var fixes = 0L
+    private var handler: Handler? = null
 
     private val listener = object : LocationListener {
         override fun onLocationChanged(l: Location) {
-            fixes++
-            val fix = Fix(l.latitude, l.longitude, (l.speed * 3.6f).toInt(), l.accuracy.toInt(), System.currentTimeMillis())
-            core.location.publish(fix)
-            persist(fix)
+            ingest(fromAndroid(l))
         }
         override fun onStatusChanged(p: String?, s: Int, b: Bundle?) {}
         override fun onProviderEnabled(p: String) {}
         override fun onProviderDisabled(p: String) {}
     }
 
+    private val watchApp = object : Runnable {
+        override fun run() {
+            if (!listening) return
+            val fromFile = LocationIngest.restore(core.paths.state)
+            val current = core.location.value
+            if (fromFile != null && (current == null || fromFile.at > current.at)) ingest(fromFile)
+            if (core.location.value?.fresh() != true) maybeFallback()
+            handler?.postDelayed(this, 2_000)
+        }
+    }
+
     override fun start(core: Core) {
         this.core = core
-        val ctx = CarContext.shell() ?: throw IllegalStateException("אין גישה לשירות המיקום")
-        lm = ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        instance = this
         val t = HandlerThread("mod-location").apply { start() }
         thread = t
         val h = Handler(t.looper)
+        handler = h
         restore()
         unsubscribe = core.vehicle.observe { v -> h.post { apply(v.power.on) } }
         h.post { apply(core.vehicle.value.power.on) }
     }
 
-    /** Last fix survives a restart while parked (GPS is off then), for the proximity safe zone. */
-    private fun persist(f: Fix) {
-        try {
-            java.io.File(core.paths.state, "last_fix").writeText("${f.lat} ${f.lon} ${f.accuracyM} ${f.at}")
-        } catch (_: Throwable) {}
+    fun ingest(fix: Fix) {
+        core.location.publish(fix)
+        LocationIngest.persist(core.paths.state, fix)
     }
 
     private fun restore() {
-        try {
-            val p = java.io.File(core.paths.state, "last_fix").readText().trim().split(' ')
-            if (p.size >= 4) core.location.publish(Fix(p[0].toDouble(), p[1].toDouble(), 0, p[2].toInt(), p[3].toLong()))
-        } catch (_: Throwable) {}
+        LocationIngest.restore(core.paths.state)?.let { core.location.publish(it) }
     }
 
     private fun apply(on: Boolean) {
-        val m = lm ?: return
         if (on && !listening) {
-            if (!m.isProviderEnabled(LocationManager.GPS_PROVIDER)) Log.w(TAG, "GPS provider is off in settings")
-            m.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener, thread!!.looper)
             listening = true
-            Log.i(TAG, "GPS on")
+            fallbackTried = false
+            Log.i(TAG, "GPS on (waiting for the app sidecar)")
+            handler?.post(watchApp)
         } else if (!on && listening) {
-            m.removeUpdates(listener)
+            stopFallback()
             listening = false
+            handler?.removeCallbacks(watchApp)
             Log.i(TAG, "GPS off")
         }
+    }
+
+    /** One shell request if the app has not delivered a fresh fix. Never retried every second. */
+    private fun maybeFallback() {
+        if (fallbackTried) return
+        fallbackTried = true
+        try {
+            val ctx = CarContext.shell() ?: return
+            val m = ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            lm = m
+            if (!m.isProviderEnabled(LocationManager.GPS_PROVIDER)) Log.w(TAG, "GPS provider is off in settings")
+            m.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { ingest(fromAndroid(it)) }
+            m.requestLocationUpdates(LocationManager.GPS_PROVIDER, 5_000L, 0f, listener, thread!!.looper)
+            Log.i(TAG, "GPS fallback: shell listener")
+        } catch (t: Throwable) {
+            Log.w(TAG, "GPS fallback unavailable: ${t.message}")
+        }
+    }
+
+    private fun stopFallback() {
+        try { lm?.removeUpdates(listener) } catch (_: Throwable) {}
+        lm = null
     }
 
     override fun stop() {
         unsubscribe?.invoke()
         unsubscribe = null
-        try { lm?.removeUpdates(listener) } catch (_: Throwable) {}
+        stopFallback()
         listening = false
+        handler?.removeCallbacks(watchApp)
         thread?.quitSafely()
         thread = null
+        handler = null
+        if (instance === this) instance = null
     }
 
     override fun detail(): String {
@@ -101,5 +133,21 @@ class LocationModule : Module {
         }
     }
 
-    companion object { private const val TAG = "Location" }
+    companion object {
+        private const val TAG = "Location"
+        @Volatile var instance: LocationModule? = null
+            private set
+
+        fun fromAndroid(l: Location) = Fix(
+            l.latitude, l.longitude, (l.speed * 3.6f).toInt(), l.accuracy.toInt(),
+            if (l.time > 0) l.time else System.currentTimeMillis(),
+        )
+
+        fun accept(core: Core, fix: Fix) {
+            instance?.ingest(fix) ?: run {
+                core.location.publish(fix)
+                LocationIngest.persist(core.paths.state, fix)
+            }
+        }
+    }
 }

@@ -50,7 +50,7 @@ class CoreControl(private val ctx: Context) {
         val prep = buildList {
             add("mkdir -p $ROOT/logs $ROOT/state")
             // One-time grants the app needs for the cabin microphone and the reverse-camera window.
-            add("(pm grant ${ctx.packageName} android.permission.RECORD_AUDIO; appops set ${ctx.packageName} SYSTEM_ALERT_WINDOW allow) >/dev/null 2>&1; true")
+            add("(pm grant ${ctx.packageName} android.permission.RECORD_AUDIO; pm grant ${ctx.packageName} android.permission.ACCESS_FINE_LOCATION; pm grant ${ctx.packageName} android.permission.ACCESS_COARSE_LOCATION; appops set ${ctx.packageName} SYSTEM_ALERT_WINDOW allow) >/dev/null 2>&1; true")
             if (userAsked) add("rm -f $ROOT/state/stopped")
             if (afterUpdate || userAsked) add("rm -f $ROOT/state/updating")
         }.joinToString(" && ")

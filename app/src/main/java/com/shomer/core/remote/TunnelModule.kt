@@ -10,26 +10,26 @@ import java.util.Properties
 import java.util.concurrent.TimeUnit
 
 /**
- * Remote access from anywhere over the car's own internet, with zrok (as OverDrive does).
+ * Remote access from anywhere over the car's own internet.
  *
- * zrok v2 (official build, inside the APK as libzrok.so, checksum-pinned in CI) opens an outgoing encrypted
- * connection; no port is opened on the car. The address is fixed: https://<name>.shares.zrok.io, where <name>
- * is a random "shomer…" name reserved once in the owner's free zrok account.
- * Steps, each done once and remembered: `enable <account token>` (zrok counts devices, so never repeated),
- * `create name -n public <name>`, then `share public http://127.0.0.1:8081 -n public:<name> --headless`.
- * The live URL is taken from zrok's own output (`share` / `list names` / `overview`); the fallback is the
- * v2 public namespace. Security lives in the web server: over the tunnel a login needs the PIN *and* a
- * one-time Telegram code.
+ * Default remains zrok v2 (official Android build as libzrok.so): fixed
+ * `https://<name>.shares.zrok.io`. Optional Cloudflare Tunnel uses the official
+ * linux-arm64 `cloudflared` packaged as libcloudflared.so. Both forward only to
+ * `http://127.0.0.1:8081`, where the web server treats every request as remote
+ * (PIN + one-time Telegram code). Tokens never leave [remote.conf] except as
+ * process argv for the child, and are stripped from logs and API replies.
  */
 class TunnelModule : Module {
     override val id = "remote"
 
     private lateinit var core: Core
-    private lateinit var conf: File
-    private lateinit var home: File
+    private lateinit var store: RemoteConf
+    private lateinit var zrokHome: File
+    private lateinit var cfHome: File
     @Volatile private var running = false
     @Volatile private var proc: Process? = null
     private var thread: Thread? = null
+    private val staleShare = ZrokStaleShare.Limiter()
     @Volatile var url: String? = null
         private set
     @Volatile var state = "כבוי"
@@ -37,8 +37,9 @@ class TunnelModule : Module {
 
     override fun start(core: Core) {
         this.core = core
-        conf = File(core.paths.state, "remote.conf")
-        home = File(core.paths.state, "zrok").apply { mkdirs() }
+        store = RemoteConf(File(core.paths.state, "remote.conf"))
+        zrokHome = File(core.paths.state, "zrok").apply { mkdirs() }
+        cfHome = File(core.paths.state, "cloudflared").apply { mkdirs() }
         core.remote = this
         running = true
         thread = Thread({ loop() }, "mod-remote").apply { isDaemon = true; start() }
@@ -47,58 +48,101 @@ class TunnelModule : Module {
     override fun stop() {
         running = false
         core.remote = null
-        proc?.destroy()
+        stopProc()
         thread?.interrupt(); thread = null
     }
 
     override fun detail() = url ?: state
 
-    private fun props() = Properties().apply { try { conf.inputStream().use { load(it) } } catch (_: Throwable) {} }
-    private fun save(p: Properties) {
-        conf.outputStream().use { p.store(it, null) }
-        conf.setReadable(false, false); conf.setReadable(true, true)
-    }
-    val enabled get() = props().getProperty("enabled") == "true"
-    val hasToken get() = !props().getProperty("token").isNullOrBlank()
+    private fun props() = store.load()
+    private fun save(p: Properties) = store.save(p)
+
+    val enabled get() = RemoteConf.enabled(props())
+    val provider get() = RemoteConf.provider(props())
+    val hasToken get() = RemoteConf.hasZrokToken(props())
+    val hasCfToken get() = RemoteConf.hasCfToken(props())
+    val cfMode get() = RemoteConf.cfMode(props())
+    val cfUrl: String? get() = props().getProperty("cf_url")?.takeIf { it.isNotBlank() }
     val name: String? get() = props().getProperty("name")
 
-    fun set(enabled: Boolean?, token: String?, clearToken: Boolean = false) {
+    fun set(
+        enabled: Boolean?,
+        token: String?,
+        clearToken: Boolean = false,
+        provider: String? = null,
+        cfToken: String? = null,
+        cfUrl: String? = null,
+        cfMode: String? = null,
+        clearCfToken: Boolean = false,
+        clearCfUrl: Boolean = false,
+    ) {
         val p = props()
         enabled?.let { p.setProperty("enabled", it.toString()) }
-        val newToken = token?.trim()?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{8,128}")) }
+        RemoteConf.validProvider(provider)?.let { p.setProperty("provider", it) }
+        RemoteConf.validCfMode(cfMode)?.let { p.setProperty("cf_mode", it) }
+
+        val newToken = RemoteConf.validZrokToken(token)
         if (clearToken || (newToken != null && newToken != p.getProperty("token"))) {
-            // Another account: forget this device's registration and name.
-            proc?.destroy()
-            if (p.getProperty("enabled_env") == "true") run("disable")
-            home.deleteRecursively(); home.mkdirs()
+            stopProc()
+            if (p.getProperty("enabled_env") == "true") runZrok("disable")
+            zrokHome.deleteRecursively(); zrokHome.mkdirs()
             p.remove("token"); p.remove("enabled_env"); p.remove("name"); p.remove("notified")
         }
         newToken?.let { p.setProperty("token", it) }
+
+        val newCf = RemoteConf.validCfToken(cfToken)
+        if (clearCfToken) {
+            p.remove("cf_token"); p.remove("cf_notified")
+        }
+        newCf?.let {
+            if (it != p.getProperty("cf_token")) p.remove("cf_notified")
+            p.setProperty("cf_token", it)
+        }
+        if (clearCfUrl) {
+            p.remove("cf_url")
+        } else if (cfUrl != null) {
+            val named = CloudflareUrl.normalizeNamed(cfUrl)
+            if (named != null) p.setProperty("cf_url", named)
+            else if (cfUrl.isBlank()) p.remove("cf_url")
+        }
+
         save(p)
-        proc?.destroy()
+        stopProc()
         thread?.interrupt()
     }
 
     /** Health probe asked for a clean restart after consecutive public-endpoint failures. */
     fun restartShare() {
-        proc?.destroy()
+        stopProc()
         thread?.interrupt()
     }
 
-    private fun binary(): File? = try {
+    private fun nativeLib(name: String): File? = try {
         val dir = CarContext.get()?.packageManager?.getApplicationInfo("com.shomer.app", 0)?.nativeLibraryDir
-        dir?.let { File(it, "libzrok.so") }?.takeIf { it.exists() }
+        dir?.let { File(it, name) }?.takeIf { it.exists() }
     } catch (_: Throwable) { null }
 
-    private fun builder(vararg args: String): ProcessBuilder {
-        val bin = binary() ?: error("missing zrok")
-        return ProcessBuilder(listOf(bin.path) + args).redirectErrorStream(true).directory(home)
-            .apply { environment()["HOME"] = home.path }
+    private fun zrokBinary(): File? = nativeLib("libzrok.so")
+    private fun cfBinary(): File? = nativeLib("libcloudflared.so")
+
+    private fun zrokBuilder(vararg args: String): ProcessBuilder {
+        val bin = zrokBinary() ?: error("missing zrok")
+        return ProcessBuilder(listOf(bin.path) + args).redirectErrorStream(true).directory(zrokHome)
+            .apply { environment()["HOME"] = zrokHome.path }
+    }
+
+    private fun cfBuilder(args: List<String>): ProcessBuilder {
+        val official = cfBinary() ?: error("missing cloudflared")
+        cfHome.mkdirs()
+        CloudflaredDns.writeResolv(cfHome, CloudflaredDns.androidNameservers())
+        val bin = CloudflaredDns.prepareExecutable(official, cfHome)
+        return ProcessBuilder(listOf(bin.path) + args).redirectErrorStream(true).directory(cfHome)
+            .apply { CloudflaredDns.applyEnv(environment(), cfHome) }
     }
 
     /** A short zrok command; (exit code, output). */
-    private fun run(vararg args: String): Pair<Int, String> = try {
-        val p = builder(*args).start()
+    private fun runZrok(vararg args: String): Pair<Int, String> = try {
+        val p = zrokBuilder(*args).start()
         val out = StringBuilder()
         val reader = Thread { p.inputStream.bufferedReader().forEachLine { if (out.length < 16_000) out.appendLine(it) } }.apply { start() }
         if (!p.waitFor(60, TimeUnit.SECONDS)) { p.destroy(); -1 to "timeout" }
@@ -111,93 +155,166 @@ class TunnelModule : Module {
             try {
                 val p = props()
                 if (!enabled) { url = null; state = "כבוי"; Thread.sleep(3_600_000); continue }
-                if (binary() == null) { state = "חסר רכיב zrok בגרסה הזאת"; Thread.sleep(3_600_000); continue }
-                val token = p.getProperty("token")
-                if (token.isNullOrBlank()) { state = "צריך טוקן של חשבון zrok"; Thread.sleep(3_600_000); continue }
-
-                if (p.getProperty("enabled_env") != "true") {
-                    state = "רושם את הרכב בחשבון zrok…"
-                    val (rc, out) = run("enable", token, "--headless", "-d", "Shomer car")
-                    if (rc != 0 && !out.contains("already", true)) {
-                        Log.w(TAG, "zrok enable failed ($rc): ${out.take(200)}")
-                        state = "הרישום ל-zrok נכשל: ${out.lines().lastOrNull { it.isNotBlank() }?.take(60) ?: rc}"
-                        Thread.sleep(600_000); continue
-                    }
-                    p.setProperty("enabled_env", "true"); save(p)
-                }
-
-                var nm = p.getProperty("name")
-                if (nm == null) {
-                    state = "שומר שם קבוע…"
-                    val candidate = "shomer" + randomPart()
-                    val (rc, out) = run("create", "name", "-n", "public", candidate)
-                    if (rc != 0) {
-                        Log.w(TAG, "zrok create name failed ($rc): ${out.take(200)}")
-                        state = "לא הצליח לשמור שם: ${out.lines().lastOrNull { it.isNotBlank() }?.take(60) ?: rc}"
-                        Thread.sleep(300_000); continue
-                    }
-                    nm = candidate
-                    p.setProperty("name", nm); save(p)
-                }
-
-                state = "מתחבר…"
-                val shareName = nm ?: continue
-                val sp = builder("share", "public", "http://127.0.0.1:8081", "-n", "public:$shareName", "--headless", "--force-local").start()
-                proc = sp
-                val started = System.currentTimeMillis()
-                val tail = ArrayDeque<String>()
-                fun publish(u: String) {
-                    url = u; state = "מחובר"; announce(u)
-                }
-                // The share is up once it has run a few seconds without exiting. Prefer the URL
-                // zrok itself printed; otherwise ask list names / overview, then the v2 fallback.
-                val watcher = Thread {
-                    try {
-                        Thread.sleep(8_000)
-                        if (sp.isAlive) {
-                            val fromShare = synchronized(tail) { tail.joinToString("\n") }
-                            publish(url ?: lookupUrl(shareName, fromShare))
-                        }
-                    } catch (_: InterruptedException) {}
-                }.apply { isDaemon = true; start() }
-                sp.inputStream.bufferedReader().forEachLine { line ->
-                    synchronized(tail) {
-                        tail.addLast(line); if (tail.size > 20) tail.removeFirst()
-                    }
-                    ZrokUrl.parse(line, shareName)?.let { publish(it) }
-                }
-                val rc = sp.waitFor()
-                watcher.interrupt()
-                proc = null; url = null
-                if (!running || !enabled) continue
-                Log.w(TAG, "zrok share exited ($rc): ${tail.joinToString(" | ").take(400)}")
-                state = "נותק, מתחבר שוב…"
-                pause = if (System.currentTimeMillis() - started > 600_000) 10_000 else (pause * 2).coerceAtMost(600_000)
-                Thread.sleep(pause)
+                pause = if (provider == RemoteConf.CLOUDFLARE) cloudflareSession(p, pause) else zrokSession(p, pause)
             } catch (_: InterruptedException) {
             } catch (t: Throwable) {
-                Log.w(TAG, "tunnel: ${t.message}"); state = "שגיאה: ${t.message?.take(40)}"
+                Log.w(TAG, "tunnel: ${RemoteConf.redact(t.message ?: "", props().getProperty("token"), props().getProperty("cf_token"))}")
+                state = "שגיאה: ${t.message?.take(40)}"
                 try { Thread.sleep(60_000) } catch (_: InterruptedException) {}
             }
         }
     }
 
+    /** @return next backoff pause */
+    private fun zrokSession(p: Properties, pauseIn: Long): Long {
+        var pause = pauseIn
+        if (zrokBinary() == null) { state = "חסר רכיב zrok בגרסה הזאת"; Thread.sleep(3_600_000); return pause }
+        val token = p.getProperty("token")
+        if (token.isNullOrBlank()) { state = "צריך טוקן של חשבון zrok"; Thread.sleep(3_600_000); return pause }
+
+        if (p.getProperty("enabled_env") != "true") {
+            state = "רושם את הרכב בחשבון zrok…"
+            val (rc, out) = runZrok("enable", token, "--headless", "-d", "Shomer car")
+            if (rc != 0 && !out.contains("already", true)) {
+                Log.w(TAG, "zrok enable failed ($rc): ${RemoteConf.redact(out.take(200), token)}")
+                state = "הרישום ל-zrok נכשל: ${out.lines().lastOrNull { it.isNotBlank() }?.take(60) ?: rc}"
+                Thread.sleep(600_000); return pause
+            }
+            p.setProperty("enabled_env", "true"); save(p)
+        }
+
+        var nm = p.getProperty("name")
+        if (nm == null) {
+            state = "שומר שם קבוע…"
+            val candidate = "shomer" + randomPart()
+            val (rc, out) = runZrok("create", "name", "-n", "public", candidate)
+            if (rc != 0) {
+                Log.w(TAG, "zrok create name failed ($rc): ${out.take(200)}")
+                state = "לא הצליח לשמור שם: ${out.lines().lastOrNull { it.isNotBlank() }?.take(60) ?: rc}"
+                Thread.sleep(300_000); return pause
+            }
+            nm = candidate
+            p.setProperty("name", nm); save(p)
+        }
+
+        state = "מתחבר…"
+        val shareName = nm ?: return pause
+        val sp = zrokBuilder("share", "public", "http://127.0.0.1:8081", "-n", "public:$shareName", "--headless", "--force-local").start()
+        proc = sp
+        val started = System.currentTimeMillis()
+        val tail = ArrayDeque<String>()
+        fun publish(u: String) {
+            url = u; state = "מחובר"; announce(u, zrok = true)
+        }
+        val watcher = Thread {
+            try {
+                Thread.sleep(8_000)
+                if (sp.isAlive) {
+                    val fromShare = synchronized(tail) { tail.joinToString("\n") }
+                    publish(url ?: lookupUrl(shareName, fromShare))
+                }
+            } catch (_: InterruptedException) {}
+        }.apply { isDaemon = true; start() }
+        sp.inputStream.bufferedReader().forEachLine { line ->
+            synchronized(tail) {
+                tail.addLast(line); if (tail.size > 20) tail.removeFirst()
+            }
+            ZrokUrl.parse(line, shareName)?.let { publish(it) }
+        }
+        val rc = sp.waitFor()
+        watcher.interrupt()
+        proc = null; url = null
+        if (!running || !enabled || provider != RemoteConf.ZROK) return pause
+        val dump = RemoteConf.redact(tail.joinToString(" | ").take(400), token)
+        val staleId = ZrokStaleShare.idFrom(dump)
+        if (staleId != null && staleShare.allow()) {
+            Log.w(TAG, "zrok share name busy; releasing stale share $staleId")
+            val (delRc, delOut) = runZrok("delete", "share", staleId)
+            if (delRc != 0) Log.w(TAG, "zrok delete share failed ($delRc): ${RemoteConf.redact(delOut.take(200), token)}")
+            state = "משחרר שם תפוס, מתחבר שוב…"
+            return pause
+        }
+        Log.w(TAG, "zrok share exited ($rc): $dump")
+        state = "נותק, מתחבר שוב…"
+        pause = if (System.currentTimeMillis() - started > 600_000) 10_000 else (pause * 2).coerceAtMost(600_000)
+        Thread.sleep(pause)
+        return pause
+    }
+
+    private fun cloudflareSession(p: Properties, pauseIn: Long): Long {
+        var pause = pauseIn
+        if (cfBinary() == null) { state = "חסר רכיב Cloudflare בגרסה הזאת"; Thread.sleep(3_600_000); return pause }
+        val mode = RemoteConf.cfMode(p)
+        val token = p.getProperty("cf_token")
+        if (mode == RemoteConf.NAMED && token.isNullOrBlank()) {
+            state = "צריך טוקן של Cloudflare Tunnel"; Thread.sleep(3_600_000); return pause
+        }
+        val args = if (mode == RemoteConf.QUICK) CloudflareCmd.quick() else CloudflareCmd.named(token!!)
+        state = "מתחבר…"
+        val sp = cfBuilder(args).start()
+        proc = sp
+        val started = System.currentTimeMillis()
+        val tail = ArrayDeque<String>()
+        val namedUrl = CloudflareUrl.normalizeNamed(p.getProperty("cf_url"))
+        fun publish(u: String) {
+            url = u; state = "מחובר"; announce(u, zrok = false)
+        }
+        val watcher = Thread {
+            try {
+                Thread.sleep(8_000)
+                if (sp.isAlive && mode == RemoteConf.NAMED && namedUrl != null) publish(namedUrl)
+                if (sp.isAlive && url == null) state = "מחובר"
+            } catch (_: InterruptedException) {}
+        }.apply { isDaemon = true; start() }
+        sp.inputStream.bufferedReader().forEachLine { line ->
+            val safe = RemoteConf.redact(line, token)
+            synchronized(tail) {
+                tail.addLast(safe); if (tail.size > 20) tail.removeFirst()
+            }
+            if (mode == RemoteConf.QUICK) CloudflareUrl.parseQuick(line)?.let { publish(it) }
+            if (mode == RemoteConf.NAMED && namedUrl != null && CloudflareCmd.registered(line)) publish(namedUrl)
+        }
+        val rc = sp.waitFor()
+        watcher.interrupt()
+        proc = null; url = null
+        if (!running || !enabled || provider != RemoteConf.CLOUDFLARE) return pause
+        Log.w(TAG, "cloudflared exited ($rc): ${tail.joinToString(" | ").take(400)}")
+        state = "נותק, מתחבר שוב…"
+        pause = if (System.currentTimeMillis() - started > 600_000) 10_000 else (pause * 2).coerceAtMost(600_000)
+        Thread.sleep(pause)
+        return pause
+    }
+
     /** URL from zrok's tables when share output had none; v2 public namespace if both are silent. */
     private fun lookupUrl(name: String, shareOut: String): String {
         ZrokUrl.parse(shareOut, name)?.let { return it }
-        val listed = run("list", "names").second
+        val listed = runZrok("list", "names").second
         ZrokUrl.parse(listed, name)?.let { return it }
-        val overview = run("overview").second
+        val overview = runZrok("overview").second
         return ZrokUrl.resolve(name, overview)
     }
 
-    /** Tells the owner the address. Re-sends when the URL changes (e.g. the old .share.zrok.io host). */
-    private fun announce(u: String) {
+    /** Tells the owner the address. Re-sends when the URL changes. */
+    private fun announce(u: String, zrok: Boolean) {
         val p = props()
-        if (!ZrokUrl.shouldNotify(p.getProperty("notified"), u)) return
-        p.setProperty("notified", u); save(p)
+        val key = if (zrok) "notified" else "cf_notified"
+        val changed = if (zrok) ZrokUrl.shouldNotify(p.getProperty(key), u) else CloudflareUrl.shouldNotify(p.getProperty(key), u)
+        if (!changed) return
+        p.setProperty(key, u); save(p)
         Log.i(TAG, "remote address ready")
-        core.notifier?.send("🌐 הכתובת הקבועה לגישה מרחוק ל-Shomer:\n$u\n(כניסה עם הקוד + קוד שיישלח לכאן)")
+        core.notifier?.send("🌐 הכתובת לגישה מרחוק ל-Shomer:\n$u\n(כניסה עם הקוד + קוד שיישלח לכאן)")
+    }
+
+    private fun stopProc() {
+        val p = proc ?: return
+        try { p.destroy() } catch (_: Throwable) {}
+        try {
+            if (!p.waitFor(2, TimeUnit.SECONDS)) p.destroyForcibly()
+            p.waitFor(2, TimeUnit.SECONDS)
+        } catch (_: Throwable) {
+            try { p.destroyForcibly() } catch (_: Throwable) {}
+        }
+        proc = null
     }
 
     private fun randomPart(): String {

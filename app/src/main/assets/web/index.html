@@ -263,13 +263,32 @@
       <h2>גישה מרחוק</h2>
       <p class="sec" id="rState">—</p>
       <label class="row"><span>להתחבר לרכב מכל מקום</span><input type="checkbox" class="sw" id="rOn"></label>
-      <div class="tip" id="rUrlBox" hidden><span id="rUrl" dir="ltr"></span><button class="btn" id="rCopy" type="button">העתקה</button></div>
+      <div class="seg" id="rProv" style="margin:8px 0">
+        <button type="button" data-p="cloudflare" aria-pressed="false">Cloudflare Tunnel</button>
+        <button type="button" data-p="zrok" aria-pressed="true">zrok</button>
+      </div>
+      <div class="tip" id="rUrlBox" hidden><a id="rUrl" dir="ltr" href="#" target="_blank" rel="noopener noreferrer"></a><button class="btn" id="rCopy" type="button">העתקה</button></div>
       <details class="adv" id="rSetup"><summary>חשבון zrok (פעם אחת)</summary>
         <p class="foot">1. פותחים חשבון חינמי ב-myzrok.io · 2. מעתיקים משם את ה-Account Token · 3. מדביקים כאן. הרכב יקבל כתובת קבועה שלא משתנה.</p>
         <input class="txt" id="rToken" type="password" placeholder="Account Token של zrok" autocomplete="off">
         <div class="grid2"><button class="btn" id="rTokSave" type="button">שמירה</button><button class="btn" id="rTokClear" type="button">ניתוק החשבון</button></div>
       </details>
-      <p class="foot">דרך zrok, מוצפן (HTTPS), בלי פורט פתוח ברכב. כניסה מבחוץ: הקוד שלך + קוד חד-פעמי שנשלח לטלגרם. כל כניסה מדווחת. לכיבוי מיידי: /remote_off בטלגרם.</p>
+      <div id="rCf" hidden>
+        <div class="seg" id="rCfMode" style="margin:8px 0">
+          <button type="button" data-m="named" aria-pressed="true">כתובת קבועה</button>
+          <button type="button" data-m="quick" aria-pressed="false">ניסיון מהיר</button>
+        </div>
+        <details class="adv" id="rCfSetup" open><summary>Cloudflare Tunnel</summary>
+          <div id="rCfNamed">
+            <p class="foot">ב-Cloudflare Zero Trust יוצרים Tunnel, מפנים את שם המארח אל http://127.0.0.1:8081, ומדביקים כאן את הטוקן ואת הכתובת הציבורית.</p>
+            <input class="txt" id="rCfToken" type="password" placeholder="Tunnel Token" autocomplete="off">
+            <input class="txt" id="rCfUrl" type="url" placeholder="https://car.example.com" autocomplete="off" dir="ltr">
+            <div class="grid2"><button class="btn" id="rCfSave" type="button">שמירה</button><button class="btn" id="rCfClear" type="button">ניתוק Cloudflare</button></div>
+          </div>
+          <p class="foot" id="rCfQuickHint" hidden>בלי חשבון: הרכב מקבל כתובת זמנית של trycloudflare.com. מתאים לבדיקה; הכתובת מתחלפת בכל חיבור.</p>
+        </details>
+      </div>
+      <p class="foot" id="rFoot">מוצפן (HTTPS), בלי פורט פתוח ברכב. כניסה מבחוץ: הקוד שלך + קוד חד-פעמי שנשלח לטלגרם. כל כניסה מדווחת. לכיבוי מיידי: /remote_off בטלגרם.</p>
       <h3 style="margin-top:12px">רשת בחניה</h3>
       <label class="row"><span>לשמור על Wi-Fi כשהרכב חונה</span><input type="checkbox" class="sw" id="pWifi"></label>
       <label class="row"><span>לשמור על נתונים סלולריים (רק אם כבר דלוקים)</span><input type="checkbox" class="sw" id="pCell"></label>
@@ -281,7 +300,7 @@
     </div>
 
     <details class="panel glass" id="updateCard">
-      <summary>עדכון Shomer · <b dir="ltr">0.19.0</b></summary>
+      <summary>עדכון Shomer · <b dir="ltr">0.20.0</b></summary>
       <p class="sec">בחרו קובץ APK שחולץ מההורדה של GitHub. השאירו את הדף פתוח ואת הרכב דולק ב־P. לבדיקת החתימה והמשך ההתקנה לחצו על ״עדכון גרסה״ במסך הרכב.</p>
       <input type="file" id="apkFile" aria-label="קובץ עדכון" accept=".apk,application/vnd.android.package-archive">
       <progress id="apkProgress" max="100" value="0" hidden></progress>

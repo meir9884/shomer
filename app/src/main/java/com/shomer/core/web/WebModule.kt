@@ -61,7 +61,7 @@ class WebModule : Module {
         acceptThread = Thread({ acceptLoop(s, false) }, "mod-web").apply { isDaemon = true; start() }
         val t = ServerSocket()
         t.reuseAddress = true
-        // IPv4 only: DiLink's getLoopbackAddress() is ::1, but zrok and the relay dial 127.0.0.1:8081.
+        // IPv4 only: DiLink's getLoopbackAddress() is ::1, but zrok, cloudflared and the relay dial 127.0.0.1:8081.
         t.bind(InetSocketAddress(TUNNEL_LOOPBACK, TUNNEL_PORT), 16)
         tunnelServer = t
         Thread({ acceptLoop(t, true) }, "mod-web-tunnel").apply { isDaemon = true; start() }
@@ -204,6 +204,20 @@ class WebModule : Module {
 
             r.path == "/api/status" -> Response.json(status(core).toString())
 
+            r.path == "/api/location" && r.method == "POST" -> {
+                if (!auth.isAppCall(r)) return Response.error(403, "מיקום מהאפליקציה בלבד")
+                val b = jsonBody(r)
+                val fix = com.shomer.core.vehicle.LocationIngest.parse(
+                    b.optDouble("lat", Double.NaN),
+                    b.optDouble("lon", Double.NaN),
+                    b.optInt("speedKmh"),
+                    b.optInt("acc", 99),
+                    b.optLong("at", System.currentTimeMillis()),
+                ) ?: return Response.error(400, "מיקום לא תקין")
+                com.shomer.core.vehicle.LocationModule.accept(core, fix)
+                Response.json("{\"ok\":true}")
+            }
+
             r.path.startsWith("/api/recorder/") && r.method == "POST" -> {
                 val rec = core.recorder ?: return Response.error(409, "ההקלטה לא פעילה")
                 when (r.path) {
@@ -262,7 +276,7 @@ class WebModule : Module {
 
             r.path == "/api/bio/register/options" && r.method == "POST" -> {
                 val https = BioGate.https(auth.isRemote(r), null)
-                if (!https) Response.error(400, "אישור ביומטרי דורש HTTPS. פתחו את הכתובת המרוחקת של zrok.")
+                if (!https) Response.error(400, "אישור ביומטרי דורש HTTPS. פתחו את הכתובת המרוחקת.")
                 else Response.json(bio.registerOptionsJson(WebAuthn.rpIdOf(r.header("host")), WebAuthn.originOf(true, r.header("host"))))
             }
 
@@ -399,8 +413,16 @@ class WebModule : Module {
 
             r.path == "/api/remote" && r.method == "GET" -> {
                 val t = core.remote ?: return Response.error(409, "לא פעיל")
-                Response.json(JSONObject().put("enabled", t.enabled).put("hasToken", t.hasToken).put("state", t.state)
-                    .put("url", t.url ?: t.name?.let { com.shomer.core.remote.ZrokUrl.fallback(it) }).put("live", t.url != null)
+                val fallback = when (t.provider) {
+                    com.shomer.core.remote.RemoteConf.CLOUDFLARE ->
+                        if (t.cfMode == com.shomer.core.remote.RemoteConf.NAMED) t.cfUrl else null
+                    else -> t.name?.let { com.shomer.core.remote.ZrokUrl.fallback(it) }
+                }
+                Response.json(JSONObject().put("enabled", t.enabled).put("provider", t.provider)
+                    .put("hasToken", t.hasToken).put("hasCfToken", t.hasCfToken)
+                    .put("cfMode", t.cfMode).put("cfUrl", t.cfUrl ?: JSONObject.NULL)
+                    .put("state", t.state)
+                    .put("url", t.url ?: fallback).put("live", t.url != null)
                     .put("telegram", core.notifier?.ready == true).toString())
             }
 
@@ -410,7 +432,17 @@ class WebModule : Module {
                 val t = core.remote ?: return Response.error(409, "לא פעיל")
                 val b = jsonBody(r)
                 if (b.optBoolean("enabled") && core.notifier?.ready != true) return Response.error(400, "קודם לחבר טלגרם: בלעדיו אין כניסה מרחוק")
-                t.set(if (b.has("enabled")) b.optBoolean("enabled") else null, b.optString("token").ifEmpty { null }, b.optBoolean("clearToken"))
+                t.set(
+                    if (b.has("enabled")) b.optBoolean("enabled") else null,
+                    b.optString("token").ifEmpty { null },
+                    b.optBoolean("clearToken"),
+                    b.optString("provider").ifEmpty { null },
+                    b.optString("cfToken").ifEmpty { null },
+                    if (b.has("cfUrl")) b.optString("cfUrl") else null,
+                    b.optString("cfMode").ifEmpty { null },
+                    b.optBoolean("clearCfToken"),
+                    b.has("cfUrl") && b.optString("cfUrl").isBlank(),
+                )
                 Response.json("{\"ok\":true}")
             }
 
@@ -568,8 +600,8 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.19.0"
-        /** Matches zrok/relay (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
+        const val VERSION = "0.20.0"
+        /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"
     }

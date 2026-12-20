@@ -3,20 +3,33 @@ package com.shomer.app
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 
 /**
- * Starts the core after the head unit boots, and after an update finished installing.
+ * Starts the core after the head unit boots, after a BYD ACC/ignition wake, and after an update.
  * The core itself waits until the head unit has been up for a minute, so the car's own services
  * get the CPU first at boot.
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        val afterUpdate = intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
+        val action = intent.action
+        if (!BootActions.startsCore(action)) return
+        val afterUpdate = BootActions.afterUpdate(action)
         val app = ctx.applicationContext
+        KeeperService.ensure(app)
         Thread({
             val c = CoreControl(app)
             if (afterUpdate) c.restartAfterUpdate() else c.start(userAsked = false)
             RecoverReceiver.schedule(app)
         }, "boot-start").start()
+    }
+
+    companion object {
+        /** SCREEN_ON cannot be declared in the manifest from Android 8. */
+        fun registerScreenOn(ctx: Context) {
+            try {
+                ctx.applicationContext.registerReceiver(BootReceiver(), IntentFilter(BootActions.SCREEN_ON))
+            } catch (_: Throwable) {}
+        }
     }
 }
