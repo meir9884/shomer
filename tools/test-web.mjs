@@ -1,0 +1,75 @@
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+
+const app = readFileSync(new URL("../app/src/main/assets/web/app.js", import.meta.url), "utf8");
+const live = readFileSync(new URL("../app/src/main/assets/web/live.js", import.meta.url), "utf8");
+
+test("live.js exports window.Live", () => {
+  assert.match(live, /window\.Live\s*=/);
+  assert.doesNotMatch(live, /^const Live\s*=/m);
+});
+
+test("app.js keeps vehicle state on window and opens Live from window", () => {
+  assert.match(app, /window\.shomerVehicle/);
+  assert.doesNotMatch(app, /\blastVehicle\b/);
+  assert.match(app, /window\.Live\) window\.Live\.open/);
+  assert.match(app, /window\.paintQuickLive\(v\)/);
+});
+
+test("paintQuickLive and Live.open run without ReferenceError", () => {
+  const els = new Map();
+  const el = (id) => {
+    if (!els.has(id)) {
+      els.set(id, {
+        id, hidden: false, textContent: "", value: "100", checked: false, disabled: false,
+        classList: { toggle() {} },
+        setAttribute() {}, getAttribute() { return null; },
+        querySelectorAll() { return []; },
+        querySelector() { return null; },
+        closest() { return null; },
+        addEventListener() {},
+        append() {},
+        onclick: null, oninput: null,
+        pause() {}, load() {}, play() { return Promise.resolve(); },
+        removeAttribute() {}, setAttribute() {},
+      });
+    }
+    return els.get(id);
+  };
+  const document = {
+    hidden: false,
+    activeElement: null,
+    getElementById: el,
+    querySelectorAll: () => [],
+    addEventListener() {},
+  };
+  const window = { shomerUI: null, paintQuickLive: null, Live: null, refreshClimate: null, shomerVehicle: null };
+  const ctx = {
+    window, document, console,
+    fetch: async () => ({ ok: true, status: 200, json: async () => ({ acOn: false }) }),
+    setTimeout, clearTimeout, setInterval, clearInterval,
+    requestAnimationFrame: () => 1, cancelAnimationFrame() {},
+    WebSocket: class { close() {} },
+    URL, Date, Number, String, Math, Error, btoa, atob,
+    location: { protocol: "https:", host: "car" },
+  };
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  const first = app.split("// ---------- tabs")[0].replace(/boot\(\);/, "");
+  const controls = app.split("// ---------- car controls ----------")[1].split("// ---------- trips")[0];
+  vm.runInContext(live + "\n" + first + "\n" + controls, ctx);
+  assert.equal(typeof ctx.window.Live.open, "function");
+  assert.equal(typeof ctx.window.paintQuickLive, "function");
+  ctx.window.shomerVehicle = { on: true, power: "ON", gear: "P", speed: 0 };
+  vm.runInContext("window.paintQuickLive(); window.paintQuickLive(window.shomerVehicle);", ctx);
+  vm.runInContext("window.Live.open(); window.Live.close();", ctx);
+});
+
+test("access poll does not need document.activeElement to keep toggles", () => {
+  assert.match(app, /function holdAccess/);
+  assert.match(app, /justSavedUntil/);
+  assert.match(app, /paintAccessLive/);
+  assert.match(app, /accessBox'\)\.addEventListener\('change'/);
+});

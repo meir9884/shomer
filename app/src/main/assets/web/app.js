@@ -1,9 +1,10 @@
 {
 const $ = id => document.getElementById(id);
 const STATE = {RUNNING:'פועל', STARTING:'מופעל…', WAITING_RETRY:'ממתין לניסיון חוזר', FAILED_OFF:'כבוי אחרי תקלות', DISABLED:'כבוי', OFF:'כבוי'};
-const NAMES = {vehicle:'נתוני רכב', health:'שומר בריאות', web:'דשבורד', recorder:'הקלטה ומצלמות', location:'מיקום', access:'קרבה ונעילה', remote:'גישה מרחוק', relay:'ריליי', telegram:'טלגרם', trips:'נסיעות', auto:'אוטומציות', parked:'רשת בחניה'};
+const NAMES = {vehicle:'נתוני רכב', health:'שומר בריאות', web:'דשבורד', recorder:'הקלטה ומצלמות', location:'מיקום', access:'קרבה ונעילה', remote:'גישה מרחוק', relay:'ריליי', telegram:'טלגרם', trips:'נסיעות', auto:'אוטומציות', parked:'רשת בחניה', ota:'עדכון גרסה'};
 const POWER = {ON:'דולק', ACCESSORY:'אביזרים', OFF:'כבוי', UNKNOWN:'לא ידוע'};
-let rec = null, timer = 0, hintT = 0, painting = false, lastVehicle = null;
+let rec = null, timer = 0, hintT = 0, painting = false;
+window.shomerVehicle = null;
 
 async function api(path, body) {
   const r = await fetch(path, body ? {method:'POST', headers:{'Content-Type':'application/json','x-shomer-req':'1'}, body:JSON.stringify(body)} : {});
@@ -34,10 +35,11 @@ async function boot() {
 
 function render(s) {
   $('sub').textContent = 'מחובר · גרסה ' + s.version;
+  paintOta(s.ota);
   $('safe').hidden = !s.safeMode;
   const v = s.vehicle, h = s.health;
-  lastVehicle = v;
-  window.paintQuickLive && window.paintQuickLive();
+  window.shomerVehicle = v;
+  window.paintQuickLive && window.paintQuickLive(v);
   $('powerNow').textContent = (POWER[v.power] || 'מצב לא ידוע') + ' · ' + v.gear + ' · ' + new Date().toLocaleTimeString('he-IL');
   $('state').textContent = s.safeMode ? 'מצב בטוח' : (s.recorder ? 'פועל ומקליט' : 'פועל');
   $('drive').textContent = (POWER[v.power] || v.power) + ' · ' + v.gear + ' · ' + v.speed + ' קמ״ש';
@@ -157,7 +159,7 @@ function tab(name) {
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === name)));
   for (const t of ['home', 'lib', 'trips', 'live']) $('tab-' + t).hidden = t !== name;
   clearTimeout(liveT);
-  if (window.Live) Live.close();
+  if (window.Live) window.Live.close();
   if (name === 'lib') loadLib();
   if (name === 'live') live();
   if (name === 'trips') window.loadTrips && window.loadTrips();
@@ -166,7 +168,7 @@ document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click
 
 function live() {
   if ($('tab-live').hidden || document.hidden) return;
-  if (window.Live) Live.open();
+  if (window.Live) window.Live.open();
 }
 
 async function loadLib() {
@@ -309,8 +311,8 @@ async function control(action, value) {
   return {ok: r.ok && j.ok === true, message};
 }
 let tT = 0, readId = 0, busy = false;
-function paintQuickLive() {
-  const v = lastVehicle;
+function paintQuickLive(passed) {
+  const v = passed || window.shomerVehicle;
   const j = lastClimate;
   const power = v ? (v.on ? 'רכב דולק' : (v.power === 'ACCESSORY' ? 'מצב אביזרים' : v.power === 'OFF' ? 'רכב כבוי' : 'מצב לא ידוע')) : 'מצב לא ידוע';
   const lock = !j || j.locked === undefined ? 'נעילה לא ידועה' : j.locked ? 'נעול' : 'לא נעול';
@@ -599,11 +601,35 @@ $('sSave').addEventListener('click', async () => {
     body: JSON.stringify({minSoc: +$('sMinSoc').value, pre: +$('sPre').value, post: +$('sPost').value, schedule: window.readSchedule()})});
   say(r.ok ? 'נשמר' : 'השמירה נכשלה');
 });
-let aTimer = 0;
+let aTimer = 0, accessDirty = false, accessSaving = false, justSavedUntil = 0, accessReady = false;
 function selectedPhones() {
   return [...document.querySelectorAll('#aPhones input[type=checkbox]:checked')].map(x => x.value);
 }
 function doorHe(v) { return v === true ? 'סגור' : v === false ? 'פתוח' : 'לא ידוע'; }
+function holdAccess() {
+  return accessDirty || accessSaving || Date.now() < justSavedUntil;
+}
+function paintAccessLive(j) {
+  const picked = (j.phonesSelected || []).length || !!j.phone;
+  $('aConn').textContent = !picked ? 'לא נבחר טלפון' : j.connected ? 'מחובר' : 'לא מחובר';
+  $('aRssi').textContent = (j.rawRssi ?? '—') + ' / ' + (j.medianRssi ?? j.rssi ?? '—') + ' dBm';
+  $('aZone').textContent = j.zone || '—';
+  $('aDoors').textContent = 'דלתות ' + doorHe(j.doorsClosed) + ' · תא מטען ' + doorHe(j.trunkClosed);
+  $('aCar').textContent = (j.carPower ? 'דולק' : 'כבוי') + (j.inSafeZone ? ' · באזור הבטוח' : '');
+  $('aNow').textContent = (j.last ? j.last + ' · ' : '') + (j.phoneStatus || []).map(p => (p.address || '').slice(-5) + ' ' + (p.zone || '') + ' ' + (p.medianRssi ?? '—')).join(' · ');
+  $('kNow').textContent = 'שלט: ' + (j.fob || '—') + (j.fobLast ? ' · ' + j.fobLast : '') + ' (פועל רק כשהרכב כבוי)';
+  $('aSafeNow').textContent = j.safeZoneEnabled ? ('אזור בטוח פעיל · רדיוס ' + (j.safeZoneRadiusM || 100) + ' מ׳' + (j.inSafeZone ? ' · הרכב בפנים' : '')) : 'אזור בטוח כבוי';
+}
+function paintAccessToggles(j) {
+  const box = $('aPhones');
+  const chosen = new Set((j.phonesSelected || (j.phone ? [j.phone] : [])).map(s => String(s).toUpperCase()));
+  box.querySelectorAll('input[type=checkbox]').forEach(x => { x.checked = chosen.has(x.value.toUpperCase()); });
+  $('aLock').checked = !!j.autoLock; $('aUnlock').checked = !!j.autoUnlock;
+  $('aNear').value = j.near; $('aAway').value = j.away; $('kLock').checked = !!j.keyLock; $('kUnlock').checked = !!j.keyUnlock;
+  $('aSafe').checked = !!j.safeZoneEnabled; $('aSafeR').value = j.safeZoneRadiusM || 100;
+  $('apMir').checked = !!j.approachMirrors; $('apFlash').checked = !!j.approachFlash; $('apTg').checked = j.approachTelegram !== false;
+  $('lvMir').checked = !!j.leaveMirrors; $('lvWin').checked = !!j.leaveWindows; $('lvSen').checked = !!j.leaveSentry; $('lvTg').checked = j.leaveTelegram !== false;
+}
 async function loadAccess() {
   try {
     const j = await (await fetch('/api/access')).json();
@@ -626,27 +652,27 @@ async function loadAccess() {
         lab.querySelector('span').textContent = p.name + (p.connected ? ' · מחובר' : '');
       });
     }
-    const ae = document.activeElement; if (!(ae && /INPUT|SELECT/.test(ae.tagName) && ae.closest('#accessBox'))) {
-      const chosen = new Set((j.phonesSelected || (j.phone ? [j.phone] : [])).map(s => String(s).toUpperCase()));
-      box.querySelectorAll('input[type=checkbox]').forEach(x => { x.checked = chosen.has(x.value.toUpperCase()); });
-      $('aLock').checked = !!j.autoLock; $('aUnlock').checked = !!j.autoUnlock;
-      $('aNear').value = j.near; $('aAway').value = j.away; $('kLock').checked = !!j.keyLock; $('kUnlock').checked = !!j.keyUnlock;
-      $('aSafe').checked = !!j.safeZoneEnabled; $('aSafeR').value = j.safeZoneRadiusM || 100;
-      $('apMir').checked = !!j.approachMirrors; $('apFlash').checked = !!j.approachFlash; $('apTg').checked = j.approachTelegram !== false;
-      $('lvMir').checked = !!j.leaveMirrors; $('lvWin').checked = !!j.leaveWindows; $('lvSen').checked = !!j.leaveSentry; $('lvTg').checked = j.leaveTelegram !== false;
-    }
-    const picked = (j.phonesSelected || []).length || !!j.phone;
-    $('aConn').textContent = !picked ? 'לא נבחר טלפון' : j.connected ? 'מחובר' : 'לא מחובר';
-    $('aRssi').textContent = (j.rawRssi ?? '—') + ' / ' + (j.medianRssi ?? j.rssi ?? '—') + ' dBm';
-    $('aZone').textContent = j.zone || '—';
-    $('aDoors').textContent = 'דלתות ' + doorHe(j.doorsClosed) + ' · תא מטען ' + doorHe(j.trunkClosed);
-    $('aCar').textContent = (j.carPower ? 'דולק' : 'כבוי') + (j.inSafeZone ? ' · באזור הבטוח' : '');
-    $('aNow').textContent = (j.last ? j.last + ' · ' : '') + (j.phoneStatus || []).map(p => (p.address || '').slice(-5) + ' ' + (p.zone || '') + ' ' + (p.medianRssi ?? '—')).join(' · ');
-    $('kNow').textContent = 'שלט: ' + (j.fob || '—') + (j.fobLast ? ' · ' + j.fobLast : '') + ' (פועל רק כשהרכב כבוי)';
-    $('aSafeNow').textContent = j.safeZoneEnabled ? ('אזור בטוח פעיל · רדיוס ' + (j.safeZoneRadiusM || 100) + ' מ׳' + (j.inSafeZone ? ' · הרכב בפנים' : '')) : 'אזור בטוח כבוי';
+    if (!holdAccess()) paintAccessToggles(j);
+    paintAccessLive(j);
+    accessReady = true;
   } catch (e) { $('aNow').textContent = 'לא זמין'; }
 }
+async function saveAccess() {
+  accessSaving = true;
+  try {
+    const r = await fetch('/api/access', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify(accessBody())});
+    say(r.ok ? 'נשמר' : 'השמירה נכשלה');
+    justSavedUntil = Date.now() + 2500;
+    accessDirty = false;
+  } catch (e) { say('השמירה נכשלה'); }
+  accessSaving = false;
+}
 $('accessBox').addEventListener('toggle', () => { clearInterval(aTimer); if ($('accessBox').open) { loadAccess(); aTimer = setInterval(loadAccess, 1000); } });
+$('accessBox').addEventListener('change', e => {
+  if (!accessReady || !e.target || e.target.tagName !== 'INPUT') return;
+  accessDirty = true;
+  saveAccess();
+});
 function accessBody() {
   return {
     keyLock: $('kLock').checked, keyUnlock: $('kUnlock').checked,
@@ -657,10 +683,7 @@ function accessBody() {
     leaveMirrors: $('lvMir').checked, leaveWindows: $('lvWin').checked, leaveSentry: $('lvSen').checked, leaveTelegram: $('lvTg').checked
   };
 }
-$('aSave').addEventListener('click', async () => {
-  const r = await fetch('/api/access', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify(accessBody())});
-  say(r.ok ? 'נשמר' : 'השמירה נכשלה'); loadAccess();
-});
+$('aSave').addEventListener('click', async () => { await saveAccess(); loadAccess(); });
 $('aCalNear').addEventListener('click', async () => {
   const r = await fetch('/api/access', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify({calibrate: 'near'})});
   const j = await r.json().catch(() => ({})); say(r.ok ? 'נשמר סף קרוב: ' + (j.near ?? '') : (j.error || 'אין אות')); loadAccess();
@@ -990,5 +1013,49 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
       cancel.hidden = progress.hidden = true;
       controller = null;
     }
+  };
+}
+
+function paintOta(o) {
+  if (!o || !$('otaNow')) return;
+  $('otaNow').textContent = 'גרסה נוכחית ' + (o.currentName || '—');
+  $('otaLatest').textContent = o.latestName ? ('גרסה זמינה ' + o.latestName) : 'גרסה זמינה —';
+  $('otaStatus').textContent = o.message || 'מוכן לבדיקה';
+  $('otaProgress').value = o.progress || 0;
+  $('otaTokState').textContent = o.hasToken ? 'אסימון שמור' : 'אין אסימון שמור';
+  const busy = ['checking','downloading','verifying','installing'].includes(o.state);
+  $('otaCheck').disabled = busy;
+  $('otaInstall').disabled = busy || !o.newer;
+}
+
+{
+  const check = document.getElementById('otaCheck');
+  const install = document.getElementById('otaInstall');
+  if (check) check.onclick = async () => {
+    check.disabled = true;
+    const r = await api('/api/ota/check', {});
+    paintOta(r);
+    if (r.error) hint(r.error);
+  };
+  if (install) install.onclick = async () => {
+    if (!confirm('להוריד ולהתקין את העדכון? בנסיעה הקובץ יורד עכשיו ויותקן בחניה ב־P.')) return;
+    install.disabled = true;
+    const r = await api('/api/ota/install', {});
+    paintOta(r);
+    if (r.error) hint(r.error);
+  };
+  const save = document.getElementById('otaTokSave');
+  const clear = document.getElementById('otaTokClear');
+  if (save) save.onclick = async () => {
+    const token = ($('otaToken').value || '').trim();
+    const r = await api('/api/ota/conf', token ? {token} : {});
+    $('otaToken').value = '';
+    paintOta(r);
+    hint(r.ok ? 'האסימון נשמר' : (r.error || 'לא נשמר'));
+  };
+  if (clear) clear.onclick = async () => {
+    const r = await api('/api/ota/conf', {clearToken:true});
+    paintOta(r);
+    hint(r.ok ? 'האסימון נמחק' : (r.error || 'לא נמחק'));
   };
 }

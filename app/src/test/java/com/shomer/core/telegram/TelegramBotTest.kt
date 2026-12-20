@@ -12,7 +12,7 @@ class TelegramBotTest {
         val kb = TelegramUi.replyKeyboard()
         assertTrue(kb.getBoolean("resize_keyboard"))
         val rows = kb.getJSONArray("keyboard")
-        assertEquals(4, rows.length())
+        assertEquals(5, rows.length())
         assertEquals(TelegramUi.BTN_STATUS, rows.getJSONArray(0).getJSONObject(0).getString("text"))
         assertEquals(TelegramUi.BTN_PHOTO, rows.getJSONArray(0).getJSONObject(1).getString("text"))
         assertEquals(TelegramUi.BTN_LOCATION, rows.getJSONArray(0).getJSONObject(2).getString("text"))
@@ -24,10 +24,12 @@ class TelegramBotTest {
         assertEquals(TelegramUi.BTN_SITE, rows.getJSONArray(2).getJSONObject(2).getString("text"))
         assertEquals(TelegramUi.BTN_POWER_ON, rows.getJSONArray(3).getJSONObject(0).getString("text"))
         assertEquals(TelegramUi.BTN_POWER_OFF, rows.getJSONArray(3).getJSONObject(1).getString("text"))
-        for (r in 0 until rows.length()) {
+        assertEquals(TelegramUi.BTN_UPDATE, rows.getJSONArray(4).getJSONObject(0).getString("text"))
+        for (r in 0 until 4) {
             val n = rows.getJSONArray(r).length()
             assertTrue("row $r should have 2 or 3 buttons", n == 2 || n == 3)
         }
+        assertEquals(1, rows.getJSONArray(4).length())
     }
 
     @Test fun buttonTextAndSlashCommandsRouteToRealActions() {
@@ -44,6 +46,8 @@ class TelegramBotTest {
         assertEquals(TelegramUi.Action.POWER_OFF_ASK, TelegramUi.route(TelegramUi.BTN_POWER_OFF))
         assertEquals(TelegramUi.Action.POWER_ON_ASK, TelegramUi.route("/power_on"))
         assertEquals(TelegramUi.Action.POWER_OFF_ASK, TelegramUi.route("/power_off"))
+        assertEquals(TelegramUi.Action.UPDATE, TelegramUi.route("/update"))
+        assertEquals(TelegramUi.Action.UPDATE, TelegramUi.route(TelegramUi.BTN_UPDATE))
         assertEquals(TelegramUi.Action.MENU, TelegramUi.route("/menu"))
         assertEquals(TelegramUi.Action.MENU, TelegramUi.route("/start"))
         assertEquals(TelegramUi.Action.STATUS, TelegramUi.route("/status"))
@@ -65,7 +69,7 @@ class TelegramBotTest {
         val arr = JSONArray(TelegramUi.myCommandsPayload())
         val names = (0 until arr.length()).map { arr.getJSONObject(it).getString("command") }
         assertEquals(
-            listOf("menu", "status", "photo", "location", "lock", "unlock", "sentry", "link", "power_on", "power_off"),
+            listOf("menu", "status", "photo", "location", "lock", "unlock", "sentry", "link", "power_on", "power_off", "update"),
             names,
         )
         for (i in 0 until arr.length()) {
@@ -186,6 +190,17 @@ class TelegramBotTest {
         assertEquals(22, env.car.lastTemp)
     }
 
+    @Test fun updateCommandChecksWithoutInstalling() {
+        val env = Env()
+        env.bot.onMessage(OWNER, "/update")
+        assertEquals(0, env.car.updates)
+        assertEquals("בודק אם יש גרסה חדשה…", env.sink.texts.last().text)
+        env.bot.onCallback(OWNER, "qu", TelegramUi.CB_UPDATE_YES, 8)
+        assertEquals(1, env.car.updates)
+        env.bot.onCallback(OWNER, "qn", TelegramUi.CB_UPDATE_NO, 8)
+        assertEquals("בוטל", env.sink.edits.last().text)
+    }
+
     @Test fun unlinkedChatIgnoresUntilCorrectCode() {
         val env = Env(owner = 0L, code = "654321")
         env.bot.onMessage(OWNER, "/start 000000")
@@ -256,6 +271,10 @@ class TelegramBotTest {
         override fun saveClip() = "saved"
         override fun remoteOff() = "off"
         override fun stop() {}
+        override fun otaCheck() = "בודק אם יש גרסה חדשה…"
+        override fun otaInstall(): String { updates++; return "מוריד ומתקין" }
+        override fun otaNeedsConfirm() = false
+        var updates = 0
     }
 
     companion object {

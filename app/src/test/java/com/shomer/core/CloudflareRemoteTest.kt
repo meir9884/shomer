@@ -194,5 +194,8 @@ class CloudflareRemoteTest {
         override fun saveClip() = ""
         override fun remoteOff() = ""
         override fun stop() {}
+        override fun otaCheck() = ""
+        override fun otaInstall() = ""
+        override fun otaNeedsConfirm() = false
     }
 }

@@ -36,6 +36,9 @@ interface TelegramCar {
     fun saveClip(): String
     fun remoteOff(): String
     fun stop()
+    fun otaCheck(): String
+    fun otaInstall(): String
+    fun otaNeedsConfirm(): Boolean
 }
 
 /**
@@ -78,6 +81,10 @@ class TelegramBot(
                 editOrSend(chatId, messageId, car.powerOn())
             TelegramUi.CB_POWER_OFF_YES ->
                 editOrSend(chatId, messageId, car.powerOff())
+            TelegramUi.CB_UPDATE_NO ->
+                editOrSend(chatId, messageId, "בוטל")
+            TelegramUi.CB_UPDATE_YES ->
+                editOrSend(chatId, messageId, car.otaInstall())
             TelegramUi.CB_AC_ON -> reply(chatId, car.acOn())
             TelegramUi.CB_AC_OFF -> reply(chatId, car.acOff())
             TelegramUi.CB_SENTRY_ON -> reply(chatId, car.setSentry(true))
@@ -132,6 +139,7 @@ class TelegramBot(
             TelegramUi.Action.SENTRY_OFF -> reply(chatId, car.setSentry(false))
             TelegramUi.Action.AC_ON -> reply(chatId, car.acOn())
             TelegramUi.Action.AC_OFF -> reply(chatId, car.acOff())
+            TelegramUi.Action.UPDATE -> sendUpdate(chatId)
             TelegramUi.Action.LINK -> reply(chatId, "הצ'אט כבר מקושר")
             TelegramUi.Action.UNKNOWN -> {
                 if (text.startsWith("/")) reply(chatId, "לא הבנתי. לחצו /menu או השתמשו בכפתורים למטה")
@@ -157,6 +165,12 @@ class TelegramBot(
         } else {
             sink.sendText(chatId, "אתר הרכב:\n$url", TelegramUi.urlKeyboard(url))
         }
+    }
+
+    private fun sendUpdate(chatId: Long) {
+        val text = car.otaCheck()
+        if (car.otaNeedsConfirm()) sink.sendText(chatId, text, TelegramUi.updateConfirmKeyboard())
+        else reply(chatId, text)
     }
 
     private fun reply(chatId: Long, text: String) = sink.sendText(chatId, text)

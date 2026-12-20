@@ -32,6 +32,10 @@ cmd appops set com.shomer.app AUTO_START allow || true
 dumpsys deviceidle whitelist +com.shomer.app || true
 pm grant com.shomer.app android.permission.ACCESS_FINE_LOCATION || true
 pm grant com.shomer.app android.permission.ACCESS_COARSE_LOCATION || true
+pm grant com.shomer.app android.permission.ACCESS_BACKGROUND_LOCATION || true
+APP_UID=$(pm list packages -U com.shomer.app | sed -n 's/.*uid://p')
+[ -n "$APP_UID" ] && cmd appops set --uid "$APP_UID" COARSE_LOCATION allow || true
+[ -n "$APP_UID" ] && cmd appops set --uid "$APP_UID" FINE_LOCATION allow || true
 R=/data/local/tmp/shomer; T=$(cat $R/state/token 2>/dev/null)
 pm grant com.shomer.app android.permission.RECORD_AUDIO; appops set com.shomer.app SYSTEM_ALERT_WINDOW allow
 [ -n "$T" ] && curl -s -m 5 -X POST -H "x-shomer-token: $T" -d "{}" http://127.0.0.1:8080/api/prepare-update >/dev/null

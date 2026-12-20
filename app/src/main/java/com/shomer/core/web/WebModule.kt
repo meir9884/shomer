@@ -202,6 +202,40 @@ class WebModule : Module {
                 }
             }
 
+            r.path == "/api/ota" && r.method == "GET" -> {
+                val ota = core.ota ?: return Response.error(409, "עדכון מרחוק לא פעיל")
+                Response.json(ota.snapshot().toString(), headers = mapOf("Cache-Control" to "no-store"))
+            }
+
+            r.path == "/api/ota/gate" && r.method == "GET" -> {
+                val ota = core.ota ?: return Response.error(409, "עדכון מרחוק לא פעיל")
+                Response.json(ota.gateJson().toString(), headers = mapOf("Cache-Control" to "no-store"))
+            }
+
+            r.path == "/api/ota/check" && r.method == "POST" -> {
+                val ota = core.ota ?: return Response.error(409, "עדכון מרחוק לא פעיל")
+                ota.check(if (auth.isAppCall(r)) "app" else "dashboard")
+                Response.json(ota.snapshot().put("ok", true).toString())
+            }
+
+            r.path == "/api/ota/install" && r.method == "POST" -> {
+                val ota = core.ota ?: return Response.error(409, "עדכון מרחוק לא פעיל")
+                val force = jsonBody(r).optBoolean("force")
+                ota.install(if (auth.isAppCall(r)) "app" else "dashboard", force)
+                Response.json(ota.snapshot().put("ok", true).toString())
+            }
+
+            r.path == "/api/ota/conf" && r.method == "POST" -> {
+                val ota = core.ota ?: return Response.error(409, "עדכון מרחוק לא פעיל")
+                val b = jsonBody(r)
+                ota.saveConf(
+                    if (b.has("feed")) b.optString("feed") else null,
+                    b.optString("token").ifEmpty { null },
+                    b.optBoolean("clearToken"),
+                )
+                Response.json(ota.snapshot().put("ok", true).toString())
+            }
+
             r.path == "/api/status" -> Response.json(status(core).toString())
 
             r.path == "/api/location" && r.method == "POST" -> {
@@ -560,6 +594,7 @@ class WebModule : Module {
                 .put("sentryMinSoc", it.sentrySettings.first).put("sentryPre", it.sentrySettings.second).put("sentryPost", it.sentrySettings.third)
                 .put("sentrySchedule", it.sentryScheduleText) })
             .put("telegram", core.telegram?.state)
+            .put("ota", core.ota?.snapshot())
             .put("location", core.location.value?.let { JSONObject().put("lat", it.lat).put("lon", it.lon).put("acc", it.accuracyM).put("at", it.at) })
             .put("car", core.stats.value.let { st -> JSONObject().put("soc", if (st.socPct.isNaN()) null else st.socPct)
                 .put("evRange", st.evRangeKm).put("fuel", st.fuelPct).put("odo", if (st.odometerKm.isNaN()) null else st.odometerKm)
@@ -600,7 +635,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.21.0"
+        const val VERSION = "0.22.0"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

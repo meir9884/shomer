@@ -79,6 +79,7 @@ object CoreMain {
         core.host.add(com.shomer.core.remote.TunnelModule())
         core.host.add(com.shomer.core.remote.RelayModule())
         core.host.add(com.shomer.core.parked.ParkedModule())
+        core.host.add(com.shomer.core.ota.OtaManager())
 
         core.shutdown = { reason ->
             Log.i(TAG, "shutdown: $reason")
@@ -98,6 +99,7 @@ object CoreMain {
         }
 
         core.host.startAll(safeMode)
+        try { LocationGrant.apply() } catch (t: Throwable) { Log.w(TAG, "location grant: ${t.message}") }
         Looper.loop()
     }
 

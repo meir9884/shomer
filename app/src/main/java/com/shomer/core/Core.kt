@@ -52,6 +52,9 @@ class Core(
     @Volatile
     var telegram: com.shomer.core.telegram.TelegramModule? = null
 
+    @Volatile
+    var ota: com.shomer.core.ota.OtaManager? = null
+
     /** Set by [CoreMain]; ends the process in an orderly way. */
     @Volatile
     var shutdown: (reason: String) -> Unit = {}

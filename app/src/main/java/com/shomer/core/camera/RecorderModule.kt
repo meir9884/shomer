@@ -338,6 +338,12 @@ class RecorderModule : Module, RecorderControl {
     }
 
     private fun decide() {
+        try { decideNow() } catch (t: Throwable) {
+            Log.w(TAG, "decide: ${t.message}")
+        }
+    }
+
+    private fun decideNow() {
         val handler = h ?: return
         val v = core.vehicle.value
         val health = core.health.value
