@@ -11,10 +11,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Checks GitHub (or a custom feed), downloads in any gear, verifies SHA-256 and the signing
- * certificate, then installs only when the car is parked. While driving the verified APK waits
- * in [queued_for_park] and installs after P at 0 km/h for about 3 seconds.
+ * certificate, then installs immediately. Gear, speed, and driving state do not block install.
  *
- * The 0.18 phone-upload slot ([com.shomer.core.web.UpdateInbox]) is unchanged.
+ * The 0.18 phone-upload slot ([com.shomer.core.web.UpdateInbox]) uses the same rule.
  */
 class OtaManager : Module {
     override val id = "ota"
@@ -24,9 +23,6 @@ class OtaManager : Module {
     private lateinit var dir: File
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "mod-ota").apply { isDaemon = true } }
     private val busy = AtomicBoolean()
-    private val hold = ParkHold()
-    private var unobserve: (() -> Unit)? = null
-    private var holdTick: Thread? = null
 
     @Volatile private var state = "idle"
     @Volatile private var message = OtaPolicy.statusMessage("idle")
@@ -35,8 +31,6 @@ class OtaManager : Module {
     @Volatile private var apkUrl = ""
     @Volatile private var verified: File? = null
     @Volatile private var force = false
-    @Volatile private var lastGear = ""
-    @Volatile private var gearChangedAt = 0L
     @Volatile var currentName = WebModule.VERSION
         private set
     @Volatile var currentCode = 0
@@ -49,20 +43,10 @@ class OtaManager : Module {
         core.ota = this
         refreshInstalled()
         restoreQueue()
-        lastGear = core.vehicle.value.gear.label
-        unobserve = core.vehicle.observe { v ->
-            if (v.gear.label != lastGear) {
-                lastGear = v.gear.label
-                gearChangedAt = System.currentTimeMillis()
-            }
-            maybeAutoInstall()
-        }
         notifyIfUpdated()
     }
 
     override fun stop() {
-        unobserve?.invoke(); unobserve = null
-        holdTick?.interrupt(); holdTick = null
         core.ota = null
         io.shutdownNow()
     }
@@ -85,14 +69,16 @@ class OtaManager : Module {
             .put("notes", l?.notes ?: "")
             .put("hasToken", conf.hasToken())
             .put("feed", conf.feed())
-            .put("canInstall", parkedNow() && gearQuiet())
-            .put("queued", state == "queued_for_park")
+            .put("canInstall", installAllowed())
+            .put("queued", false)
             .put("newer", l != null && OtaPolicy.newer(currentCode, l.versionCode))
     }
 
     fun gateJson(): JSONObject {
-        val sample = if (core.safeMode) null else core.readPowerCheck()
-        val allow = parkedSample(sample) && gearQuiet() && !core.safeMode && !core.paths.stopFlag.exists()
+        val sample = if (core.safeMode) null else try { core.readPowerCheck() } catch (_: Throwable) { null }
+        val allow = installAllowed() && OtaPolicy.canInstall(
+            sample?.power?.name, sample?.gear?.label, sample?.speed, fresh = true,
+        )
         return JSONObject()
             .put("allow", allow)
             .put("power", sample?.power?.name ?: core.vehicle.value.power.name)
@@ -140,8 +126,7 @@ class OtaManager : Module {
                     return@execute
                 }
                 if (verified == null) downloadAndVerify()
-                if (parkedNow() && gearQuiet()) beginInstall(source)
-                else queue(source)
+                beginInstall(source)
             } catch (t: Throwable) {
                 fail(source, t)
             } finally {
@@ -207,73 +192,20 @@ class OtaManager : Module {
         }
     }
 
-    private fun queue(source: String) {
-        set("queued_for_park", 100, OtaPolicy.statusMessage("queued_for_park"))
-        persistQueue()
-        log("queued", source, true, message)
-        core.notifier?.takeIf { it.ready }?.send(message)
-        armHold()
-    }
-
-    private fun maybeAutoInstall() {
-        if (state != "queued_for_park") {
-            hold.reset()
-            return
-        }
-        val parked = parkedNow() && gearQuiet()
-        if (!parked) {
-            hold.reset()
-            return
-        }
-        if (hold.ready(System.currentTimeMillis(), true)) {
-            io.execute {
-                if (state == "queued_for_park" && parkedNow() && gearQuiet()) {
-                    try { beginInstall("auto") } catch (t: Throwable) { fail("auto", t) }
-                }
-            }
-        } else armHold()
-    }
-
-    /** One delayed check after the hold window. No loop while the car is off. */
-    private fun armHold() {
-        if (holdTick?.isAlive == true) return
-        holdTick = Thread({
-            try {
-                Thread.sleep(OtaPolicy.HOLD_MS)
-                maybeAutoInstall()
-            } catch (_: InterruptedException) {}
-        }, "ota-hold").apply { isDaemon = true; start() }
-    }
-
     private fun beginInstall(source: String) {
         val apk = verified ?: throw IllegalStateException("אין קובץ מאומת")
-        if (!parkedNow() || !gearQuiet()) {
-            queue(source)
-            return
-        }
-        if (core.safeMode || core.paths.stopFlag.exists()) throw IllegalStateException("ההתקנה חסומה במצב זה")
+        if (!installAllowed()) throw IllegalStateException("ההתקנה חסומה במצב זה")
         set("installing", 100)
         log("install", source, true, "מתקין ${latest?.versionName ?: ""}")
         core.notifier?.takeIf { it.ready }?.send("מתקין את Shomer ${latest?.versionName ?: ""}. ההקלטה תיפסק לרגע.")
         File(core.paths.state, "ota-pending").writeText(latest?.versionName ?: currentName)
-        // Helper re-checks the parked gate, then prepare-update stops this process cleanly.
+        // Helper re-checks the install gate, then prepare-update stops this process cleanly.
         val script = OtaInstall.writeScript(dir, apk, core.paths.root)
         OtaInstall.launch(script)
     }
 
-    private fun parkedNow(): Boolean {
-        val sample = try { core.readPowerCheck() } catch (_: Throwable) { null }
-        return parkedSample(sample)
-    }
-
-    private fun parkedSample(sample: com.shomer.core.vehicle.PowerCheck?): Boolean {
-        if (sample == null) return false
-        val speed = sample.speed
-        return OtaPolicy.canInstall(sample.power.name, sample.gear?.label, speed, fresh = true)
-    }
-
-    /** Never close cameras around a gear change: wait 3 s after the last shift. */
-    private fun gearQuiet() = System.currentTimeMillis() - gearChangedAt >= OtaPolicy.HOLD_MS || gearChangedAt == 0L
+    /** Safe mode and the user stop flag still block install. Gear and speed do not. */
+    private fun installAllowed() = !core.safeMode && !core.paths.stopFlag.exists()
 
     private fun refreshInstalled() {
         val info = ApkInspect.installed()
@@ -310,8 +242,7 @@ class OtaManager : Module {
             latest = parsed
             verified = apk
             if (OtaPolicy.newer(currentCode, parsed.versionCode)) {
-                set("queued_for_park", 100)
-                armHold()
+                set("idle", 100, "העדכון הורד ומוכן להתקנה")
             } else f.delete()
         } catch (_: Throwable) {
             f.delete()
@@ -364,6 +295,6 @@ class OtaManager : Module {
 
     companion object {
         private const val TAG = "Ota"
-        const val CURRENT_CODE = 25
+        const val CURRENT_CODE = 26
     }
 }

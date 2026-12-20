@@ -59,33 +59,28 @@ class OtaPolicyTest {
         assertFalse(OtaPolicy.certsOk(emptySet(), emptySet()))
     }
 
-    @Test fun installGateAllowsParkAndOffOnly() {
+    @Test fun installAllowedRegardlessOfGearAndSpeed() {
         assertTrue(OtaPolicy.canInstall("ON", "P", 0.0, fresh = true))
         assertTrue(OtaPolicy.canInstall("OFF", null, null, fresh = true))
         assertTrue(OtaPolicy.canInstall("OFF", "P", 0.0, fresh = true))
-        assertFalse(OtaPolicy.canInstall("ON", "P", 0.0, fresh = false))
-        assertFalse(OtaPolicy.canInstall("ON", "D", 0.0, fresh = true))
-        assertFalse(OtaPolicy.canInstall("ON", "R", 0.0, fresh = true))
-        assertFalse(OtaPolicy.canInstall("ON", "N", 0.0, fresh = true))
-        assertFalse(OtaPolicy.canInstall("ON", "P", 1.0, fresh = true))
-        assertFalse(OtaPolicy.canInstall("ON", "P", null, fresh = true))
-        assertFalse(OtaPolicy.canInstall("ACCESSORY", "P", 0.0, fresh = true))
-        assertFalse(OtaPolicy.canInstall("UNKNOWN", "P", 0.0, fresh = true))
-        assertFalse(OtaPolicy.canInstall(null, "P", 0.0, fresh = true))
-        assertFalse(OtaPolicy.canInstall("ON", "?", 0.0, fresh = true))
+        assertTrue(OtaPolicy.canInstall("ON", "P", 0.0, fresh = false))
+        assertTrue(OtaPolicy.canInstall("ON", "D", 0.0, fresh = true))
+        assertTrue(OtaPolicy.canInstall("ON", "R", 0.0, fresh = true))
+        assertTrue(OtaPolicy.canInstall("ON", "N", 0.0, fresh = true))
+        assertTrue(OtaPolicy.canInstall("ON", "D", 80.0, fresh = true))
+        assertTrue(OtaPolicy.canInstall("ON", "P", 1.0, fresh = true))
+        assertTrue(OtaPolicy.canInstall("ON", "P", null, fresh = true))
+        assertTrue(OtaPolicy.canInstall("ACCESSORY", "P", 0.0, fresh = true))
+        assertTrue(OtaPolicy.canInstall("UNKNOWN", "P", 0.0, fresh = true))
+        assertTrue(OtaPolicy.canInstall(null, "P", 0.0, fresh = true))
+        assertTrue(OtaPolicy.canInstall("ON", "?", 0.0, fresh = true))
+        assertTrue(OtaPolicy.canInstall())
     }
 
-    @Test fun queuedForParkWaitsThreeSeconds() {
-        val hold = ParkHold(3_000)
-        assertFalse(hold.ready(1_000, parked = false))
-        assertFalse(hold.ready(1_000, parked = true))
-        assertFalse(hold.ready(3_999, parked = true))
-        assertTrue(hold.ready(4_000, parked = true))
-        assertFalse(hold.ready(4_100, parked = false))
-        assertFalse(hold.ready(4_200, parked = true))
-        assertTrue(hold.ready(7_200, parked = true))
-        hold.reset()
-        assertFalse(hold.ready(8_000, parked = true))
+    @Test fun statusMessagesDoNotRequirePark() {
+        assertFalse(OtaPolicy.statusMessage("idle", "0.22.1").contains("P"))
+        assertFalse(OtaPolicy.statusMessage("installing").contains("P"))
+        assertFalse(OtaPolicy.STATES.contains("queued_for_park"))
     }
 
     @Test fun feedResolvesRawLatestJson() {

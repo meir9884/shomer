@@ -50,19 +50,6 @@ class VehicleModule : Module {
         val h = Handler(t.looper)
         handler = h
         running = true
-        // Ask on the vehicle thread only for updates. Normal parked speed data can be stale.
-        core.updateParked = {
-            val reply = java.util.concurrent.CompletableFuture<Boolean>()
-            h.post {
-                val ok = running && state.power.on &&
-                    guarded { body?.powerLevel }?.let { Power.of(it).on } == true &&
-                    guarded { gearbox?.gearboxAutoModeType } == Gear.P.code &&
-                    guarded { speedDev?.currentSpeed }?.toDouble() == 0.0
-                reply.complete(ok)
-            }
-            try { reply.get(1200, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: Exception) { false }
-        }
-
         // No extra timer. Coalesce concurrent checks and expire queued calls on timeout.
         val checking = java.util.concurrent.atomic.AtomicBoolean()
         core.readPowerCheck = checkNow@{
@@ -99,7 +86,6 @@ class VehicleModule : Module {
     }
 
     override fun stop() {
-        core?.updateParked = { false }
         core?.readPowerCheck = { null }
         running = false
         try {

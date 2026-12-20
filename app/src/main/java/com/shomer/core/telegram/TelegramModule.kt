@@ -142,7 +142,7 @@ class TelegramModule : Module, Notifier {
         override fun otaInstall(): String {
             val ota = core.ota ?: return "עדכון מרחוק לא פעיל"
             ota.install("telegram")
-            return "מוריד ומתקין. אם הרכב בנסיעה, ההתקנה תחכה לחניה ב־P."
+            return "מוריד ומתקין עכשיו."
         }
         override fun otaNeedsConfirm(): Boolean = false
     }

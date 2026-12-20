@@ -12,12 +12,12 @@ internal class UpdateInbox(private val dir: File) {
     private var total = 0L
     private var touched = 0L
 
-    @Synchronized fun handle(r: Request, local: Boolean, parked: () -> Boolean): Response {
+    @Synchronized fun handle(r: Request, local: Boolean, allowed: () -> Boolean): Response {
         fun error(msg: String) = Response.error(409, msg)
         fun ok() = Response.json("""{"ok":true}""")
         val now = System.currentTimeMillis()
         if (r.method == "GET" && local) {
-            if (!parked()) return error("נדרש רכב דולק ועומד ב־P")
+            if (!allowed()) return error("ההתקנה חסומה במצב זה")
             if (r.path == "/api/update/check") return ok()
             if (r.path == "/api/update/file" && ready.length() in 1L..MAX &&
                 now - ready.lastModified() in 0L..86400000L) {
@@ -31,7 +31,7 @@ internal class UpdateInbox(private val dir: File) {
             val size = r.header("x-update-size")?.toLongOrNull() ?: 0
             if (size !in 1L..MAX) return error("גודל קובץ לא תקין")
             if (id.isNotEmpty() && now - touched in 0L..90000L) return error("העברה קודמת פעילה. נסו שוב בעוד דקה וחצי")
-            if (!parked()) return error("נדרש רכב דולק ועומד ב־P")
+            if (!allowed()) return error("ההתקנה חסומה במצב זה")
             if (dir.usableSpace < size * 3 + 128L * 1024 * 1024) return error("אין מספיק שטח פנוי ברכב")
             part.outputStream().close()
             total = size
@@ -51,8 +51,8 @@ internal class UpdateInbox(private val dir: File) {
                 ok()
             }
             "/api/update/finish" -> {
-                if (part.length() != total || !parked() || !part.renameTo(ready))
-                    return error("ההעברה לא הושלמה. בדקו שהרכב ב־P")
+                if (part.length() != total || !allowed() || !part.renameTo(ready))
+                    return error("ההעברה לא הושלמה")
                 id = ""
                 ok()
             }
