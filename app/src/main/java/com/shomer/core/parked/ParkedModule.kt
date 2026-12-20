@@ -130,6 +130,7 @@ class ParkedModule : Module {
             if (step.poke && wake.poke()) pokeOk++
             if (step.isp) CarHal.ispVote()
             if (step.mcu) { CarHal.mcuWake(); CarHal.parkedRails(true); railsOn = true }
+            sdTick()
             lastHold = "ער בחניה · ${parkTick * ParkHold.TICK_MS / 60_000} דק׳"
         } else {
             // Battery stop or user choice: hand everything back and let the car sleep normally.
@@ -159,6 +160,23 @@ class ParkedModule : Module {
         Log.i(TAG, "parked: Bluetooth was off, turning it on for proximity")
         val ok = try { @Suppress("DEPRECATION") bt.enable() } catch (_: Throwable) { false }
         if (!ok) ShellSettings.run("svc", "bluetooth", "enable")
+    }
+
+    @Volatile private var sdBackoff = 3L
+    @Volatile private var sdLastTry = -100L
+    /**
+     * The SD card's power rail often drops at switch-off (sys.byd.isSDExist=false). Like OverDrive: when the card is
+     * gone, re-wake the controller and the rails, backing off 30 s → 1 → 2 → 4 → 8 min; reset when it is back.
+     */
+    private fun sdTick() {
+        if (parkTick < 3) return
+        val sd = ShellSettings.run("getprop", "sys.byd.isSDExist")?.trim()
+        if (sd != "false") { sdBackoff = 3; return }
+        if (parkTick - sdLastTry < sdBackoff) return
+        sdLastTry = parkTick
+        sdBackoff = (sdBackoff * 2).coerceAtMost(ParkHold.MCU_EVERY.toLong())
+        Log.i(TAG, "parked: SD card is gone, re-waking the controller and rails")
+        CarHal.mcuWake(); CarHal.parkedRails(true); railsOn = true
     }
 
     /** ACC on: give the rails back to the car exactly as its own Sentry app does on exit. */

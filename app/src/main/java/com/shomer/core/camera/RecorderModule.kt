@@ -248,6 +248,7 @@ class RecorderModule : Module, RecorderControl {
                 if (config.sentry) core.notifier?.send("🅿️ הרכב כבוי. Sentry שומר על הרכב.")
             }
         } else if (v.power.on) {
+            if (parkedSince != 0L) storage?.let { st -> Thread({ try { st.migrateParked() } catch (_: Throwable) {} }, "migrate-events").start() }
             parkedSince = 0L; cameraLost = false; eventUntil = 0L; batteryStop = null
         }
         if (sentryWanted(v)) keeper.start() else keeper.stop()
@@ -269,7 +270,7 @@ class RecorderModule : Module, RecorderControl {
 
     private fun startMotion(s: Session) {
         if (motionReader != null) return
-        h?.let { hh -> impact = Impact(hh) { g -> onBump(g) }.takeIf { it.start() } }
+        impact = Impact { g -> h?.post { onBump(g) } }.takeIf { it.start() }
         val t = HandlerThread("mod-recorder-motion").apply { start() }
         motionThread = t
         val m = Motion(); motion = m
@@ -589,7 +590,7 @@ class RecorderModule : Module, RecorderControl {
         Log.i(TAG, "saved ${f.name}: $frames frames, ${f.length() / 1024 / 1024}MB")
         val st = storage
         if (st != null && eventWhenClosed.remove(f)) {
-            moveTo(f, st.events)
+            moveTo(f, if (f.path.startsWith(st.parkedBase.path + "/")) st.parkedEvents else st.events)
             Log.i(TAG, "kept ${f.name} in events/")
         } else if (st != null && saveWhenClosed.remove(f)) {
             moveToSaved(f, st)
@@ -673,6 +674,12 @@ class RecorderModule : Module, RecorderControl {
             }
 
             val f = s.encoder.currentFile
+            if (f == null && s.data != null) {
+                // Holding (Sentry quiet): the video file is closed, so close its data file too — an open file on
+                // the SD card when BYD unmounts it gets the whole core killed.
+                try { s.data?.close() } catch (_: Throwable) {}
+                s.data = null; s.file = null
+            }
             if (f != null && f != s.file) {
                 try { s.data?.close() } catch (_: Throwable) {}
                 s.file = f

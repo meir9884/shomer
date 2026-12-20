@@ -21,6 +21,14 @@ class Storage {
     val events = File(base, "events")
     val isCard: Boolean = !base.path.startsWith("/storage/emulated") && !base.path.startsWith("/sdcard")
 
+    /**
+     * Parked (Sentry) files always go to internal storage. BYD unmounts the SD card a few seconds after
+     * switch-off, and vold SIGKILLs every process that still has a file open on it — that killed the core
+     * on 2026-12-20. Events are moved to the card's events/ when the car is next switched on.
+     */
+    val parkedBase: File = File(INTERNAL).apply { mkdirs() }
+    val parkedEvents = File(parkedBase, "events")
+
     init {
         rec.mkdirs(); saved.mkdirs(); events.mkdirs()
         Log.i(TAG, "recordings go to $base (${if (isCard) "SD card" else "internal"}), free ${freeGb()}GB")
@@ -28,7 +36,7 @@ class Storage {
 
     /** Parked (Sentry) segments end in _p, so the library can tell them from driving. */
     fun newSegment(parked: Boolean = false, now: Long = System.currentTimeMillis()): File {
-        val day = File(rec, DAY.format(Date(now))).apply { mkdirs() }
+        val day = File(if (parked) File(parkedBase, "rec") else rec, DAY.format(Date(now))).apply { mkdirs() }
         return File(day, TIME.format(Date(now)) + (if (parked) "_p" else "") + ".mp4")
     }
 
@@ -58,6 +66,23 @@ class Storage {
         if (removed > 0) Log.i(TAG, "made room: removed $removed old segments, free ${freeGb()}GB")
     }
 
+    /** Car on and the card is back: move parked events to the card (copy, then delete). Returns how many. */
+    fun migrateParked(): Int {
+        if (!isCard || !base.isDirectory) return 0
+        val files = parkedEvents.listFiles()?.filter { it.isFile } ?: return 0
+        var n = 0
+        events.mkdirs()
+        for (f in files) {
+            val dest = File(events, f.name)
+            try {
+                if (!f.renameTo(dest)) { f.copyTo(dest, overwrite = true); f.delete() }
+                n++
+            } catch (t: Throwable) { Log.w(TAG, "migrate ${f.name}: ${t.message}"); break }
+        }
+        if (n > 0) Log.i(TAG, "moved $n parked event files to the card")
+        return n
+    }
+
     private fun pickRoot(): File {
         val cards = File("/storage").listFiles { f ->
             f.isDirectory && f.name.matches(Regex("[0-9A-F]{4}-[0-9A-F]{4}"))
@@ -69,12 +94,13 @@ class Storage {
                 if (try { probe.writeText("1"); probe.delete(); true } catch (_: Throwable) { false }) return dir
             }
         }
-        return File("/sdcard/Shomer").apply { mkdirs() }
+        return File(INTERNAL).apply { mkdirs() }
     }
 
     companion object {
         private const val TAG = "Storage"
         const val GB = 1024L * 1024 * 1024
+        const val INTERNAL = "/sdcard/Shomer"
         private val DAY = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         private val TIME = SimpleDateFormat("HHmmss", Locale.US)
     }
