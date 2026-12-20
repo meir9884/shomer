@@ -120,4 +120,10 @@ class ActivityLogTest {
         assertFalse(ActivityLog.matches("approach", "lock"))
         assertTrue(ActivityLog.matches("leave", "all"))
     }
+
+    @Test fun noWalkAwayLockUntilSomeoneGetsOut() {
+        org.junit.Assert.assertFalse(AccessGuard.exitObserved(false))
+        org.junit.Assert.assertTrue(AccessGuard.exitObserved(true))
+        org.junit.Assert.assertEquals("עוד לא יצאת מהרכב (לא נפתחה דלת מאז הכיבוי)", AccessGuard.autoLockSkipHe("blocked_no_exit"))
+    }
 }

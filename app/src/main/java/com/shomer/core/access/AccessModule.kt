@@ -57,6 +57,8 @@ class AccessModule : Module {
     private var unsubVehicle: (() -> Unit)? = null
     private var lastPowerOn: Boolean? = null
     @Volatile private var pendingLock = false
+    /** A door opened since the car was switched off (someone got out). Reset whenever the car is on. */
+    @Volatile private var exitSeen = false
     @Volatile private var pendingLockSource = "phone"
     val fobState get() = if (::fobRx.isInitialized) fobRx.reason else "—"
     val fobLast get() = when (fob.lastMask) { 4 -> "השלט התרחק"; 8 -> "השלט ליד הרכב"; else -> "" }
@@ -184,6 +186,8 @@ class AccessModule : Module {
                 connected = anyConn
                 rawRssi = lastRaw
                 val carOn = core.vehicle.value.power.on
+                if (carOn) exitSeen = false
+                else if (!exitSeen && CarHal.anyDoorOpen() == true) { exitSeen = true; Log.i(TAG, "door opened after switch-off: walk-away lock armed") }
                 if (!carOn) {
                     if (event != Proximity.Event.NONE) handle(event)
                     retryPendingLock()
@@ -251,6 +255,13 @@ class AccessModule : Module {
             }
             return
         }
+        if (!AccessGuard.exitObserved(exitSeen)) {
+            // Still sitting inside (or the link just dropped at switch-off): wait for a door to open and close.
+            skipAutoLock(source, "blocked_no_exit")
+            pendingLock = true
+            pendingLockSource = source
+            return
+        }
         val c = conf
         val wantLock = if (source == "fob") c.keyLock else c.autoLock
         if (wantLock && CarHal.driverDoor() != 2) {
@@ -274,6 +285,7 @@ class AccessModule : Module {
         val skip = AccessGuard.autoLockSkip(v.power, v.gear, v.speedKmh, doors, CarHal.trunkOpen())
         if (skip == "blocked_inside") { pendingLock = false; return }
         if (skip != null) return
+        if (!exitSeen) return
         if (pendingLockSource == "phone" && !fleet.allAway()) { pendingLock = false; return }
         if (pendingLockSource == "fob" && fleet.anyNear()) { pendingLock = false; return }
         doLeave(pendingLockSource)

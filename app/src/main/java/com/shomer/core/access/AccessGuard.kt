@@ -45,8 +45,16 @@ object AccessGuard {
         "blocked_inside" -> "הנהג ברכב או שהרכב פעיל"
         "blocked_door_open" -> "דלת או תא מטען פתוחים"
         "blocked_door_unknown" -> "מצב הדלתות לא ידוע"
+        "blocked_no_exit" -> "עוד לא יצאת מהרכב (לא נפתחה דלת מאז הכיבוי)"
         else -> reason
     }
+
+    /**
+     * Walk-away lock only after someone actually got out: a door must have opened since the car was switched off.
+     * Switching off drops the phone's Bluetooth link (the car hangs up hands-free), which looks exactly like
+     * walking away — this is what locked Meir inside on 2026-12-20.
+     */
+    fun exitObserved(doorOpenedSinceOff: Boolean): Boolean = doorOpenedSinceOff
 
     /** True when a door or the trunk reports open. Unknown does not count as open. */
     fun openingBlocksLock(anyDoorOpen: Boolean?, trunkOpen: Boolean?): Boolean =
