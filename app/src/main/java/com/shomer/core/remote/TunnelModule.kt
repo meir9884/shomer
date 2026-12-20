@@ -170,8 +170,10 @@ class TunnelModule : Module {
                 watcher.interrupt()
                 proc = null; url = null
                 if (!running || !enabled) continue
-                Log.w(TAG, "zrok share exited ($rc): ${tail.joinToString(" | ").take(400)}")
-                state = "נותק, מתחבר שוב…"
+                // Keep share names and IDs from CLI diagnostics out of exported logs.
+                val retryStatus = ZrokUrl.retryStatus(tail)
+                Log.w(TAG, "zrok share exited ($rc): $retryStatus")
+                state = retryStatus
                 pause = if (System.currentTimeMillis() - started > 600_000) 10_000 else (pause * 2).coerceAtMost(600_000)
                 Thread.sleep(pause)
             } catch (_: InterruptedException) {

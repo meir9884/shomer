@@ -46,7 +46,9 @@ class Controls(private val core: Core) {
         }
     }
 
-    private fun parkedStill(): Boolean {
+    private fun parkedStill(action: String): Boolean {
+        // A stop must remain available under the existing policy even if a fresh read fails.
+        if (action != "windows_stop") return !core.safeMode && core.readPowerCheck()?.ready == true
         val v = core.vehicle.value
         return v.speedKmh == 0 && (v.gear == Gear.P || !v.power.on)
     }
@@ -68,7 +70,7 @@ class Controls(private val core: Core) {
         Log.i(TAG, "control: $action $value")
         // Manual lock/unlock always run: the owner may be sitting inside. Auto walk-away lock is gated elsewhere.
         val moving = action in setOf("windows_open", "windows_close", "windows_stop", "windows_vent", "mirrors_fold", "mirrors_unfold", "tailgate_open")
-        if (moving && !parkedStill()) return Result(false, "רק כשהרכב בחניה (P) ועומד")
+        if (moving && !parkedStill(action)) return Result(false, "נדרשת קריאה חיה של רכב דולק בחניה (P) ובמהירות אפס")
         return try {
             when (action) {
                 "ac_on" -> ok(call(AC, "start", 0), "המזגן הופעל")

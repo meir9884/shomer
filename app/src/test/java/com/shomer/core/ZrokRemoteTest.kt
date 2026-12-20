@@ -16,6 +16,12 @@ import java.net.Socket
 import java.net.URL
 
 class ZrokRemoteTest {
+    @Test fun shareConflictReportsRetryWithoutExposingIdentifiers() {
+        val conflict = "name 'example' in namespace 'public' is in use by share 'private-id'"
+        assertEquals("שם השיתוף תפוס, מנסה שוב…", ZrokUrl.retryStatus(listOf(conflict, "exiting")))
+        assertEquals("נותק, מתחבר שוב…", ZrokUrl.retryStatus(listOf("connection timed out")))
+    }
+
     @Test fun fallbackUsesPluralSharesDomain() {
         assertEquals("https://shomerab12.shares.zrok.io", ZrokUrl.fallback("shomerab12"))
         assertEquals("https://shomerab12.shares.zrok.io", ZrokUrl.fallback("ShomerAb12"))

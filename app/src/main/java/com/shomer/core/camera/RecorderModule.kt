@@ -35,7 +35,7 @@ import java.util.concurrent.Executors
  *
  * The car comes first:
  * - It records only while the car is on, and stops when it turns off.
- * - The camera is never closed in R or within [QUIET_MS] of a gear change: closing it while the car
+ * - The camera is never closed in R or within 3 seconds of a gear change: closing it while the car
  *   opens its own reverse view crashed BYD's camera service on this car (black reverse screen).
  *   The service serves both clients at once, so recording simply continues through R.
  * - The reverse view is drawn from frames we already have (no second camera client), its window stays
@@ -70,6 +70,7 @@ class RecorderModule : Module, RecorderControl {
         /** When the next recorded frame is due (System.nanoTime). */
         var lastDrawNs = 0L
         var lastFrameAt = SystemClock.elapsedRealtime()
+        var gpuError: Throwable? = null
         var drawn = 0L
         var file: File? = null
         var fileStartedAt = 0L
@@ -80,8 +81,7 @@ class RecorderModule : Module, RecorderControl {
 
     private var session: Session? = null
     private var pendingStart: Runnable? = null
-    private var lastGear = Gear.UNKNOWN
-    private var gearChangedAt = 0L
+    private val closeGuard = CameraCloseGuard()
     private val retryDecide = Runnable { decide() }
     @Volatile private var status = "ממתין"
     private var sessionsStarted = 0
@@ -337,12 +337,27 @@ class RecorderModule : Module, RecorderControl {
         }
     }
 
+    private fun retryWhenQuiet(handler: Handler, delay: Long?) {
+        handler.removeCallbacks(retryDecide)
+        // In reverse or unknown gear, the vehicle observer wakes us when the gear changes.
+        if (delay != null) handler.postDelayed(retryDecide, delay)
+    }
+
     private fun decide() {
         val handler = h ?: return
         val v = core.vehicle.value
         val health = core.health.value
         trackPower(v)
-        if (v.gear != lastGear) { lastGear = v.gear; gearChangedAt = SystemClock.elapsedRealtime() }
+        val closeDelay = closeGuard.delayMs(v.gear, SystemClock.elapsedRealtime())
+        session?.gpuError?.let { error ->
+            if (closeDelay == 0L) {
+                endSession("gpu error")
+                core.host.fail(id, "שגיאת GPU: ${Deadline.rootCause(error)}", error)
+            } else {
+                retryWhenQuiet(handler, closeDelay)
+            }
+            return
+        }
         updateView(v)
         val want = wanted(v, health)
         when {
@@ -358,11 +373,8 @@ class RecorderModule : Module, RecorderControl {
                 pendingStart?.let { handler.removeCallbacks(it) }
                 pendingStart = null
                 // Don't close the camera while the car may be opening or closing its own camera view.
-                val quietFor = SystemClock.elapsedRealtime() - gearChangedAt
-                // Never close AVMCamera in R, and never within 3 s of a gear change.
-                if (session != null && (v.reversing || quietFor < QUIET_MS)) {
-                    handler.removeCallbacks(retryDecide)
-                    handler.postDelayed(retryDecide, QUIET_MS - quietFor.coerceAtMost(QUIET_MS) + 100)
+                if (session != null && closeDelay != 0L) {
+                    retryWhenQuiet(handler, closeDelay)
                     return
                 }
                 if (session != null) {
@@ -417,7 +429,7 @@ class RecorderModule : Module, RecorderControl {
         if (dismissed != null && w?.reason != dismissed) dismissed = null // the reason ended: next time shows again
         val target = w?.takeIf { it.reason != dismissed }
         val s = session
-        if (target == null || s == null) { if (viewAsked || viewShown != null) hideView(); return }
+        if (target == null || s == null || s.gpuError != null || stalled(s)) { if (viewAsked || viewShown != null) hideView(); return }
         val shown = viewShown
         if (shown != null) {
             if (shown.cam != target.cam) {
@@ -599,6 +611,7 @@ class RecorderModule : Module, RecorderControl {
         stopMotion(s)
         finishSnapshot(s, null)
         session = null
+        h?.removeCallbacks(retryDecide)
         h?.removeCallbacks(tick)
         val t0 = SystemClock.elapsedRealtime()
         s.camera.stop()
@@ -619,6 +632,8 @@ class RecorderModule : Module, RecorderControl {
     /** A camera frame arrived (module thread). Encode it only if it is time for the next recorded frame. */
     private fun onFrame() {
         val s = session ?: return
+        if (s.gpuError != null) return
+        val wasStalled = stalled(s)
         val now = System.nanoTime()
         val fps = currentFps()
         val interval = 1_000_000_000L / fps
@@ -645,13 +660,19 @@ class RecorderModule : Module, RecorderControl {
             }
         } catch (t: Throwable) {
             Log.e(TAG, "GPU pass failed", t)
-            endSession("gpu error")
-            core.host.fail(id, "שגיאת GPU: ${Deadline.rootCause(t)}", t)
+            s.gpuError = t
+            status = "שגיאת GPU · ממתין לחידוש ההקלטה"
+            hideView()
+            h?.removeCallbacks(tick)
+            decide()
             return
         }
         s.lastFrameAt = SystemClock.elapsedRealtime()
+        if (wasStalled) updateView(core.vehicle.value)
         if (draw) s.drawn++
     }
+
+    private fun stalled(s: Session) = SystemClock.elapsedRealtime() - s.lastFrameAt > 10_000
 
     /** Once a second: burned-in line, data file, segment rotation, audio and stall checks, status. */
     private val tick = object : Runnable {
@@ -693,7 +714,15 @@ class RecorderModule : Module, RecorderControl {
             if (config.audio && a != null && !a.connected &&
                 SystemClock.elapsedRealtime() - s.audioAskedAt > 30_000) askAudio(s)
 
-            if (SystemClock.elapsedRealtime() - s.lastFrameAt > 10_000 && parked(v)) {
+            val noFrames = stalled(s)
+            val latest = core.vehicle.value
+            if (noFrames && closeGuard.delayMs(latest.gear, SystemClock.elapsedRealtime()) != 0L) {
+                if (viewAsked || viewShown != null) hideView()
+                status = "אין תמונה · ממתין לחידוש ההקלטה"
+                h?.postDelayed(this, 1000)
+                return
+            }
+            if (noFrames && parked(latest)) {
                 // The car powers its cameras down some time after switch-off: that's normal, not a fault.
                 Log.i(TAG, "sentry: the car stopped the cameras while parked")
                 cameraLost = true
@@ -702,7 +731,7 @@ class RecorderModule : Module, RecorderControl {
                 decide()
                 return
             }
-            if (SystemClock.elapsedRealtime() - s.lastFrameAt > 10_000) {
+            if (noFrames) {
                 Log.w(TAG, "no camera frames for 10s")
                 endSession("camera stalled")
                 core.host.fail(id, "המצלמה הפסיקה לשלוח תמונה", null)
@@ -824,7 +853,6 @@ class RecorderModule : Module, RecorderControl {
         private const val SNAP_W = 1280
         private const val SNAP_H = 960
         private const val TAG = "Recorder"
-        private const val QUIET_MS = 3_000L
         private val STAMP = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
     }
 }

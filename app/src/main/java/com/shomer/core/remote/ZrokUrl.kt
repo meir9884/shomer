@@ -9,6 +9,14 @@ package com.shomer.core.remote
  * 0.15.1 ignored that output and hardcoded `share.zrok.io` (singular), which 404s.
  */
 object ZrokUrl {
+    // A previous share may still be releasing the name after a core restart.
+    fun retryStatus(lines: Iterable<String>): String =
+        if (lines.any { it.contains("is in use by share", ignoreCase = true) }) {
+            "שם השיתוף תפוס, מנסה שוב…"
+        } else {
+            "נותק, מתחבר שוב…"
+        }
+
     const val PUBLIC_NAMESPACE = "shares.zrok.io"
 
     fun fallback(name: String): String = "https://${name.lowercase()}.$PUBLIC_NAMESPACE"
