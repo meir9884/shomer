@@ -34,10 +34,14 @@ class WebModule : Module {
     private lateinit var auth: Auth
     private lateinit var bio: com.shomer.core.web.WebAuthn
     private var live: com.shomer.core.stream.LiveHub? = null
+    private lateinit var departure: DepartureReminder
     private var served = 0L
 
     override fun start(core: Core) {
         this.core = core
+        departure = DepartureReminder {
+            core.notifier?.takeIf { it.ready }?.send("יוצאים בעוד 10 דקות. אפשר לפתוח את לוח הרכב ולבחור מצב מיזוג. המזגן לא הופעל אוטומטית.")
+        }
         auth = Auth(core.paths.tokenFile, core.paths.pinFile, sessionsFile = java.io.File(core.paths.state, "sessions"))
         bio = com.shomer.core.web.WebAuthn(
             java.io.File(core.paths.state, "webauthn"),
@@ -62,6 +66,7 @@ class WebModule : Module {
     }
 
     override fun stop() {
+        if (::departure.isInitialized) departure.close()
         try { server?.close() } catch (_: Exception) {}
         try { tunnelServer?.close() } catch (_: Exception) {}
         tunnelServer = null
@@ -281,6 +286,16 @@ class WebModule : Module {
                     cellKeepalive = b.optBoolean("cellKeepalive", p.conf.cellKeepalive),
                 ))
                 Response.json("{\"ok\":true}")
+            }
+
+            r.path == "/api/departure" && r.method in setOf("GET", "POST") -> {
+                if (r.method == "POST") {
+                    val at = jsonBody(r).optLong("at", -1L)
+                    if (at != 0L && core.notifier?.ready != true)
+                        return Response.error(409, "יש לחבר את טלגרם לפני הגדרת תזכורת")
+                    if (!departure.replace(at)) return Response.error(400, "בחרו זמן תזכורת ביממה הקרובה")
+                }
+                Response.json(JSONObject().put("at", departure.due).put("ready", core.notifier?.ready == true).toString())
             }
 
             r.path == "/api/control" && r.method == "POST" -> {
@@ -535,7 +550,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.16.0"
+        const val VERSION = "0.17.0"
         /** Matches zrok/relay (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

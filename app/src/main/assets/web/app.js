@@ -15,6 +15,7 @@ function hint(t) {
   clearTimeout(hintT); if (t) hintT = setTimeout(() => { h.hidden = true; }, 5000);
 }
 function show(which) {
+  if (which === 'app') window.refreshClimate?.();
   $('login').hidden = which !== 'login'; $('app').hidden = which !== 'app'; $('logout').hidden = which !== 'app';
 }
 
@@ -297,32 +298,131 @@ async function control(action, value) {
     try { body.bio = await bioAssert(); ({r, j} = await send()); }
     catch (e) { j = {error: e.message || 'האישור הביומטרי בוטל'}; r = {ok: false}; }
   }
-  const h = $('hint'); h.textContent = j.message || j.error || 'לא הצליח'; h.hidden = false; setTimeout(() => h.hidden = true, 5000);
-  setTimeout(climate, 1500);
-  return r.ok;
+  const message = j.message || j.error || 'לא התקבל אישור מהרכב';
+  hint(message);
+  return {ok: r.ok && j.ok === true, message};
 }
+let tT = 0, readId = 0, busy = false;
 async function climate() {
+  if (busy || tT) return;
+  const id = ++readId;
   try {
-    const j = await (await fetch('/api/climate')).json();
-    if (j.setpoint) { temp = j.setpoint; $('tVal').textContent = temp + '°'; }
-    $('climState').textContent = 'מזגן: ' + (j.acOn === undefined ? 'לא ידוע' : j.acOn ? 'פועל' : 'כבוי') + (j.fan ? ' · מאוורר ' + j.fan : '');
-    $('lockState').textContent = 'דלתות: ' + (j.locked === undefined ? 'לא ידוע' : j.locked ? 'נעולות 🔒' : 'פתוחות 🔓');
-  } catch (e) {}
+    const j = await api('/api/climate');
+    if (id !== readId) return;
+    if (j._status !== 200) throw Error();
+    if (j.setpoint) temp = j.setpoint;
+    $('tVal').textContent = j.setpoint ? temp + '°' : '?';
+    $('climState').textContent = 'מזגן · ' + (j.acOn === undefined ? 'לא ידוע' : j.acOn ? 'פועל' : 'כבוי') +
+      (j.fan != null ? ' · מאוורר ' + j.fan : '') + ' · ' + clock(Date.now());
+    $('lockState').textContent = 'דלתות · ' + (j.locked === undefined ? 'לא ידוע' : j.locked ? 'נעולות' : 'פתוחות');
+    $('fanLevels').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(+b.textContent === j.fan)));
+  } catch {
+    if (id !== readId) return;
+    $('climState').textContent = 'אין נתוני מיזוג עדכניים';
+    $('lockState').textContent = 'מצב הדלתות אינו ידוע';
+    $('tVal').textContent = '?';
+    $('fanLevels').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed','false'));
+  }
 }
+const climateButtons = '#prep button,#fanLevels button,#tPlus,#tMinus,#climRefresh,#car [data-a^="ac_"]';
+async function issue(action, value, button) {
+  const ac = action.startsWith('ac_');
+  const status = $('prepFeedback');
+  if (ac) {
+    if (busy) return false;
+    busy = true;
+    clearTimeout(tT); tT = 0; ++readId;
+    document.querySelectorAll(climateButtons).forEach(b => b.disabled = true);
+    status.textContent = 'ממתין לתשובת הרכב…';
+  }
+  button?.setAttribute('aria-busy', 'true');
+  try {
+    const result = await control(action, value);
+    if (ac) status.textContent = result.message;
+    return result.ok;
+  } catch {
+    const msg = 'החיבור נותק. יש לבדוק את מצב הרכב לפני ניסיון נוסף';
+    hint(msg);
+    if (ac) status.textContent = msg;
+    return false;
+  } finally {
+    button?.removeAttribute('aria-busy');
+    if (ac) {
+      busy = false;
+      document.querySelectorAll(climateButtons).forEach(b => b.disabled = false);
+    }
+    setTimeout(climate, 1500);
+  }
+}
+$('climRefresh').onclick = climate;
+$('prep').querySelectorAll('button').forEach(b => b.onclick = () => issue('ac_preset', +b.dataset.mode, b));
+$('fanLevels').querySelectorAll('button').forEach(b => b.onclick = () => issue('ac_fan', +b.textContent, b));
 document.querySelectorAll('#car [data-a]').forEach(b => b.addEventListener('click', () => {
   if (b.dataset.confirm && !confirm(b.dataset.confirm)) return;
-  control(b.dataset.a, 0);
+  issue(b.dataset.a, 0, b);
 }));
-let tT = 0;
-function setTemp(d) { temp = Math.max(17, Math.min(33, temp + d)); $('tVal').textContent = temp + '°'; clearTimeout(tT); tT = setTimeout(() => control('ac_temp', temp), 700); }
-$('tMinus').addEventListener('click', () => setTemp(-1));
-$('tPlus').addEventListener('click', () => setTemp(1));
-document.querySelectorAll('#car [data-seat]').forEach(seg => seg.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
-  seg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-  control(seg.dataset.seat, +b.dataset.v);
-})));
-$('wheelHeat').addEventListener('change', e => control('wheel_heat', e.target.checked ? 1 : 0));
-setTimeout(climate, 800);
+function setTemp(d) {
+  ++readId;
+  temp = Math.max(17, Math.min(33, temp + d));
+  $('tVal').textContent = temp + '°';
+  clearTimeout(tT);
+  tT = setTimeout(() => issue('ac_temp', temp), 700);
+}
+$('tMinus').onclick = () => setTemp(-1);
+$('tPlus').onclick = () => setTemp(1);
+document.querySelectorAll('#car [data-seat]').forEach(seg => seg.querySelectorAll('button').forEach(b => b.onclick = async () => {
+  const buttons = seg.querySelectorAll('button');
+  buttons.forEach(x => x.disabled = true);
+  const ok = await issue(seg.dataset.seat, +b.dataset.v, b);
+  buttons.forEach(x => {
+    x.disabled = false;
+    x.setAttribute('aria-pressed', String(ok && x === b));
+  });
+}));
+$('wheelHeat').onchange = async e => {
+  const input = e.target;
+  input.disabled = true;
+  if (!await issue('wheel_heat', +input.checked)) input.checked = !input.checked;
+  input.disabled = false;
+};
+function clock(ms) {
+  return new Date(ms).toLocaleTimeString('he-IL', {hour:'2-digit',minute:'2-digit',hour12:false});
+}
+let loading = false;
+async function reminder(body) {
+  if (loading) return;
+  loading = true;
+  const label = $('leaveStatus'), save = $('leaveSave'), cancel = $('leaveCancel');
+  save.disabled = cancel.disabled = true;
+  try {
+    const j = await api('/api/departure', body);
+    if (j._status !== 200 || !Number.isFinite(j.at)) throw Error(j.error || 'לא ניתן לקרוא את התזכורת');
+    cancel.hidden = !j.at;
+    save.textContent = j.at ? 'עדכון תזכורת' : 'קביעת תזכורת';
+    label.textContent = j.at ? 'תזכורת ב־' + new Date(j.at).toLocaleDateString('he-IL') + ' בשעה ' + clock(j.at) : 'אין תזכורת פעילה';
+    if (j.at) $('leaveTime').value = clock(j.at + 600000);
+    if (!j.ready) label.textContent += ' · טלגרם אינו מחובר';
+    save.disabled = !j.ready;
+  } catch (e) {
+    label.textContent = e.message;
+    save.disabled = false;
+  } finally { loading = false; cancel.disabled = false; }
+}
+$('departure').ontoggle = () => { if ($('departure').open) reminder(); };
+$('leaveCancel').onclick = () => reminder({at:0});
+$('leaveSave').onclick = () => {
+  const time = $('leaveTime').value;
+  if (!time) return $('leaveStatus').textContent = 'בחרו שעת יציאה';
+  const [hour, min] = time.split(':').map(Number);
+  const leave = new Date();
+  leave.setHours(hour,min,0,0);
+  if (leave.getTime() <= Date.now()) leave.setDate(leave.getDate()+1);
+  const at = leave.getTime() - 600000;
+  if (at < Date.now()+1000) return $('leaveStatus').textContent = 'בחרו יציאה בעוד יותר מ־10 דקות';
+  reminder({at});
+};
+window.refreshClimate = climate;
+if (!$('app').hidden) climate();
 }
 
 // ---------- trips & charging ----------
