@@ -13,7 +13,7 @@
 
 ## Build
 
-ה-Build רץ ב-GitHub Actions (`.github/workflows/build.yml`), כולל בדיקות היחידה. ה-APK נשמר כ-artifact בשם `shomer-apk`.
+ה-Build רץ ב-GitHub Actions (`.github/workflows/build.yml`), כולל בדיקות היחידה. ה-APK נשמר כ-artifact בשם `shomer-apk`. אחרי push ל-`main` מתפרסם גם Release עם `shomer-<גרסה>.apk` ו-`latest.json`, והרכב יכול למשוך אותו בלחיצה.
 
 ## התקנה ברכב (מהמק, באותה רשת)
 

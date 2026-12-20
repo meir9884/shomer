@@ -306,9 +306,28 @@
       </details>
     </div>
 
+    <div class="panel glass" id="otaCard">
+      <h2>עדכון מרחוק (OTA)</h2>
+      <p class="sec" id="otaNow">גרסה נוכחית —</p>
+      <p class="sec" id="otaLatest">גרסה זמינה —</p>
+      <progress id="otaProgress" max="100" value="0"></progress>
+      <p class="sec" id="otaStatus" role="status">מוכן לבדיקה</p>
+      <div class="btns">
+        <button class="primary" type="button" id="otaCheck">בדוק עדכון</button>
+        <button class="btn" type="button" id="otaInstall">התקן עדכון</button>
+      </div>
+      <details class="adv" id="otaSetup">
+        <summary>אסימון GitHub (אופציונלי)</summary>
+        <p class="foot">אם המאגר פרטי, הדביקו טוקן לקריאה בלבד. הטוקן לא מוצג שוב ולא נשלח ביומן. העלאת APK ידנית ממשיכה לעבוד בלי טוקן.</p>
+        <input class="txt" id="otaToken" type="password" placeholder="ghp_…" autocomplete="off" dir="ltr">
+        <div class="grid2"><button class="btn" id="otaTokSave" type="button">שמירה</button><button class="btn" id="otaTokClear" type="button">מחיקת האסימון</button></div>
+        <p class="sec" id="otaTokState">אין אסימון שמור</p>
+      </details>
+    </div>
+
     <details class="panel glass" id="updateCard">
-      <summary>עדכון Shomer · <b dir="ltr">0.21.0</b></summary>
-      <p class="sec">בחרו קובץ APK שחולץ מההורדה של GitHub. השאירו את הדף פתוח ואת הרכב דולק ב־P. לבדיקת החתימה והמשך ההתקנה לחצו על ״עדכון גרסה״ במסך הרכב.</p>
+      <summary>עדכון Shomer · העלאת קובץ · <b dir="ltr">0.22.0</b></summary>
+      <p class="sec">בחרו קובץ APK שחולץ מההורדה של GitHub. השאירו את הדף פתוח ואת הרכב דולק ב־P. לבדיקת החתימה והמשך ההתקנה לחצו על ״התקנת קובץ שהועלה מהטלפון״ במסך הרכב. בלי טוקן GitHub.</p>
       <input type="file" id="apkFile" aria-label="קובץ עדכון" accept=".apk,application/vnd.android.package-archive">
       <progress id="apkProgress" max="100" value="0" hidden></progress>
       <p class="sec" id="apkStatus" role="status"></p>

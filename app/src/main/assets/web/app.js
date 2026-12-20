@@ -1,7 +1,7 @@
 {
 const $ = id => document.getElementById(id);
 const STATE = {RUNNING:'פועל', STARTING:'מופעל…', WAITING_RETRY:'ממתין לניסיון חוזר', FAILED_OFF:'כבוי אחרי תקלות', DISABLED:'כבוי', OFF:'כבוי'};
-const NAMES = {vehicle:'נתוני רכב', health:'שומר בריאות', web:'דשבורד', recorder:'הקלטה ומצלמות', location:'מיקום', access:'קרבה ונעילה', remote:'גישה מרחוק', relay:'ריליי', telegram:'טלגרם', trips:'נסיעות', auto:'אוטומציות', parked:'רשת בחניה'};
+const NAMES = {vehicle:'נתוני רכב', health:'שומר בריאות', web:'דשבורד', recorder:'הקלטה ומצלמות', location:'מיקום', access:'קרבה ונעילה', remote:'גישה מרחוק', relay:'ריליי', telegram:'טלגרם', trips:'נסיעות', auto:'אוטומציות', parked:'רשת בחניה', ota:'עדכון גרסה'};
 const POWER = {ON:'דולק', ACCESSORY:'אביזרים', OFF:'כבוי', UNKNOWN:'לא ידוע'};
 let rec = null, timer = 0, hintT = 0, painting = false, lastVehicle = null;
 
@@ -34,6 +34,7 @@ async function boot() {
 
 function render(s) {
   $('sub').textContent = 'מחובר · גרסה ' + s.version;
+  paintOta(s.ota);
   $('safe').hidden = !s.safeMode;
   const v = s.vehicle, h = s.health;
   lastVehicle = v;
@@ -990,5 +991,49 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
       cancel.hidden = progress.hidden = true;
       controller = null;
     }
+  };
+}
+
+function paintOta(o) {
+  if (!o || !$('otaNow')) return;
+  $('otaNow').textContent = 'גרסה נוכחית ' + (o.currentName || '—');
+  $('otaLatest').textContent = o.latestName ? ('גרסה זמינה ' + o.latestName) : 'גרסה זמינה —';
+  $('otaStatus').textContent = o.message || 'מוכן לבדיקה';
+  $('otaProgress').value = o.progress || 0;
+  $('otaTokState').textContent = o.hasToken ? 'אסימון שמור' : 'אין אסימון שמור';
+  const busy = ['checking','downloading','verifying','installing'].includes(o.state);
+  $('otaCheck').disabled = busy;
+  $('otaInstall').disabled = busy || !o.newer;
+}
+
+{
+  const check = document.getElementById('otaCheck');
+  const install = document.getElementById('otaInstall');
+  if (check) check.onclick = async () => {
+    check.disabled = true;
+    const r = await api('/api/ota/check', {});
+    paintOta(r);
+    if (r.error) hint(r.error);
+  };
+  if (install) install.onclick = async () => {
+    if (!confirm('להוריד ולהתקין את העדכון? בנסיעה הקובץ יורד עכשיו ויותקן בחניה ב־P.')) return;
+    install.disabled = true;
+    const r = await api('/api/ota/install', {});
+    paintOta(r);
+    if (r.error) hint(r.error);
+  };
+  const save = document.getElementById('otaTokSave');
+  const clear = document.getElementById('otaTokClear');
+  if (save) save.onclick = async () => {
+    const token = ($('otaToken').value || '').trim();
+    const r = await api('/api/ota/conf', token ? {token} : {});
+    $('otaToken').value = '';
+    paintOta(r);
+    hint(r.ok ? 'האסימון נשמר' : (r.error || 'לא נשמר'));
+  };
+  if (clear) clear.onclick = async () => {
+    const r = await api('/api/ota/conf', {clearToken:true});
+    paintOta(r);
+    hint(r.ok ? 'האסימון נמחק' : (r.error || 'לא נמחק'));
   };
 }

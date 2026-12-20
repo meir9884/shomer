@@ -24,9 +24,12 @@ class Paths(val root: File) {
 
     val crashJournal = File(state, "runs")
 
+    val updates = File(root, "updates")
+
     fun ensure() {
         logs.mkdirs()
         state.mkdirs()
+        updates.mkdirs()
     }
 
     companion object {

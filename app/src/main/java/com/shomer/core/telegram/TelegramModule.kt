@@ -134,6 +134,17 @@ class TelegramModule : Module, Notifier {
             core.paths.stopFlag.writeText(System.currentTimeMillis().toString())
             Thread({ Thread.sleep(2000); core.shutdown("stopped from Telegram") }, "tg-stop").start()
         }
+        override fun otaCheck(): String {
+            val ota = core.ota ?: return "עדכון מרחוק לא פעיל"
+            ota.check("telegram")
+            return "בודק אם יש גרסה חדשה…"
+        }
+        override fun otaInstall(): String {
+            val ota = core.ota ?: return "עדכון מרחוק לא פעיל"
+            ota.install("telegram")
+            return "מוריד ומתקין. אם הרכב בנסיעה, ההתקנה תחכה לחניה ב־P."
+        }
+        override fun otaNeedsConfirm(): Boolean = false
     }
 
     private lateinit var bot: TelegramBot
@@ -189,6 +200,11 @@ class TelegramModule : Module, Notifier {
     }
 
     fun unlink() { token = ""; chat = 0L; linkCode = ""; commandsFor = ""; save() }
+
+    fun offerUpdate(text: String) {
+        if (!ready) return
+        sink.sendText(chat, text, TelegramUi.updateConfirmKeyboard())
+    }
 
     val state get() = JSONObject().put("configured", token.isNotEmpty()).put("linked", chat != 0L)
         .put("code", if (token.isNotEmpty() && chat == 0L) linkCode else "")

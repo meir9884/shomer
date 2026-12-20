@@ -36,6 +36,11 @@ class MainActivity : Activity() {
     private lateinit var sentry: Switch
     private lateinit var sentryState: TextView
     private lateinit var viewRows: LinearLayout
+    private lateinit var otaNow: TextView
+    private lateinit var otaLatest: TextView
+    private lateinit var otaStatus: TextView
+    private lateinit var otaProgress: android.widget.ProgressBar
+    private lateinit var otaAction: Button
     /** Current camera-view settings: key → selected value ("on"/"off", "side"/"rear"/"off"). */
     private val viewValues = mutableMapOf("reverse" to "on", "guides" to "on", "signal" to "side", "sensors" to "on")
     private val viewSwitches = mutableMapOf<String, Switch>()
@@ -59,6 +64,13 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.pin).setOnClickListener { askPin() }
         val update = LocalUpdate(this, control)
         findViewById<Button>(R.id.checkUpdate).setOnClickListener { update.check(it) }
+        otaNow = findViewById(R.id.otaNow)
+        otaLatest = findViewById(R.id.otaLatest)
+        otaStatus = findViewById(R.id.otaStatus)
+        otaProgress = findViewById(R.id.otaProgress)
+        otaAction = findViewById(R.id.otaAction)
+        otaAction.setOnClickListener { tapOta() }
+        findViewById<Button>(R.id.otaToken).setOnClickListener { askOtaToken() }
         mic = findViewById(R.id.mic)
         sentry = findViewById(R.id.sentry)
         sentryState = findViewById(R.id.sentryState)
@@ -187,6 +199,67 @@ class MainActivity : Activity() {
             if (i < arr.length() - 1) sb.append('\n')
         }
         modules.text = sb
+        paintOta(s.optJSONObject("ota"))
+    }
+
+    private fun paintOta(o: JSONObject?) {
+        if (o == null) {
+            otaNow.text = "גרסה נוכחית —"
+            otaLatest.text = "גרסה זמינה —"
+            otaStatus.text = "הליבה לא מדווחת על עדכון"
+            return
+        }
+        otaNow.text = "גרסה נוכחית " + o.optString("currentName", "—")
+        val latest = o.optString("latestName")
+        otaLatest.text = if (latest.isNotEmpty() && latest != "null") "גרסה זמינה $latest" else "גרסה זמינה —"
+        otaStatus.text = o.optString("message", "מוכן לבדיקה")
+        otaProgress.progress = o.optInt("progress")
+        val busy = o.optString("state") in setOf("checking", "downloading", "verifying", "installing")
+        otaAction.isEnabled = !busy
+        otaAction.text = if (o.optBoolean("newer") || o.optString("state") == "queued_for_park") "התקן עדכון" else "בדוק עדכון"
+    }
+
+    private fun tapOta() {
+        otaAction.isEnabled = false
+        io.execute {
+            val s = control.call("/api/ota")
+            val path = if (s?.optBoolean("newer") == true || s?.optString("state") == "queued_for_park")
+                "/api/ota/install" else "/api/ota/check"
+            val r = control.call(path, JSONObject())
+            main.post {
+                if (r != null) paintOta(r)
+                else toast("אין חיבור לליבה")
+                otaAction.isEnabled = true
+            }
+        }
+    }
+
+    private fun askOtaToken() {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            hint = "טוקן לקריאה בלבד"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("אסימון GitHub")
+            .setMessage("נדרש רק אם המאגר פרטי. הטוקן נשמר ברכב ולא מוצג שוב.")
+            .setView(input)
+            .setPositiveButton(R.string.save) { _, _ ->
+                val token = input.text.toString().trim()
+                io.execute {
+                    val body = if (token.isEmpty()) JSONObject().put("clearToken", true)
+                    else JSONObject().put("token", token)
+                    val r = control.call("/api/ota/conf", body)
+                    main.post { toast(if (r?.optBoolean("ok") == true) "נשמר" else (r?.optString("error") ?: "לא נשמר")) }
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .setNeutralButton("מחיקה") { _, _ ->
+                io.execute {
+                    control.call("/api/ota/conf", JSONObject().put("clearToken", true))
+                    main.post { toast("האסימון נמחק") }
+                }
+            }
+            .show()
     }
 
     /**
@@ -280,7 +353,7 @@ class MainActivity : Activity() {
 
     private companion object {
         val NAMES = mapOf("vehicle" to "נתוני רכב", "health" to "שומר בריאות", "web" to "דשבורד",
-            "recorder" to "הקלטה ומצלמות", "location" to "מיקום")
+            "recorder" to "הקלטה ומצלמות", "location" to "מיקום", "ota" to "עדכון גרסה")
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()

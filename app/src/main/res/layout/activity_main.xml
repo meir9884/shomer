@@ -15,8 +15,6 @@
                 android:textSize="24sp" android:fontFamily="@font/heebo_bold" />
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tagline" style="@style/Label" />
         </LinearLayout>
-        <Button android:id="@+id/checkUpdate" style="@style/Btn" android:layout_width="wrap_content" android:layout_height="48dp"
-            android:background="@drawable/chip" android:textColor="@color/ink" android:textSize="14sp" android:text="עדכון גרסה" />
         <Button android:id="@+id/pin" style="@style/Btn" android:layout_width="wrap_content" android:layout_height="48dp"
             android:background="@drawable/chip" android:textColor="@color/ink" android:textSize="14sp" android:text="@string/set_pin" />
     </LinearLayout>
@@ -49,6 +47,25 @@
                             android:textSize="18sp" android:fontFamily="@font/heebo_medium" android:textColor="#FFFFFF" android:fontFeatureSettings="tnum" />
                     </LinearLayout>
                 </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" style="@style/Glass">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="עדכון גרסה" style="@style/CardTitle" />
+                <TextView android:id="@+id/otaNow" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp" android:text="גרסה נוכחית —" style="@style/Body" />
+                <TextView android:id="@+id/otaLatest" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="גרסה זמינה —" style="@style/Label" />
+                <ProgressBar android:id="@+id/otaProgress" style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent" android:layout_height="8dp" android:layout_marginTop="10dp"
+                    android:max="100" android:progress="0" />
+                <TextView android:id="@+id/otaStatus" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp" android:text="מוכן לבדיקה" style="@style/Label" />
+                <Button android:id="@+id/otaAction" style="@style/Btn" android:layout_width="match_parent" android:layout_marginTop="10dp"
+                    android:background="@drawable/btn_primary" android:textColor="#FFFFFF" android:fontFamily="@font/heebo_bold" android:text="בדוק עדכון" />
+                <Button android:id="@+id/checkUpdate" style="@style/Btn" android:layout_width="match_parent" android:layout_marginTop="8dp"
+                    android:background="@drawable/btn_plain" android:textColor="@color/ink" android:text="התקנת קובץ שהועלה מהטלפון" />
+                <Button android:id="@+id/otaToken" style="@style/Btn" android:layout_width="match_parent" android:layout_marginTop="4dp"
+                    android:background="@drawable/chip" android:textColor="@color/ink" android:textSize="14sp" android:text="אסימון GitHub (אופציונלי)" />
             </LinearLayout>
 
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" style="@style/Glass">
