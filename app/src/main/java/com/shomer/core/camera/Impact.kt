@@ -24,7 +24,7 @@ class Impact(private val handler: Handler, private val onBump: (Float) -> Unit) 
 
     fun start(): Boolean {
         return try {
-            val m = CarContext.get()!!.getSystemService(android.content.Context.SENSOR_SERVICE) as SensorManager
+            val m = (CarContext.shell() ?: CarContext.get())!!.getSystemService(android.content.Context.SENSOR_SERVICE) as SensorManager
             val acc = m.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return false.also { Log.i(TAG, "no accelerometer") }
             m.registerListener(this, acc, SensorManager.SENSOR_DELAY_NORMAL, handler)
             sm = m; primed = 0

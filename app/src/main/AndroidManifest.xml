@@ -7,6 +7,9 @@
     <!-- Cabin audio for recordings: granted once over ADB when the core starts. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- GPS: the shell core is refused by appops; the app sidecar forwards fixes. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- The full reverse-camera window over the car's reverse screen. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
@@ -39,23 +42,36 @@
 
         <receiver
             android:name="com.shomer.app.BootReceiver"
-            android:exported="true">
+            android:exported="true"
+            android:directBootAware="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.intent.action.USER_PRESENT" />
+                <action android:name="com.byd.action.ACC_ON" />
+                <action android:name="com.byd.action.IGN_ON" />
             </intent-filter>
         </receiver>
         <receiver
             android:name="com.shomer.app.RecoverReceiver"
-            android:exported="false" />
+            android:exported="false"
+            android:directBootAware="true" />
         <!-- The core's way into the app; accepts only the shell user and our own app, with the core's token. -->
         <provider
             android:name="com.shomer.app.BridgeProvider"
             android:authorities="com.shomer.app.bridge"
-            android:exported="true" />
+            android:exported="true"
+            android:directBootAware="true" />
 
         <service
             android:name="com.shomer.app.AudioBridgeService"
             android:exported="false" />
+        <service
+            android:name="com.shomer.app.KeeperService"
+            android:exported="false"
+            android:directBootAware="true" />
     </application>
 </manifest>

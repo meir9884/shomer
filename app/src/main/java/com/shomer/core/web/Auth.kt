@@ -25,8 +25,8 @@ class Auth(
     val token: String = loadOrCreateToken()
 
     /**
-     * Came in from the internet: only through the tunnel's own local port (zrok and the optional
-     * relay both forward there). Proxy headers on the LAN port are ignored, so a local app cannot
+     * Came in from the internet: only through the tunnel's own local port (zrok, Cloudflare
+     * Tunnel and the optional relay all forward there). Proxy headers on the LAN port are ignored, so a local app cannot
      * be locked out of its token by sending X-Forwarded-For.
      */
     fun isRemote(r: Request) = r.remote == TUNNEL

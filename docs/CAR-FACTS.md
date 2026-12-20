@@ -12,3 +12,6 @@
 - ב-`adb shell` אסור `pkill -f shomer.core` — זה הורג את ה-shell עצמו.
 - OverDrive נמחקה; ההקלטות שלה נשמרו ב-`/sdcard/Overdrive`. גיבוי לפני ניקוי ב-`shomer-builds/car-backup-2026-12-16`.
 - מסך BYD ב-360: חלונית הרוורס ב-(818,86)–(1918,900) במסך 1920×1000 בערך, ומוצגת במראה.
+- **אתחול:** BYD מדלגת על שידורים לאפליקציות שאינן ב-`ssc_whitelist` (`ssc_skip receiver … com.shomer.app`). ברשימה הייתה רק `com.overdrive.app`. שידורי התעוררות: `BOOT_COMPLETED` (כולל `from_quickboot`), `com.byd.action.ACC_ON` / `IGN_ON`.
+- **GPS:** שבב הרכב נועל לוויינים, אבל בקשות מיקום מתהליך ה-shell (UID 2000) נדחות ב-appops. חבילת ההקשר `"android"` לא תואמת ל-UID 2000; החבילה הנכונה היא `com.android.shell`.
+- **zrok אחרי כיבוי פתאומי:** השם השמור עלול להישאר תפוס ע״י מזהה שיתוף ישן (`in use by share '…'`).

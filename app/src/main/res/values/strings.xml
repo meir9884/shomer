@@ -32,6 +32,8 @@
     <string name="reverse_badge">Shomer · תמונה מלאה</string>
     <string name="audio_channel">הקלטת קול</string>
     <string name="audio_note">Shomer מקליט קול בנסיעה</string>
+    <string name="keeper_channel">שמירה על Shomer</string>
+    <string name="keeper_note">Shomer פועל ברכב</string>
     <string name="save_clip">שמירת קליפ</string>
     <string name="mic_on">מיקרופון: פועל</string>
     <string name="mic_off">מיקרופון: כבוי</string>

@@ -31,6 +31,8 @@
     <string name="reverse_badge">Shomer · full view</string>
     <string name="audio_channel">Audio recording</string>
     <string name="audio_note">Shomer is recording cabin audio</string>
+    <string name="keeper_channel">Shomer keeper</string>
+    <string name="keeper_note">Shomer is running in the car</string>
     <string name="save_clip">Save clip</string>
     <string name="mic_on">Microphone: on</string>
     <string name="mic_off">Microphone: off</string>
