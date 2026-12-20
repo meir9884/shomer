@@ -992,7 +992,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
       return data;
     }
     try {
-      line.textContent = 'בודק את מצב החניה…';
+      line.textContent = 'בודק שהליבה פעילה…';
       id = (await send('begin')).id;
       if (!id) throw Error('לא ניתן להתחיל בהעברה');
       for (let pos=0;pos<file.size;) {
@@ -1038,7 +1038,7 @@ function paintOta(o) {
     if (r.error) hint(r.error);
   };
   if (install) install.onclick = async () => {
-    if (!confirm('להוריד ולהתקין את העדכון? בנסיעה הקובץ יורד עכשיו ויותקן בחניה ב־P.')) return;
+    if (!confirm('להוריד ולהתקין את העדכון עכשיו?')) return;
     install.disabled = true;
     const r = await api('/api/ota/install', {});
     paintOta(r);

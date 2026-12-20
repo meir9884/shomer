@@ -73,3 +73,10 @@ test("access poll does not need document.activeElement to keep toggles", () => {
   assert.match(app, /paintAccessLive/);
   assert.match(app, /accessBox'\)\.addEventListener\('change'/);
 });
+
+test("OTA install stays available without a Park-only prompt", () => {
+  assert.match(app, /להוריד ולהתקין את העדכון עכשיו/);
+  assert.doesNotMatch(app, /יותקן בחניה ב־P/);
+  assert.doesNotMatch(app, /בודק את מצב החניה/);
+  assert.match(app, /\$\('otaInstall'\)\.disabled = busy \|\| !o\.newer/);
+});

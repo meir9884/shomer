@@ -5,18 +5,17 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
- * Pure OTA rules: feed parsing, hashes, signing, and the parked-install gate.
+ * Pure OTA rules: feed parsing, hashes, and signing.
  * Android and the network stay outside so unit tests can drive every branch.
  */
 object OtaPolicy {
     const val PINNED_CERT = "6881749991e9974681a4b415ab4fdbf18f0553ee0a98afd544845c87b3937c8a"
     const val PACKAGE = "com.shomer.app"
-    const val HOLD_MS = 3_000L
     const val MAX_APK = 96L * 1024 * 1024
 
     val STATES = setOf(
         "idle", "checking", "downloading", "verifying",
-        "queued_for_park", "installing", "failed", "up_to_date",
+        "installing", "failed", "up_to_date",
     )
 
     data class Latest(
@@ -83,45 +82,23 @@ object OtaPolicy {
     }
 
     /**
-     * Install only when the car is confirmed parked:
-     * ON + P + 0 with a fresh reading, or confirmed OFF. Never D/R/N, moving, accessory, or unknown.
+     * Install is allowed in any gear, at any speed, and whether the car is on or off.
+     * Signature, hash, and version checks stay in [certsOk], [sha256Matches], and [versionOk].
      */
-    fun canInstall(power: String?, gear: String?, speed: Double?, fresh: Boolean): Boolean {
-        if (!fresh) return false
-        val p = power?.uppercase() ?: return false
-        if (p == "OFF") return true
-        if (p != "ON") return false
-        if (gear != "P") return false
-        return speed != null && speed.isFinite() && speed == 0.0
-    }
+    fun canInstall(
+        @Suppress("UNUSED_PARAMETER") power: String? = null,
+        @Suppress("UNUSED_PARAMETER") gear: String? = null,
+        @Suppress("UNUSED_PARAMETER") speed: Double? = null,
+        @Suppress("UNUSED_PARAMETER") fresh: Boolean = true,
+    ): Boolean = true
 
     fun statusMessage(state: String, latestName: String = ""): String = when (state) {
         "checking" -> "בודק אם יש גרסה חדשה"
         "downloading" -> "מוריד את העדכון"
         "verifying" -> "בודק חתימה ושלמות"
-        "queued_for_park" -> "העדכון הורד ומוכן — יותקן אוטומטית כשתחנה ב־P"
         "installing" -> "מתקין את העדכון"
         "failed" -> "העדכון נכשל"
         "up_to_date" -> "זו הגרסה העדכנית"
         else -> if (latestName.isNotEmpty()) "גרסה $latestName זמינה" else "מוכן לבדיקה"
     }
-}
-
-/** Holds parked=true for [holdMs] before firing. A break resets the clock. */
-class ParkHold(private val holdMs: Long = OtaPolicy.HOLD_MS) {
-    private var since = 0L
-
-    fun reset() { since = 0L }
-
-    /** True once [parked] has stayed true for the hold window. */
-    fun ready(now: Long, parked: Boolean): Boolean {
-        if (!parked) {
-            since = 0L
-            return false
-        }
-        if (since == 0L) since = now
-        return now - since >= holdMs
-    }
-
-    fun waitingSince() = since
 }

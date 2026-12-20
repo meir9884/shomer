@@ -216,14 +216,14 @@ class MainActivity : Activity() {
         otaProgress.progress = o.optInt("progress")
         val busy = o.optString("state") in setOf("checking", "downloading", "verifying", "installing")
         otaAction.isEnabled = !busy
-        otaAction.text = if (o.optBoolean("newer") || o.optString("state") == "queued_for_park") "התקן עדכון" else "בדוק עדכון"
+        otaAction.text = if (o.optBoolean("newer")) "התקן עדכון" else "בדוק עדכון"
     }
 
     private fun tapOta() {
         otaAction.isEnabled = false
         io.execute {
             val s = control.call("/api/ota")
-            val path = if (s?.optBoolean("newer") == true || s?.optString("state") == "queued_for_park")
+            val path = if (s?.optBoolean("newer") == true)
                 "/api/ota/install" else "/api/ota/check"
             val r = control.call(path, JSONObject())
             main.post {

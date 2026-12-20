@@ -16,12 +16,12 @@ import java.net.URL
 internal class LocalUpdate(private val screen: Activity, private val control: CoreControl) {
     private val pm get() = screen.packageManager
     private fun active() = !screen.isDestroyed && !screen.isFinishing && screen.hasWindowFocus()
-    private fun parked() = control.call("/api/update/check")?.optBoolean("ok") == true
+    private fun coreReady() = control.call("/api/update/check")?.optBoolean("ok") == true
     private fun message(s: String) = Toast.makeText(screen, s, Toast.LENGTH_LONG).show()
 
     fun check(button: View) {
         button.isEnabled = false
-        message("בודק את העדכון ואת מצב הרכב")
+        message("בודק את העדכון")
         Thread({
             val result = runCatching { prepare() }
             screen.runOnUiThread {
@@ -33,7 +33,7 @@ internal class LocalUpdate(private val screen: Activity, private val control: Co
                     return@runOnUiThread
                 }
                 AlertDialog.Builder(screen).setTitle("עדכון Shomer לגרסה " + item.second)
-                    .setMessage("חתימת החבילה תואמת. ההקלטה עשויה להיפסק. יש להישאר ב־P עם הרכב דולק עד לסיום ולבדוק את המצלמות לפני נסיעה.")
+                    .setMessage("חתימת החבילה תואמת. ההקלטה עשויה להיפסק. אחרי ההתקנה בדקו שהמצלמות פועלות.")
                     .setNegativeButton("ביטול", null)
                     .setPositiveButton("המשך להתקנת Android") { _, _ -> launch(button, item.first) }
                     .show()
@@ -45,7 +45,7 @@ internal class LocalUpdate(private val screen: Activity, private val control: Co
         info.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet().orEmpty()
 
     private fun prepare(): Pair<File, String> {
-        check(parked()) { "נדרש רכב דולק ועומד ב־P וליבה פעילה" }
+        check(coreReady()) { "נדרשת ליבה פעילה" }
         val token = checkNotNull(control.currentToken()) { "אין חיבור לליבה" }
         val c = URL("http://127.0.0.1:8080/api/update/file").openConnection() as HttpURLConnection
         c.instanceFollowRedirects = false
@@ -54,7 +54,7 @@ internal class LocalUpdate(private val screen: Activity, private val control: Co
         c.setRequestProperty("X-Shomer-Token", token)
         val file = File.createTempFile("check", ".apk", screen.cacheDir)
         try {
-            check(c.responseCode == 200) { "אין קובץ עדכון זמין. העלו APK מהטלפון כשהרכב ב־P" }
+            check(c.responseCode == 200) { "אין קובץ עדכון זמין. העלו APK מהטלפון" }
             val size = c.contentLengthLong
             check(size in 1L..(96L * 1024 * 1024)) { "גודל לא תקין" }
             c.inputStream.use { src ->
@@ -84,11 +84,11 @@ internal class LocalUpdate(private val screen: Activity, private val control: Co
     private fun launch(button: View, file: File) {
         button.isEnabled = false
         Thread({
-            val ok = parked()
+            val ok = coreReady()
             screen.runOnUiThread {
                 button.isEnabled = true
                 if (!active()) return@runOnUiThread
-                if (!ok) { message("ההתקנה נחסמה. לא ניתן לאמת חניה ב־P"); return@runOnUiThread }
+                if (!ok) { message("ההתקנה נחסמה. הליבה לא זמינה"); return@runOnUiThread }
                 try {
                     val uri = FileProvider.getUriForFile(screen, "com.shomer.app.updates", file)
                     screen.startActivity(Intent(Intent.ACTION_VIEW)
