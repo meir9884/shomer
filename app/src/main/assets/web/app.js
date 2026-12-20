@@ -14,6 +14,7 @@ function hint(t) {
   const h = $('hint'); h.textContent = t; h.hidden = !t;
   clearTimeout(hintT); if (t) hintT = setTimeout(() => { h.hidden = true; }, 5000);
 }
+window.shomerUI = {api, hint};
 function show(which) {
   if (which === 'app') window.refreshClimate?.();
   $('login').hidden = which !== 'login'; $('app').hidden = which !== 'app'; $('logout').hidden = which !== 'app';
@@ -259,6 +260,7 @@ $('pDel').addEventListener('click', () => { if (confirm('למחוק את הקל�
 // ---------- car controls ----------
 {
 const $ = id => document.getElementById(id);
+const {api, hint} = window.shomerUI;
 let temp = 22;
 window.b64url = b64url;
 window.unb64url = unb64url;
@@ -419,7 +421,7 @@ $('leaveSave').onclick = () => {
   if (leave.getTime() <= Date.now()) leave.setDate(leave.getDate()+1);
   const at = leave.getTime() - 600000;
   if (at < Date.now()+1000) return $('leaveStatus').textContent = 'בחרו יציאה בעוד יותר מ־10 דקות';
-  reminder({at});
+  return reminder({at});
 };
 window.refreshClimate = climate;
 if (!$('app').hidden) climate();
