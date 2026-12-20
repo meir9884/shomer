@@ -112,14 +112,8 @@
     </div>
     <p class="warn" id="safe" hidden>מצב בטוח: Shomer נפל כמה פעמים ברצף, ולכן רק הרכיבים החיוניים פועלים. יציאה מהמצב רק מהמסך ברכב, אחרי בדיקה.</p>
 
-    <div class="panel glass" id="rec" hidden>
-      <h3>פעולות</h3>
-      <button class="primary" id="saveClip" type="button">שמירת קליפ</button>
-      <label class="row"><span>הקלטת קול מהתא</span><input type="checkbox" class="sw" id="mic"></label>
-    </div>
-
     <div class="panel glass" id="car">
-      <h2>שליטה ברכב</h2>
+      <div class="quickHead"><h2>שליטה מהירה</h2><span id="powerNow" role="status">ממתין לרכב</span></div>
       <p class="sec" id="lockState">—</p>
       <div class="grid2">
         <button class="btn" type="button" data-a="lock">נעילה</button>
@@ -127,6 +121,20 @@
         <button class="btn" type="button" data-a="flash">הבהוב אורות</button>
         <button class="btn" type="button" data-a="find" data-confirm="הרכב יצפור ויהבהב. להמשיך?">איפה הרכב</button>
       </div>
+      <div class="grid2">
+        <button class="btn" data-a="ac_on" type="button">הפעלת מזגן</button>
+        <button class="btn" data-a="ac_off" type="button">כיבוי מזגן</button>
+      </div>
+      <p id="quickResult" class="sec" role="status" hidden></p>
+      <details class="adv" id="powerTest">
+        <summary>בדיקת כיבוי ידני</summary>
+        <p class="sec">הבדיקה קוראת נתונים בלבד. התחילו כשהרכב דולק ועומד ב־P. אחרי הכיבוי הידני לחצו על אימות בתוך שתי דקות.</p>
+        <div class="btns">
+          <button type="button" class="btn" id="checkPark">בדיקת חניה</button>
+          <button type="button" class="btn" id="checkOff" disabled>אימות כיבוי</button>
+        </div>
+        <p id="powerFeedback" class="sec" role="status" aria-live="polite">טרם בוצעה בדיקה</p>
+      </details>
       <details class="adv" id="accessBox"><summary>נעילה ופתיחה לפי קרבת הטלפון</summary>
         <h3 style="margin-top:8px">טלפונים</h3>
         <div id="aPhones" class="phone-list"><p class="sec">טוען רשימת טלפונים…</p></div>
@@ -171,20 +179,46 @@
         <button class="btn" id="aSave" type="button" style="width:100%;margin-top:8px">שמירה</button>
         <p class="foot">הטלפונים צריכים להיות מחוברים לרכב בבלוטות׳ (כמו לשיחות). נעילה ופתיחה רק כשהרכב כבוי, ב-P ובעמידה. כיול עובד גם כשהרכב דולק וגם כשהנעילה האוטומטית כבויה. נעילת התרחקות מחכה שכל הטלפונים שנבחרו יתרחקו.</p>
       </details>
-      <p class="sec" id="climState">מזגן: —</p>
-      <div class="btns"><button class="btn" data-a="ac_on" type="button">הפעלת מזגן</button><button class="btn" data-a="ac_off" type="button">כיבוי</button></div>
+      <div class="row"><h3>הכנה ליציאה</h3><button class="chip" type="button" id="climRefresh">רענון מצב</button></div>
+      <p class="sec" id="climState" role="status">ממתין לנתוני מיזוג</p>
+      <div class="prep" id="prep">
+        <button type="button" data-mode="1">קירור<small>19° · מאוורר 5</small></button>
+        <button type="button" data-mode="2">שקט<small>22° · מאוורר 2</small></button>
+        <button type="button" data-mode="3">חימום<small>25° · מאוורר 3</small></button>
+      </div>
+      <p class="sec" id="prepFeedback" role="status">המצבים זמינים כשהרכב דולק ועומד ב־P</p>
+      <details id="departure"><summary>תזכורת בטלגרם לפני היציאה</summary>
+        <p class="sec">תזכורת חד־פעמית 10 דקות לפני היציאה, לפי שעון הטלפון. נדרשים חיבור לטלגרם וליבה פעילה. הפעלה מחדש מוחקת את התזכורת. המזגן יופעל רק בבחירה ידנית.</p>
+        <label class="row">שעת יציאה<input id="leaveTime" type="time" class="tm" value="07:30"></label>
+        <p class="sec" role="status" id="leaveStatus"></p>
+        <div class="btns"><button class="btn" type="button" id="leaveSave">קביעת תזכורת</button><button class="btn" type="button" hidden id="leaveCancel">ביטול תזכורת</button></div>
+      </details>
+
+      <details class="adv"><summary>טמפרטורה, מאוורר ומושבים</summary>
       <div class="row">
         <span>טמפרטורה</span>
         <div class="stepper"><button class="icon-btn" id="tMinus" type="button" aria-label="פחות">−</button><b class="num" id="tVal">22°</b><button class="icon-btn" id="tPlus" type="button" aria-label="יותר">+</button></div>
       </div>
+      <div class="row col"><span>עוצמת מאוורר</span>
+        <div id="fanLevels" class="seg" dir="ltr"><button type="button" aria-pressed="false">1</button><button type="button" aria-pressed="false">2</button><button type="button" aria-pressed="false">3</button><button type="button" aria-pressed="false">4</button><button type="button" aria-pressed="false">5</button><button type="button" aria-pressed="false">6</button><button type="button" aria-pressed="false">7</button></div>
+      </div>
       <div class="row col"><span>חימום מושב נהג</span>
-        <div class="seg" data-seat="seat_heat_driver"><button type="button" data-v="0" aria-pressed="true">כבוי</button><button type="button" data-v="1">נמוך</button><button type="button" data-v="2">גבוה</button></div>
+        <div class="seg" data-seat="seat_heat_driver"><button type="button" data-v="0" aria-pressed="false">כבוי</button><button type="button" data-v="1">נמוך</button><button type="button" data-v="2">גבוה</button></div>
       </div>
       <div class="row col"><span>אוורור מושב נהג</span>
-        <div class="seg" data-seat="seat_vent_driver"><button type="button" data-v="0" aria-pressed="true">כבוי</button><button type="button" data-v="1">נמוך</button><button type="button" data-v="2">גבוה</button></div>
+        <div class="seg" data-seat="seat_vent_driver"><button type="button" data-v="0" aria-pressed="false">כבוי</button><button type="button" data-v="1">נמוך</button><button type="button" data-v="2">גבוה</button></div>
       </div>
+      <details><summary>מושב הנוסע</summary>
+      <div class="row col"><span>חימום מושב הנוסע</span>
+        <div class="seg" data-seat="seat_heat_passenger"><button type="button" data-v="0" aria-pressed="false">כבוי</button><button type="button" data-v="1">נמוך</button><button type="button" data-v="2">גבוה</button></div>
+      </div>
+      <div class="row col"><span>אוורור מושב הנוסע</span>
+        <div class="seg" data-seat="seat_vent_passenger"><button type="button" data-v="0" aria-pressed="false">כבוי</button><button type="button" data-v="1">נמוך</button><button type="button" data-v="2">גבוה</button></div>
+      </div>
+      </details>
       <label class="row"><span>חימום הגה</span><input type="checkbox" class="sw" id="wheelHeat"></label>
-      <h3 style="margin-top:10px">חלונות, מראות ותא מטען · רק בחניה</h3>
+      </details>
+      <details class="adv"><summary>חלונות, מראות ותא מטען · בחניה</summary>
       <div class="btns wrap">
         <button class="btn" data-a="windows_vent" data-confirm="לפתוח מעט את כל החלונות?" type="button">אוורור</button>
         <button class="btn" data-a="windows_close" data-confirm="לסגור את כל החלונות?" type="button">סגירת חלונות</button>
@@ -193,6 +227,13 @@
         <button class="btn" data-a="mirrors_unfold" type="button">פתיחת מראות</button>
         <button class="btn" data-a="tailgate_open" data-confirm="לפתוח את תא המטען?" type="button">פתיחת תא מטען</button>
       </div>
+      </details>
+    </div>
+
+    <div class="panel glass" id="rec" hidden>
+      <h3>פעולות</h3>
+      <button class="primary" id="saveClip" type="button">שמירת קליפ</button>
+      <label class="row"><span>הקלטת קול מהתא</span><input type="checkbox" class="sw" id="mic"></label>
     </div>
 
     <div class="panel glass" id="sentry" hidden>
@@ -258,6 +299,16 @@
       </details>
     </div>
 
+    <details class="panel glass" id="updateCard">
+      <summary>עדכון Shomer · <b dir="ltr">0.20.0</b></summary>
+      <p class="sec">בחרו קובץ APK שחולץ מההורדה של GitHub. השאירו את הדף פתוח ואת הרכב דולק ב־P. לבדיקת החתימה והמשך ההתקנה לחצו על ״עדכון גרסה״ במסך הרכב.</p>
+      <input type="file" id="apkFile" aria-label="קובץ עדכון" accept=".apk,application/vnd.android.package-archive">
+      <progress id="apkProgress" max="100" value="0" hidden></progress>
+      <p class="sec" id="apkStatus" role="status"></p>
+      <div class="btns"><button class="btn" type="button" id="apkUpload">העברה לרכב</button>
+      <button type="button" class="btn" id="apkCancel" hidden>ביטול</button></div>
+    </details>
+
     <div class="panel glass" id="devicesCard">
       <h2>מכשירים מחוברים</h2>
       <p class="sec">טלפונים ודפדפנים שנשארו מחוברים אחרי עדכון, הפעלה מחדש או כיבוי הרכב.</p>
@@ -277,7 +328,7 @@
         <button class="primary" id="tgSave" type="button">חיבור</button>
       </div>
       <div id="tgLink" hidden>
-        <p class="tip">שלחו לבוט שלכם בטלגרם את ההודעה:<br><b class="num" id="tgCode"></b></p>
+        <p class="tip">שלחו לבוט שלכם בטלגרם את ההודעה:<br><b class="num" id="tgPairCode"></b></p>
       </div>
       <div id="tgDone" hidden>
         <p class="sec">מקושר ✅ התראות על תנועה ליד הרכב יגיעו לטלגרם, עם תמונה.</p>

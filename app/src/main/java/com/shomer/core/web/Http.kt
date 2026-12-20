@@ -61,7 +61,8 @@ object Http {
             headers[l.substring(0, i).trim().lowercase()] = l.substring(i + 1).trim()
         }
         val len = headers["content-length"]?.toIntOrNull() ?: 0
-        if (len < 0 || len > MAX_BODY) throw BadRequest("body too large")
+        val limit = if (parts[0] == "POST" && parts[1] == "/api/update/chunk") 256 * 1024 else MAX_BODY
+        if (len < 0 || len > limit) throw BadRequest("body too large")
         val body = ByteArray(len)
         var off = 0
         while (off < len) {
