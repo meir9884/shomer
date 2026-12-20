@@ -149,3 +149,12 @@ input.tm{width:104px;height:38px;margin:0;text-align:center;direction:ltr}
 #car #leaveTime{width:118px;margin:0;font-size:16px;letter-spacing:0}
 #car summary{padding:12px 0;cursor:pointer}
 #fanLevels button{min-width:0;min-height:42px}
+
+.quickHead{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.quickHead h2{margin:0}
+#powerNow{background:#eef6ff;color:#16487a;padding:5px 10px;border-radius:999px;font-size:13px}
+#car .grid2 .btn{padding:0 5px;min-width:0}
+#car [data-a="ac_on"],#car [data-a="lock"]{color:#0b6bcb;background:#eef6ff}
+#updateCard summary{font-weight:600;cursor:pointer}
+#updateCard input{padding:8px;font-size:14px;letter-spacing:0;direction:ltr}
+#apkProgress{width:100%;accent-color:#0b6bcb}

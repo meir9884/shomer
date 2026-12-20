@@ -10,6 +10,8 @@
     <!-- The full reverse-camera window over the car's reverse screen. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <application
         android:name="com.shomer.app.ShomerApp"
         android:label="@string/app_name"
@@ -19,6 +21,11 @@
         android:usesCleartextTraffic="true"
         android:theme="@style/Shomer">
 
+        <provider android:name="androidx.core.content.FileProvider"
+            android:authorities="com.shomer.app.updates"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
+        </provider>
         <activity
             android:name="com.shomer.app.MainActivity"
             android:exported="true"

@@ -57,6 +57,8 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.start).setOnClickListener { act(R.string.st_starting) { startCore() } }
         findViewById<Button>(R.id.stop).setOnClickListener { act(R.string.st_stopping) { control.stop() } }
         findViewById<Button>(R.id.pin).setOnClickListener { askPin() }
+        val update = LocalUpdate(this, control)
+        findViewById<Button>(R.id.checkUpdate).setOnClickListener { update.check(it) }
         mic = findViewById(R.id.mic)
         sentry = findViewById(R.id.sentry)
         sentryState = findViewById(R.id.sentryState)

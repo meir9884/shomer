@@ -35,10 +35,12 @@ class WebModule : Module {
     private lateinit var bio: com.shomer.core.web.WebAuthn
     private var live: com.shomer.core.stream.LiveHub? = null
     private lateinit var departure: DepartureReminder
+    private lateinit var updates: UpdateInbox
     private var served = 0L
 
     override fun start(core: Core) {
         this.core = core
+        updates = UpdateInbox(core.paths.state)
         departure = DepartureReminder {
             core.notifier?.takeIf { it.ready }?.send("יוצאים בעוד 10 דקות. אפשר לפתוח את לוח הרכב ולבחור מצב מיזוג. המזגן לא הופעל אוטומטית.")
         }
@@ -183,6 +185,13 @@ class WebModule : Module {
             }
 
             !auth.allowed(r) -> Response.error(401, "נדרשת התחברות")
+
+            r.path.startsWith("/api/update/") -> {
+                val local = r.remote == "127.0.0.1" && auth.isAppCall(r)
+                updates.handle(r, local) {
+                    !core.safeMode && !core.paths.stopFlag.exists() && core.updateParked()
+                }
+            }
 
             r.path == "/api/status" -> Response.json(status(core).toString())
 
@@ -550,7 +559,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.17.0"
+        const val VERSION = "0.18.0"
         /** Matches zrok/relay (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

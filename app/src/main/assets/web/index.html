@@ -112,14 +112,8 @@
     </div>
     <p class="warn" id="safe" hidden>מצב בטוח: Shomer נפל כמה פעמים ברצף, ולכן רק הרכיבים החיוניים פועלים. יציאה מהמצב רק מהמסך ברכב, אחרי בדיקה.</p>
 
-    <div class="panel glass" id="rec" hidden>
-      <h3>פעולות</h3>
-      <button class="primary" id="saveClip" type="button">שמירת קליפ</button>
-      <label class="row"><span>הקלטת קול מהתא</span><input type="checkbox" class="sw" id="mic"></label>
-    </div>
-
     <div class="panel glass" id="car">
-      <h2>שליטה ברכב</h2>
+      <div class="quickHead"><h2>שליטה מהירה</h2><span id="powerNow" role="status">ממתין לרכב</span></div>
       <p class="sec" id="lockState">—</p>
       <div class="grid2">
         <button class="btn" type="button" data-a="lock">נעילה</button>
@@ -127,6 +121,11 @@
         <button class="btn" type="button" data-a="flash">הבהוב אורות</button>
         <button class="btn" type="button" data-a="find" data-confirm="הרכב יצפור ויהבהב. להמשיך?">איפה הרכב</button>
       </div>
+      <div class="grid2">
+        <button class="btn" data-a="ac_on" type="button">הפעלת מזגן</button>
+        <button class="btn" data-a="ac_off" type="button">כיבוי מזגן</button>
+      </div>
+      <p id="quickResult" class="sec" role="status" hidden></p>
       <details class="adv" id="accessBox"><summary>נעילה ופתיחה לפי קרבת הטלפון</summary>
         <h3 style="margin-top:8px">טלפונים</h3>
         <div id="aPhones" class="phone-list"><p class="sec">טוען רשימת טלפונים…</p></div>
@@ -185,7 +184,8 @@
         <p class="sec" role="status" id="leaveStatus"></p>
         <div class="btns"><button class="btn" type="button" id="leaveSave">קביעת תזכורת</button><button class="btn" type="button" hidden id="leaveCancel">ביטול תזכורת</button></div>
       </details>
-      <div class="btns"><button class="btn" data-a="ac_on" type="button">הפעלת מזגן</button><button class="btn" data-a="ac_off" type="button">כיבוי</button></div>
+
+      <details class="adv"><summary>טמפרטורה, מאוורר ומושבים</summary>
       <div class="row">
         <span>טמפרטורה</span>
         <div class="stepper"><button class="icon-btn" id="tMinus" type="button" aria-label="פחות">−</button><b class="num" id="tVal">22°</b><button class="icon-btn" id="tPlus" type="button" aria-label="יותר">+</button></div>
@@ -208,7 +208,8 @@
       </div>
       </details>
       <label class="row"><span>חימום הגה</span><input type="checkbox" class="sw" id="wheelHeat"></label>
-      <h3 style="margin-top:10px">חלונות, מראות ותא מטען · רק בחניה</h3>
+      </details>
+      <details class="adv"><summary>חלונות, מראות ותא מטען · בחניה</summary>
       <div class="btns wrap">
         <button class="btn" data-a="windows_vent" data-confirm="לפתוח מעט את כל החלונות?" type="button">אוורור</button>
         <button class="btn" data-a="windows_close" data-confirm="לסגור את כל החלונות?" type="button">סגירת חלונות</button>
@@ -217,6 +218,13 @@
         <button class="btn" data-a="mirrors_unfold" type="button">פתיחת מראות</button>
         <button class="btn" data-a="tailgate_open" data-confirm="לפתוח את תא המטען?" type="button">פתיחת תא מטען</button>
       </div>
+      </details>
+    </div>
+
+    <div class="panel glass" id="rec" hidden>
+      <h3>פעולות</h3>
+      <button class="primary" id="saveClip" type="button">שמירת קליפ</button>
+      <label class="row"><span>הקלטת קול מהתא</span><input type="checkbox" class="sw" id="mic"></label>
     </div>
 
     <div class="panel glass" id="sentry" hidden>
@@ -262,6 +270,16 @@
         <p class="foot">אם יש לכם שרת משלכם: מריצים את relay/ ומעתיקים לרכב את state/relay.properties ו-state/device.token. zrok ממשיך לעבוד; הריליי נדלק רק כשיש קבצים. כניסה מבחוץ עדיין דורשת קוד + טלגרם.</p>
       </details>
     </div>
+
+    <details class="panel glass" id="updateCard">
+      <summary>עדכון Shomer · <b dir="ltr">0.18.0</b></summary>
+      <p class="sec">בחרו קובץ APK שחולץ מההורדה של GitHub. השאירו את הדף פתוח ואת הרכב דולק ב־P. לבדיקת החתימה והמשך ההתקנה לחצו על ״עדכון גרסה״ במסך הרכב.</p>
+      <input type="file" id="apkFile" aria-label="קובץ עדכון" accept=".apk,application/vnd.android.package-archive">
+      <progress id="apkProgress" max="100" value="0" hidden></progress>
+      <p class="sec" id="apkStatus" role="status"></p>
+      <div class="btns"><button class="btn" type="button" id="apkUpload">העברה לרכב</button>
+      <button type="button" class="btn" id="apkCancel" hidden>ביטול</button></div>
+    </details>
 
     <div class="panel glass" id="devicesCard">
       <h2>מכשירים מחוברים</h2>

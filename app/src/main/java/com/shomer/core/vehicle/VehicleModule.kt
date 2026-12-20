@@ -50,6 +50,18 @@ class VehicleModule : Module {
         val h = Handler(t.looper)
         handler = h
         running = true
+        // Ask on the vehicle thread only for updates. Normal parked speed data can be stale.
+        core.updateParked = {
+            val reply = java.util.concurrent.CompletableFuture<Boolean>()
+            h.post {
+                val ok = running && state.power.on &&
+                    guarded { body?.powerLevel }?.let { Power.of(it).on } == true &&
+                    guarded { gearbox?.gearboxAutoModeType } == Gear.P.code &&
+                    guarded { speedDev?.currentSpeed }?.toDouble() == 0.0
+                reply.complete(ok)
+            }
+            try { reply.get(1200, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: Exception) { false }
+        }
 
         listener = object : AbsBYDAutoBodyworkListener() {
             override fun onPowerLevelChanged(level: Int) {
@@ -68,6 +80,7 @@ class VehicleModule : Module {
     }
 
     override fun stop() {
+        core?.updateParked = { false }
         running = false
         try {
             listener?.let { body?.unregisterListener(it) }

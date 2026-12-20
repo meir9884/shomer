@@ -1,0 +1,101 @@
+package com.shomer.app
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.view.View
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** Only the foreground car screen can hand a checked, private file to Android's installer. */
+internal class LocalUpdate(private val screen: Activity, private val control: CoreControl) {
+    private val pm get() = screen.packageManager
+    private fun active() = !screen.isDestroyed && !screen.isFinishing && screen.hasWindowFocus()
+    private fun parked() = control.call("/api/update/check")?.optBoolean("ok") == true
+    private fun message(s: String) = Toast.makeText(screen, s, Toast.LENGTH_LONG).show()
+
+    fun check(button: View) {
+        button.isEnabled = false
+        message("בודק את העדכון ואת מצב הרכב")
+        Thread({
+            val result = runCatching { prepare() }
+            screen.runOnUiThread {
+                button.isEnabled = true
+                if (!active()) return@runOnUiThread
+                val item = result.getOrNull()
+                if (item == null) {
+                    message(result.exceptionOrNull()?.message ?: "בדיקת העדכון נכשלה")
+                    return@runOnUiThread
+                }
+                AlertDialog.Builder(screen).setTitle("עדכון Shomer לגרסה " + item.second)
+                    .setMessage("חתימת החבילה תואמת. ההקלטה עשויה להיפסק. יש להישאר ב־P עם הרכב דולק עד לסיום ולבדוק את המצלמות לפני נסיעה.")
+                    .setNegativeButton("ביטול", null)
+                    .setPositiveButton("המשך להתקנת Android") { _, _ -> launch(button, item.first) }
+                    .show()
+            }
+        }, "check-update").start()
+    }
+
+    private fun signers(info: PackageInfo) =
+        info.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet().orEmpty()
+
+    private fun prepare(): Pair<File, String> {
+        check(parked()) { "נדרש רכב דולק ועומד ב־P וליבה פעילה" }
+        val token = checkNotNull(control.currentToken()) { "אין חיבור לליבה" }
+        val c = URL("http://127.0.0.1:8080/api/update/file").openConnection() as HttpURLConnection
+        c.instanceFollowRedirects = false
+        c.connectTimeout = 2000
+        c.readTimeout = 8000
+        c.setRequestProperty("X-Shomer-Token", token)
+        val file = File.createTempFile("check", ".apk", screen.cacheDir)
+        try {
+            check(c.responseCode == 200) { "אין קובץ עדכון זמין. העלו APK מהטלפון כשהרכב ב־P" }
+            val size = c.contentLengthLong
+            check(size in 1L..(96L * 1024 * 1024)) { "גודל לא תקין" }
+            c.inputStream.use { src ->
+                file.outputStream().use { out ->
+                    val buf = ByteArray(65536)
+                    var left = size
+                    while (left > 0) {
+                        val n = src.read(buf, 0, minOf(left, buf.size.toLong()).toInt())
+                        check(n > 0) { "העברה חלקית" }
+                        out.write(buf, 0, n)
+                        left -= n
+                    }
+                }
+            }
+            val flags = PackageManager.GET_SIGNING_CERTIFICATES
+            val current = pm.getPackageInfo(screen.packageName, flags)
+            val next = checkNotNull(pm.getPackageArchiveInfo(file.path, flags)) { "קובץ APK לא תקין" }
+            check(UpdatePolicy.accepts(next.packageName, current.longVersionCode, next.longVersionCode,
+                signers(current), signers(next))) { "נדרשת גרסה חדשה יותר של Shomer עם אותה חתימה" }
+            val dir = File(screen.cacheDir, "verified").apply { mkdirs() }
+            val target = File(dir, next.longVersionCode.toString() + ".apk")
+            check(file.renameTo(target)) { "לא ניתן לשמור את העדכון" }
+            return target to (next.versionName ?: next.longVersionCode.toString())
+        } finally { c.disconnect(); file.delete() }
+    }
+
+    private fun launch(button: View, file: File) {
+        button.isEnabled = false
+        Thread({
+            val ok = parked()
+            screen.runOnUiThread {
+                button.isEnabled = true
+                if (!active()) return@runOnUiThread
+                if (!ok) { message("ההתקנה נחסמה. לא ניתן לאמת חניה ב־P"); return@runOnUiThread }
+                try {
+                    val uri = FileProvider.getUriForFile(screen, "com.shomer.app.updates", file)
+                    screen.startActivity(Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(uri, "application/vnd.android.package-archive")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                } catch (_: Exception) { message("מתקין Android אינו זמין. השתמשו בהתקנה מהמחשב") }
+            }
+        }, "confirm-update").start()
+    }
+}

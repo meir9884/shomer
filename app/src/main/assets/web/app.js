@@ -36,6 +36,7 @@ function render(s) {
   $('sub').textContent = 'מחובר · גרסה ' + s.version;
   $('safe').hidden = !s.safeMode;
   const v = s.vehicle, h = s.health;
+  $('powerNow').textContent = (POWER[v.power] || 'מצב לא ידוע') + ' · ' + v.gear + ' · ' + new Date().toLocaleTimeString('he-IL');
   $('state').textContent = s.safeMode ? 'מצב בטוח' : (s.recorder ? 'פועל ומקליט' : 'פועל');
   $('drive').textContent = (POWER[v.power] || v.power) + ' · ' + v.gear + ' · ' + v.speed + ' קמ״ש';
   $('cpu').textContent = h.systemCpu < 0 ? '—' : h.systemCpu + '% · ' + h.tempC + '°C';
@@ -76,7 +77,7 @@ async function poll() {
     const s = await api('/api/status');
     if (s._status === 401) { show('login'); return; }
     render(s);
-  } catch (e) { $('sub').textContent = 'החיבור לרכב נותק, מנסה שוב…'; }
+  } catch (e) { $('powerNow').textContent = 'אין חיבור'; $('lockState').textContent = 'מצב נעילה לא ידוע'; $('sub').textContent = 'החיבור לרכב נותק, מנסה שוב…'; }
   timer = setTimeout(poll, 3000);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('app').hidden) poll(); });
@@ -316,7 +317,7 @@ async function climate() {
     $('tVal').textContent = j.setpoint ? temp + '°' : '?';
     $('climState').textContent = 'מזגן · ' + (j.acOn === undefined ? 'לא ידוע' : j.acOn ? 'פועל' : 'כבוי') +
       (j.fan != null ? ' · מאוורר ' + j.fan : '') + ' · ' + clock(Date.now());
-    $('lockState').textContent = 'דלתות · ' + (j.locked === undefined ? 'לא ידוע' : j.locked ? 'נעולות' : 'פתוחות');
+    $('lockState').textContent = 'דלת הנהג · ' + (j.locked === undefined ? 'לא ידוע' : j.locked ? 'נעולה' : 'לא נעולה') + ' · ' + clock(Date.now());
     $('fanLevels').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(+b.textContent === j.fan)));
   } catch {
     if (id !== readId) return;
@@ -361,7 +362,17 @@ $('prep').querySelectorAll('button').forEach(b => b.onclick = () => issue('ac_pr
 $('fanLevels').querySelectorAll('button').forEach(b => b.onclick = () => issue('ac_fan', +b.textContent, b));
 document.querySelectorAll('#car [data-a]').forEach(b => b.addEventListener('click', () => {
   if (b.dataset.confirm && !confirm(b.dataset.confirm)) return;
-  issue(b.dataset.a, 0, b);
+  const key = b.dataset.a;
+  const group = key === 'lock' || key === 'unlock' ? ['lock','unlock'] : [key];
+  const buttons = Array.from(document.querySelectorAll('#car [data-a]')).filter(x => group.includes(x.dataset.a));
+  const line = $('quickResult');
+  line.hidden = false;
+  line.textContent = 'ממתין לרכב…';
+  buttons.forEach(x => x.disabled = true);
+  issue(key, 0, b).then(ok => {
+    buttons.forEach(x => x.disabled = false);
+    line.textContent = (ok ? 'הפקודה התקבלה' : 'לא התקבל אישור') + ' · ' + clock(Date.now());
+  });
 }));
 function setTemp(d) {
   ++readId;
@@ -811,3 +822,55 @@ $('bioReg').addEventListener('click', async () => {
 loadDev(); loadBio();
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
+/* Phone stages a file only. Android handles approval on the car. */
+{
+  const el = id => document.getElementById(id);
+  const picker = el('apkFile'), upload = el('apkUpload'), cancel = el('apkCancel');
+  const line = el('apkStatus'), progress = el('apkProgress');
+  let controller;
+  cancel.onclick = () => controller?.abort();
+  upload.onclick = async () => {
+    const file = picker.files[0];
+    if (!file || !/\.apk$/i.test(file.name) || !file.size || file.size > 96*1024*1024) {
+      line.textContent = 'יש לבחור קובץ APK עד 96 מגה לאחר חילוץ מהארכיון';
+      return;
+    }
+    if (!confirm('להעביר את העדכון לרכב? קובץ קודם שממתין להתקנה יוחלף בסיום.')) return;
+    upload.disabled = picker.disabled = true;
+    progress.hidden = cancel.hidden = false;
+    progress.value = 0;
+    controller = new AbortController();
+    let id = '';
+    async function send(op, body, offset) {
+      const headers = {'x-shomer-req':'1','x-update-id':id,'x-update-size':String(file.size),
+        'x-update-offset':String(offset || 0),'Content-Type':'application/octet-stream'};
+      const r = await fetch('/api/update/' + op, {method:'POST',headers,body,signal:controller.signal});
+      const data = await r.json();
+      if (!r.ok) throw Error(data.error || 'ההעברה נכשלה');
+      return data;
+    }
+    try {
+      line.textContent = 'בודק את מצב החניה…';
+      id = (await send('begin')).id;
+      if (!id) throw Error('לא ניתן להתחיל בהעברה');
+      for (let pos=0;pos<file.size;) {
+        const end = Math.min(pos+262144,file.size);
+        await send('chunk',file.slice(pos,end),pos);
+        pos=end;
+        progress.value = Math.floor(pos*100/file.size);
+        line.textContent = 'מעביר לרכב · ' + progress.value + '%';
+      }
+      cancel.hidden = true;
+      await send('finish');
+      line.textContent = 'הקובץ ממתין לבדיקה במשך 24 שעות. במסך הרכב בחרו ״עדכון גרסה״.';
+    } catch(e) {
+      line.textContent = controller.signal.aborted ? 'ההעברה בוטלה' : 'יש לבדוק את מצב ההעברה · ' + e.message;
+      if (id) fetch('/api/update/cancel',{method:'POST',headers:{'x-shomer-req':'1','x-update-id':id}}).catch(()=>{});
+    } finally {
+      upload.disabled = picker.disabled = false;
+      cancel.hidden = progress.hidden = true;
+      controller = null;
+    }
+  };
+}
