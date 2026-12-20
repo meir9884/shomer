@@ -126,6 +126,15 @@
         <button class="btn" data-a="ac_off" type="button">כיבוי מזגן</button>
       </div>
       <p id="quickResult" class="sec" role="status" hidden></p>
+      <details class="adv" id="powerTest">
+        <summary>בדיקת כיבוי ידני</summary>
+        <p class="sec">הבדיקה קוראת נתונים בלבד. התחילו כשהרכב דולק ועומד ב־P. אחרי הכיבוי הידני לחצו על אימות בתוך שתי דקות.</p>
+        <div class="btns">
+          <button type="button" class="btn" id="checkPark">בדיקת חניה</button>
+          <button type="button" class="btn" id="checkOff" disabled>אימות כיבוי</button>
+        </div>
+        <p id="powerFeedback" class="sec" role="status" aria-live="polite">טרם בוצעה בדיקה</p>
+      </details>
       <details class="adv" id="accessBox"><summary>נעילה ופתיחה לפי קרבת הטלפון</summary>
         <h3 style="margin-top:8px">טלפונים</h3>
         <div id="aPhones" class="phone-list"><p class="sec">טוען רשימת טלפונים…</p></div>
@@ -272,7 +281,7 @@
     </div>
 
     <details class="panel glass" id="updateCard">
-      <summary>עדכון Shomer · <b dir="ltr">0.18.0</b></summary>
+      <summary>עדכון Shomer · <b dir="ltr">0.19.0</b></summary>
       <p class="sec">בחרו קובץ APK שחולץ מההורדה של GitHub. השאירו את הדף פתוח ואת הרכב דולק ב־P. לבדיקת החתימה והמשך ההתקנה לחצו על ״עדכון גרסה״ במסך הרכב.</p>
       <input type="file" id="apkFile" aria-label="קובץ עדכון" accept=".apk,application/vnd.android.package-archive">
       <progress id="apkProgress" max="100" value="0" hidden></progress>

@@ -186,6 +186,15 @@ class WebModule : Module {
 
             !auth.allowed(r) -> Response.error(401, "נדרשת התחברות")
 
+            r.path == "/api/power/check" && r.method == "POST" -> {
+                val sample = if (core.safeMode) null else core.readPowerCheck()
+                if (sample == null) return Response.error(503, "לא התקבלה קריאה יציבה מהרכב")
+                Response.json(JSONObject().put("power", sample.power.name)
+                    .put("gear", sample.gear?.label ?: JSONObject.NULL)
+                    .put("speed", sample.speed ?: JSONObject.NULL)
+                    .put("ready", sample.ready).toString(), headers = mapOf("Cache-Control" to "no-store"))
+            }
+
             r.path.startsWith("/api/update/") -> {
                 val local = r.remote == "127.0.0.1" && auth.isAppCall(r)
                 updates.handle(r, local) {
@@ -559,7 +568,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.18.0"
+        const val VERSION = "0.19.0"
         /** Matches zrok/relay (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

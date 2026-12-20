@@ -12,6 +12,7 @@ class Core(
 ) {
     val host = ModuleHost(this)
     @Volatile var updateParked: () -> Boolean = { false }
+    @Volatile internal var readPowerCheck: () -> com.shomer.core.vehicle.PowerCheck? = { null }
     val vehicle = Topic("vehicle", VehicleState.UNKNOWN)
     val health = Topic("health", Health.UNKNOWN)
     val stats = Topic("stats", com.shomer.core.trips.CarStats())

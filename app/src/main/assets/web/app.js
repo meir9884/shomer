@@ -825,6 +825,66 @@ loadDev(); loadBio();
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
+/* Read-only power check. A lost connection is never evidence of shutdown. */
+{
+  const byId = id => document.getElementById(id);
+  const begin = byId('checkPark'), verify = byId('checkOff'), note = byId('powerFeedback');
+  let expires = 0, expiry, pending;
+  function reset() {
+    clearTimeout(expiry);
+    expires = 0;
+    verify.disabled = true;
+  }
+  async function read(after) {
+    if (pending) return;
+    if (!after) reset();
+    if (after && Date.now() >= expires) { reset(); note.textContent = 'חלון האימות הסתיים'; return; }
+    const controller = new AbortController();
+    pending = controller;
+    const timeout = setTimeout(() => controller.abort(), 6000);
+    begin.disabled = verify.disabled = true;
+    note.textContent = 'קורא את מצב הרכב…';
+    try {
+      const r = await fetch('/api/power/check', {method:'POST', cache:'no-store',
+        headers:{'x-shomer-req':'1'}, signal:controller.signal});
+      if (!r.ok) throw Error();
+      const s = await r.json();
+      if (controller.signal.aborted || (after && Date.now() >= expires)) throw Error();
+      const stamp = new Date().toLocaleTimeString('he-IL') + ' · ';
+      let msg;
+      if (s.power === 'OFF') {
+        msg = after ? 'הכיבוי אומת לפי דיווח הרכב' : 'הרכב כבר כבוי';
+        reset();
+      } else if (s.power === 'ACCESSORY') {
+        msg = 'מצב אביזרים · כיבוי מלא לא אומת';
+      } else if (s.power === 'ON' && s.ready === true && s.gear === 'P' && s.speed === 0) {
+        if (after) msg = 'הרכב עדיין מדווח שהוא דולק ב־P';
+        else {
+          expires = Date.now() + 120000;
+          expiry = setTimeout(() => { reset(); note.textContent = 'חלון האימות הסתיים'; }, 120000);
+          msg = 'הרכב דולק · P · 0 קמ״ש. כבו ידנית ואז לחצו על אימות כיבוי';
+        }
+      } else {
+        reset();
+        msg = 'לא ניתן לאמת חניה בעמידה · התחילו מחדש';
+      }
+      note.textContent = stamp + msg;
+    } catch {
+      note.textContent = 'אין קריאה עדכנית. הכיבוי לא אומת';
+    } finally {
+      clearTimeout(timeout);
+      pending = null;
+      begin.disabled = false;
+      verify.disabled = Date.now() >= expires;
+    }
+  }
+  begin.onclick = () => read(false);
+  verify.onclick = () => read(true);
+  byId('logout').addEventListener('click', () => {
+    pending?.abort(); reset(); note.textContent = 'טרם בוצעה בדיקה';
+  });
+}
+
 /* Phone stages a file only. Android handles approval on the car. */
 {
   const el = id => document.getElementById(id);
