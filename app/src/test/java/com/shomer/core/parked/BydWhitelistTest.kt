@@ -40,4 +40,10 @@ class BydWhitelistTest {
         assertEquals("com.shomer.app", BydWhitelist.PACKAGE)
         assertEquals("android.os.IAccModeManager", BydWhitelist.ACC_DESCRIPTOR)
     }
+
+    @Test fun persistAccWhitelistUsesSameMergeAsSsc() {
+        assertEquals("com.shomer.app", BydWhitelist.mergeSsc(null))
+        assertNull(BydWhitelist.mergeSsc("com.overdrive.app,com.shomer.app"))
+    }
 }
+

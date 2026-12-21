@@ -116,7 +116,7 @@ class MainActivity : Activity() {
             vrAssistant.isEnabled = false
             vrState.text = if (on) "מדליק…" else "מכבה…"
             io.execute {
-                val r = control.call("/api/system/vr-assistant", JSONObject().put("enabled", on), timeoutMs = 15_000)
+                val r = control.call("/api/system/vr-assistant", JSONObject().put("enabled", on), timeoutMs = 25_000)
                 main.post {
                     vrAssistant.isEnabled = true
                     if (r == null) {
@@ -261,6 +261,7 @@ class MainActivity : Activity() {
             vrAssistant.isChecked = v.optBoolean("enabled")
             vrState.text = when {
                 !v.optBoolean("installed", true) -> "לא מותקן ברכב הזה"
+                v.optString("detail").isNotBlank() -> v.optString("detail")
                 v.optBoolean("enabled") -> "דולק · כיבוי מפנה מעבד ל־CarPlay"
                 else -> "כבוי · אפשר להדליק שוב בכל רגע"
             }

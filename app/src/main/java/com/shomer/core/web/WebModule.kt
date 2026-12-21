@@ -265,7 +265,7 @@ class WebModule : Module {
                     core.activity.append(
                         "vr_assistant",
                         if (auth.isAppCall(r)) "app" else "dashboard",
-                        detail = if (result.enabled) "המסייע הקולי הודלק" else "המסייע הקולי כובה",
+                        detail = result.detail.ifBlank { if (result.enabled) "המסייע הקולי הודלק" else "המסייע הקולי כובה" },
                         ok = result.ok,
                     )
                 } catch (_: Throwable) {}
@@ -713,7 +713,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.25.1"
+        const val VERSION = "0.25.2"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

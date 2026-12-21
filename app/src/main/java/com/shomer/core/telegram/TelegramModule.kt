@@ -4,6 +4,7 @@ import com.shomer.core.Core
 import com.shomer.core.Log
 import com.shomer.core.Module
 import com.shomer.core.Notifier
+import com.shomer.core.OutboundNet
 import com.shomer.core.vehicle.CarHal
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -202,6 +203,11 @@ class TelegramModule : Module, Notifier {
 
     fun unlink() { token = ""; chat = 0L; linkCode = ""; commandsFor = ""; save() }
 
+    /** ACC-OFF radio restore: drop the 60 s "no network" wait and retry now. */
+    fun onNetworkChanged() {
+        poller?.interrupt()
+    }
+
     fun offerUpdate(text: String) {
         if (!ready) return
         sink.sendText(chat, text, TelegramUi.updateConfirmKeyboard())
@@ -232,7 +238,7 @@ class TelegramModule : Module, Notifier {
 
     private fun sendPhotoNow(chatId: Long, caption: String, jpeg: ByteArray) {
         val boundary = "shomer" + System.nanoTime()
-        val c = URL("https://api.telegram.org/bot$token/sendPhoto").openConnection() as HttpURLConnection
+        val c = OutboundNet.open(URL("https://api.telegram.org/bot$token/sendPhoto"))
         c.connectTimeout = 10_000; c.readTimeout = 30_000; c.doOutput = true
         c.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
         c.outputStream.use { o ->
@@ -285,7 +291,9 @@ class TelegramModule : Module, Notifier {
             } catch (_: InterruptedException) {
             } catch (t: Throwable) {
                 lastError = t.message?.take(60) ?: "שגיאה"
-                sleep(60_000) // no network (car parked underground…): try again in a minute
+                val dns = t.message.orEmpty().contains("Unable to resolve host", ignoreCase = true) ||
+                    t.message.orEmpty().contains("UnknownHost", ignoreCase = true)
+                sleep(if (dns) 2_000 else 15_000)
             }
         }
     }
@@ -352,7 +360,7 @@ class TelegramModule : Module, Notifier {
 
     private fun call(tok: String, method: String, params: Map<String, String>, timeoutMs: Int): JSONObject {
         val body = params.entries.joinToString("&") { "${it.key}=${URLEncoder.encode(it.value, "UTF-8")}" }
-        val c = URL("https://api.telegram.org/bot$tok/$method").openConnection() as HttpURLConnection
+        val c = OutboundNet.open(URL("https://api.telegram.org/bot$tok/$method"))
         c.connectTimeout = 10_000; c.readTimeout = timeoutMs; c.doOutput = true
         c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
         c.outputStream.use { it.write(body.toByteArray()) }

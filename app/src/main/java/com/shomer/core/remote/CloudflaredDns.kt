@@ -77,7 +77,15 @@ object CloudflaredDns {
     /** Best-effort Android DNS; unit tests and missing getprop fall back to public resolvers. */
     fun androidNameservers(): List<String> {
         val found = mutableListOf<String>()
-        for (key in listOf("net.dns1", "net.dns2", "dhcp.wlan0.dns1", "dhcp.wlan0.dns2")) {
+        val wifiDefault = try {
+            com.shomer.core.parked.AccOffRecovery.wifiHasDefaultRoute(
+                com.shomer.core.parked.AccOffRecovery.defaultIfaces(java.io.File("/proc/net/route").readText()),
+            )
+        } catch (_: Throwable) { true }
+        // Dead STA Wi-Fi leaves dhcp.wlan0.dns pointing at a hotspot that is gone; prefer cellular/system DNS.
+        val keys = if (wifiDefault) listOf("net.dns1", "net.dns2", "dhcp.wlan0.dns1", "dhcp.wlan0.dns2")
+        else listOf("net.dns1", "net.dns2")
+        for (key in keys) {
             val v = getprop(key) ?: continue
             if (v.matches(Regex("""\d{1,3}(?:\.\d{1,3}){3}""")) && v !in found) found += v
         }

@@ -4,6 +4,7 @@ import android.os.IBinder
 import android.os.Parcel
 import com.shomer.core.LocationGrant
 import com.shomer.core.Log
+import com.shomer.core.PermissionBypassContext
 import com.shomer.core.ShellSettings
 import com.shomer.core.vehicle.CarContext
 import java.util.concurrent.TimeUnit
@@ -51,11 +52,15 @@ object BydWhitelist {
         step("datacache") { dataCache() }
         step("appstartup") { appStartup() }
         step("ssc") { sscWhitelist() }
+        step("accprop") { accPersistProp() }
         step("appops") { appOps() }
         step("adb") { adbPersist() }
         // Harmless on BYD, still useful on stock Android. Failure is ignored.
-        step("deviceidle") { ShellSettings.run("dumpsys", "deviceidle", "whitelist", "+$PACKAGE") }
-        Log.i(TAG, "BYD ACC-OFF whitelist applied for $PACKAGE")
+        step("deviceidle") {
+            val (rc, text) = runCapture("dumpsys", "deviceidle", "whitelist", "+$PACKAGE")
+            Log.i(TAG, "deviceidle: rc=$rc ${text.trim().take(60).ifBlank { "ok" }}")
+        }
+        Log.i(TAG, "BYD ACC-OFF whitelist finished for $PACKAGE (see step outcomes above)")
     }
 
     private fun step(name: String, work: () -> Unit) {
@@ -77,8 +82,9 @@ object BydWhitelist {
             Log.i(TAG, "accmodemanager: Stub whitelist ok")
             return
         }
-        accViaTransact(binder, ACC_TRANSACT_FALLBACK)
-        Log.i(TAG, "accmodemanager: transact($ACC_TRANSACT_FALLBACK) sent")
+        val transactOk = accViaTransact(binder, ACC_TRANSACT_FALLBACK)
+        if (transactOk) Log.i(TAG, "accmodemanager: transact($ACC_TRANSACT_FALLBACK) ok")
+        else Log.w(TAG, "accmodemanager: transact($ACC_TRANSACT_FALLBACK) failed")
     }
 
     private fun accViaStub(binder: IBinder): Boolean {
@@ -100,14 +106,21 @@ object BydWhitelist {
         }
     }
 
-    private fun accViaTransact(binder: IBinder, code: Int) {
+    private fun accViaTransact(binder: IBinder, code: Int): Boolean {
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
-        try {
+        return try {
             data.writeInterfaceToken(ACC_DESCRIPTOR)
             data.writeString(PACKAGE)
-            binder.transact(code, data, reply, 0)
-            try { reply.readException() } catch (_: Throwable) {}
+            val sent = binder.transact(code, data, reply, 0)
+            try { reply.readException() } catch (t: Throwable) {
+                Log.w(TAG, "accmodemanager transact reply: ${t.message}")
+                return false
+            }
+            sent
+        } catch (t: Throwable) {
+            Log.w(TAG, "accmodemanager transact: ${t.message}")
+            false
         } finally {
             reply.recycle()
             data.recycle()
@@ -133,7 +146,9 @@ object BydWhitelist {
 
     private fun invokeCache(service: String, method: String, uid: String): Boolean {
         return try {
-            val ctx = CarContext.get() ?: CarContext.shell() ?: return false
+            val raw = CarContext.get() ?: CarContext.shell() ?: return false
+            // BYD datacache client checks ACCESS_APPOPSDATA locally; UID 2000 fails that pre-check.
+            val ctx = PermissionBypassContext.wrap(raw)
             val svc = ctx.getSystemService(service) ?: return false
             val m = svc.javaClass.methods.firstOrNull {
                 it.name == method && it.parameterTypes.size == 2
@@ -163,7 +178,14 @@ object BydWhitelist {
             "--method", "add",
             "--arg", PACKAGE,
         )
-        Log.i(TAG, "appstartup: ${out.second.take(80).ifBlank { "rc=${out.first}" }}")
+        val text = out.second.trim().take(80).ifBlank { "rc=${out.first}" }
+        if (out.first == 0 && !text.contains("Exception", ignoreCase = true) &&
+            !text.contains("Error", ignoreCase = true)
+        ) {
+            Log.i(TAG, "appstartup: ok $text")
+        } else {
+            Log.w(TAG, "appstartup: rc=${out.first} $text")
+        }
     }
 
     /** 4. Smart Sleep Controller lists, global and secure. Append only. */
@@ -173,9 +195,34 @@ object BydWhitelist {
             if (next == null) {
                 Log.i(TAG, "ssc_whitelist $ns already has $PACKAGE")
             } else {
-                ShellSettings.run("settings", "put", ns, "ssc_whitelist", next)
-                Log.i(TAG, "ssc_whitelist $ns ← $next")
+                val wrote = ShellSettings.run("settings", "put", ns, "ssc_whitelist", next)
+                val now = ShellSettings.get(ns, "ssc_whitelist")
+                if (now != null && now.split(',').map { it.trim() }.any { it == PACKAGE }) {
+                    Log.i(TAG, "ssc_whitelist $ns ok ← $now")
+                } else {
+                    Log.w(TAG, "ssc_whitelist $ns write failed (now=${now ?: wrote ?: "null"})")
+                }
             }
+        }
+    }
+
+    /**
+     * Best-effort persist.sys.acc.whitelist. DiLink often rejects setprop (error 0x18);
+     * the real outcome is logged either way. Never drops packages already listed.
+     */
+    private fun accPersistProp() {
+        val current = ShellSettings.run("getprop", "persist.sys.acc.whitelist")?.trim()
+        val next = mergeSsc(current)
+        if (next == null) {
+            Log.i(TAG, "persist.sys.acc.whitelist already has $PACKAGE (${current ?: ""})")
+            return
+        }
+        val (rc, text) = runCapture("setprop", "persist.sys.acc.whitelist", next)
+        val after = ShellSettings.run("getprop", "persist.sys.acc.whitelist")?.trim()
+        if (after != null && after.split(',').map { it.trim() }.any { it == PACKAGE }) {
+            Log.i(TAG, "persist.sys.acc.whitelist ok ← $after")
+        } else {
+            Log.w(TAG, "persist.sys.acc.whitelist not writable rc=$rc ${text.trim().take(60)} now=${after ?: "null"}")
         }
     }
 
@@ -200,8 +247,8 @@ object BydWhitelist {
     private fun uidStr(): String? {
         LocationGrant.uidOf(PACKAGE)?.let { return it }
         return try {
-            val ctx = CarContext.get() ?: return null
-            ctx.packageManager.getApplicationInfo(PACKAGE, 0).uid.toString()
+            val raw = CarContext.get() ?: CarContext.shell() ?: return null
+            PermissionBypassContext.wrap(raw).packageManager.getApplicationInfo(PACKAGE, 0).uid.toString()
         } catch (_: Throwable) { null }
     }
 

@@ -1163,8 +1163,8 @@ function paintVr(v) {
   sw.disabled = v.installed === false;
   note.textContent = v.installed === false
     ? 'המסייע הקולי של BYD לא מותקן ברכב הזה'
-    : (v.enabled ? 'דולק · כיבוי מפנה ליבת מעבד שלמה ל־CarPlay · הפיך בכל רגע'
-      : 'כבוי · אפשר להדליק שוב בכל רגע');
+    : (v.detail || (v.enabled ? 'דולק · כיבוי מפנה ליבת מעבד שלמה ל־CarPlay · הפיך בכל רגע'
+      : 'כבוי · אפשר להדליק שוב בכל רגע'));
 }
 {
   const sw = document.getElementById('vrOn');
