@@ -66,6 +66,7 @@ class ParkedModule : Module {
     private var lastDoor: ParkAlert.Sample? = null
     private var lastDoorAlertAt = 0L
     private var holdStopTold = false
+    private val radioBurstsDone = mutableSetOf<Long>()
 
     override fun start(core: Core) {
         this.core = core
@@ -74,6 +75,7 @@ class ParkedModule : Module {
         conf = load()
         core.parked = this
         running = true
+        applyWhitelistAsync()
         wake.acquire()
         unobserve = core.vehicle.observe { v ->
             val parked = v.power == Power.OFF || v.power == Power.ACCESSORY
@@ -133,6 +135,7 @@ class ParkedModule : Module {
             try { OutboundNet.applyProcessBind(wifiDead = false) } catch (_: Throwable) {}
             lastDoor = null
             holdStopTold = false
+            radioBurstsDone.clear()
             wake.acquire()
             return
         }
@@ -153,6 +156,7 @@ class ParkedModule : Module {
         }
         wasParked = true
         val elapsed = parkedElapsedMs()
+        maybeRadioBursts(elapsed, radiosOk)
         val full = AccOffRecovery.shouldFullKeepAlive(elapsed, lastFullElapsed)
         if (!full) {
             if (holding) wake.acquireWifiLock()
@@ -266,25 +270,45 @@ class ParkedModule : Module {
             wake.systemWakeUp()
             wake.setBacklight(false)
             wake.acquireWifiLock()
-            try { BydWhitelist.apply() } catch (t: Throwable) { Log.w(TAG, "whitelist: ${t.message}") }
             // Wi-Fi never sleeps with the screen off (OverDrive applies the same setting).
             ShellSettings.run("settings", "put", "global", "wifi_sleep_policy", "2")
-            ShellSettings.run("settings", "put", "global", "mobile_data_always_on", "1")
         }
-        if (radiosOk) {
-            // BYD turns STA Wi-Fi off immediately at ACC-OFF; restore it before the 10 s tick.
-            if (conf.wifiKeepalive && !hotspotOn()) {
-                setWifi(true)
-                reconnectWifi()
-            }
-            if (conf.cellKeepalive) {
-                dataWanted = true
-                setMobileData(true)
-            }
-        }
+        AccOffPath.enter(
+            startWhitelistAsync = { if (holding) applyWhitelistAsync() },
+            restoreRadios = { restoreRadiosNow(radiosOk) },
+        )
+        radioBurstsDone += 0L
         logAccOffDiag()
         try { core.remote?.nudgeIfDown() } catch (_: Throwable) {}
         try { core.telegram?.onNetworkChanged() } catch (_: Throwable) {}
+    }
+
+    /** BYD HAL drops STA Wi-Fi ~1 s after ACC-OFF; bring radios back without waiting on whitelist. */
+    private fun restoreRadiosNow(radiosOk: Boolean) {
+        if (!radiosOk) return
+        ShellSettings.run("settings", "put", "global", "mobile_data_always_on", "1")
+        if (conf.wifiKeepalive && !hotspotOn()) {
+            setWifi(true)
+            reconnectWifi()
+        }
+        if (conf.cellKeepalive) {
+            dataWanted = true
+            setMobileData(true)
+        }
+    }
+
+    private fun maybeRadioBursts(elapsed: Long, radiosOk: Boolean) {
+        val due = AccOffPath.dueBursts(elapsed, radioBurstsDone)
+        if (due.isEmpty()) return
+        radioBurstsDone += due
+        Log.i(TAG, "ACC-OFF: radio keepalive at ${due.joinToString()}ms")
+        restoreRadiosNow(radiosOk)
+    }
+
+    private fun applyWhitelistAsync() {
+        Thread({
+            try { BydWhitelist.apply() } catch (t: Throwable) { Log.w(TAG, "whitelist: ${t.message}") }
+        }, "byd-whitelist").apply { isDaemon = true; start() }
     }
 
     /** First 60 s after ACC-OFF: restore Wi-Fi / cellular without waiting for the 10 s keep-alive. */

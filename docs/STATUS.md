@@ -1,4 +1,10 @@
-# מצב הפרויקט (עודכן 2026-12-21, גרסה 0.25.3)
+# מצב הפרויקט (עודכן 2026-12-21, גרסה 0.25.4)
+
+## 0.25.4 · סגירת קבצי SD בכיבוי, watchdog לליבה · טרם נבדק ברכב
+- **כרטיס SD:** ב־ACC-OFF ‏vold מנתק את `/storage/9C33-6BBD` כ־5.7 שנ׳ אחרי הכיבוי ושולח SIGINT ל־`shomer.core` אם נשארו פתוחים `190617.mp4` ו־`190617.jsonl`. עכשיו הקובץ והנתונים נסגרים מיד ובאופן סינכרוני; `currentFile` מתאפס; בחניה לא נפתח שום נתיב על הכרטיס (גם אם תנועה מזוהה מיד אחרי הכיבוי) — רק האחסון הפנימי. `migrateParked()` נשאר להדלקה.
+- **watchdog:** לולאת shell יחידה (`watchdog.sh` + `state/watchdog.pid`) מחזירה את `shomer.core` אם נהרג. יוצאת כשיש `state/stopped` או `state/updating`. עצירה ידנית ועדכון עוצרים אותה.
+- **ACC-OFF:** `BydWhitelist` רץ ברקע ולא חוסם את החזרת הרדיו. Wi-Fi ונתונים מוחזרים מיד, ואז ב־T+2 שנ׳ וב־T+6 שנ׳.
+- בלי שינוי בקווי ההנחיה, ב-ReverseOverlay וב-`tools/cal/`.
 
 ## 0.25.3 · כיבוי מאומת של המסייע הקולי · טרם נבדק בהתקנה
 - **מסייע קולי:** `com.byd.vrassistant` הוא SYSTEM|PERSISTENT (uid 1000). `force-stop` ו-`appops RECORD_AUDIO` לא עוצרים אותו. כיבוי: `pm disable-user --user 0` ואז `am stopservice -n com.byd.vrassistant/.NeuVoiceService`. הדלקה: `pm enable` ואז `am start-foreground-service` לאותו שירות. הסטטוס כבוי רק כש-`NeuVoiceService` לא רץ; אם השירות עדיין רץ מדווחים שהוא דולק, גם אם דגל החבילה כבוי. בלי הסרה.

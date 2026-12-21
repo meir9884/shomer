@@ -42,7 +42,11 @@ internal object OtaInstall {
         |  [ -n "${'$'}APKPATH" ] || return 0
         |  LIBS=${'$'}(dirname "${'$'}APKPATH")/lib/arm64
         |  rm -f "${'$'}R/state/updating"
-        |  CLASSPATH=/system/framework/bmmcamera.jar:${'$'}APKPATH nohup taskset 0f nice -n 10 app_process -Djava.library.path=${'$'}LIBS:/system/lib64:/vendor/lib64 /system/bin --nice-name=shomer.core com.shomer.core.CoreMain ${'$'}R >> ${'$'}R/logs/stdout.log 2>&1 &
+        |  if [ -f "${'$'}R/watchdog.sh" ]; then
+        |    nohup sh "${'$'}R/watchdog.sh" >/dev/null 2>&1 &
+        |  else
+        |    CLASSPATH=/system/framework/bmmcamera.jar:${'$'}APKPATH nohup taskset 0f nice -n 10 app_process -Djava.library.path=${'$'}LIBS:/system/lib64:/vendor/lib64 /system/bin --nice-name=shomer.core com.shomer.core.CoreMain ${'$'}R >> ${'$'}R/logs/stdout.log 2>&1 &
+        |  fi
         |}
         |append_ssc() {
         |  ns=${'$'}1

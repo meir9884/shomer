@@ -1,6 +1,7 @@
 package com.shomer.app
 
 import android.content.Context
+import com.shomer.core.CoreWatchdog
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -8,9 +9,8 @@ import java.net.URL
 /**
  * Starts, stops and talks to the core process.
  *
- * Starting is the only place that uses ADB. There is no watchdog script: if the core dies it stays
- * down until the app starts it again (app opened, car booted, app updated), and the core itself
- * refuses to start while the user's stop flag or an update flag is present.
+ * Starting is the only place that uses ADB. A lightweight shell watchdog relaunches
+ * `shomer.core` if it dies, unless the user pressed stop or an update is installing.
  */
 class CoreControl(private val ctx: Context) {
     private val adb = AdbLink(ctx)
@@ -42,9 +42,10 @@ class CoreControl(private val ctx: Context) {
      * so "stop" really means stopped until the user says otherwise.
      */
     fun start(userAsked: Boolean, afterUpdate: Boolean = false): String {
-        if (isRunning()) return "already"
-        val apk = ctx.applicationInfo.sourceDir
-        val libs = ctx.applicationInfo.nativeLibraryDir
+        if (isRunning()) {
+            adb.run(CoreWatchdog.writeAndLaunchCmd(ROOT, pinPrefix()), 15)
+            return "already"
+        }
         val mask = CpuTopology.efficientMask(CpuTopology.read())
         val pin = if (mask != null) "taskset $mask " else ""
         val prep = buildList {
@@ -54,13 +55,8 @@ class CoreControl(private val ctx: Context) {
             if (userAsked) add("rm -f $ROOT/state/stopped")
             if (afterUpdate || userAsked) add("rm -f $ROOT/state/updating")
         }.joinToString(" && ")
-        // System library dirs stay on the path: BYD camera classes load libbmmcamera_jni.so from /system/lib64.
-        // Low priority (nice 10) and efficient cores: under load the OS gives the car's own apps the CPU first.
-        val cmd = "$prep && " +
-            "CP=$apk; [ -f $BMM ] && CP=$BMM:$apk; " +
-            "CLASSPATH=\$CP nohup ${pin}nice -n 10 app_process -Djava.library.path=$libs:/system/lib64:/vendor/lib64 " +
-            "/system/bin --nice-name=shomer.core com.shomer.core.CoreMain $ROOT " +
-            ">> $ROOT/logs/stdout.log 2>&1 &"
+        // Watchdog owns the app_process launch so a later vold kill is recovered without the app.
+        val cmd = "$prep && ${CoreWatchdog.writeAndLaunchCmd(ROOT, pin)}"
         // The first connection waits for the user to approve "Allow debugging?" on the screen.
         val r = adb.run(cmd, timeoutS = 120)
         if (!r.ok) return "adb: ${r.output}"
@@ -84,8 +80,13 @@ class CoreControl(private val ctx: Context) {
                 if (!isRunning()) { gone = true; break }
             }
             // The token may be missing right after a reinstall; then the core is stopped over ADB instead.
-            if (!gone) adb.run("mkdir -p $ROOT/state && date > $ROOT/state/updating; P=\$(pidof shomer.core) && kill \$P; true", 30)
+            if (!gone) adb.run(
+                "mkdir -p $ROOT/state && date > $ROOT/state/updating; ${CoreWatchdog.stopCmd(ROOT)}; P=\$(pidof shomer.core) && kill \$P; true",
+                30,
+            )
             Thread.sleep(1000)
+        } else {
+            adb.run("mkdir -p $ROOT/state && date > $ROOT/state/updating; ${CoreWatchdog.stopCmd(ROOT)}", 15)
         }
         return start(userAsked = false, afterUpdate = true)
     }
@@ -103,8 +104,10 @@ class CoreControl(private val ctx: Context) {
 
     /** Stops the core. Uses the API first; if the core does not answer, sets the flag and kills it over ADB. */
     fun stop(): Boolean {
-        if (call("/api/stop", JSONObject())?.optBoolean("ok") == true) return true
-        return adb.run("mkdir -p $ROOT/state && date > $ROOT/state/stopped; pkill -f shomer.core; true").ok
+        val api = call("/api/stop", JSONObject())?.optBoolean("ok") == true
+        adb.run("mkdir -p $ROOT/state && date > $ROOT/state/stopped; ${CoreWatchdog.stopCmd(ROOT)}", 15)
+        if (api) return true
+        return adb.run("P=\$(pidof shomer.core) && kill \$P; true", 15).ok
     }
 
     fun setPin(pin: String): JSONObject? = call("/api/pin", JSONObject().put("pin", pin))
@@ -113,6 +116,11 @@ class CoreControl(private val ctx: Context) {
 
     /** The core's token as the app last read it (used to check calls from the core). */
     fun currentToken(): String? = token()
+
+    private fun pinPrefix(): String {
+        val mask = CpuTopology.efficientMask(CpuTopology.read())
+        return if (mask != null) "taskset $mask " else ""
+    }
 
     companion object {
         const val ROOT = "/data/local/tmp/shomer"

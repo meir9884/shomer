@@ -241,10 +241,25 @@ class RecorderModule : Module, RecorderControl {
 
     private fun inEvent() = SystemClock.elapsedRealtime() < eventUntil
 
+    /**
+     * ACC-OFF: close the driving MP4 and its JSONL on this thread, then keep Sentry quiet in memory.
+     * Must not wait for the next camera frame or the 1 s tick.
+     */
+    private fun releaseParkedSd() {
+        val s = session ?: return
+        s.encoder.holding = true
+        s.encoder.closeSegmentNow()
+        s.data = ParkedIo.dropSidecar(s.data)
+        s.file = null
+        Log.i(TAG, "parked: closed recording files so the SD card can unmount")
+    }
+
     private fun trackPower(v: VehicleState) {
         if (parked(v)) {
             if (parkedSince == 0L) {
                 parkedSince = SystemClock.elapsedRealtime()
+                // Instant: vold unmounts the SD ~5 s later and SIGINTs whoever still holds a file there.
+                releaseParkedSd()
                 if (config.sentry) core.notifier?.send("🅿️ הרכב כבוי. Sentry שומר על הרכב.")
             }
         } else if (v.power.on) {
@@ -553,13 +568,20 @@ class RecorderModule : Module, RecorderControl {
         val st = storage ?: return
         val handler = h ?: return
         try {
-            st.makeRoom()
+            if (!parked(core.vehicle.value)) st.makeRoom()
             val encoder = SegmentEncoder(
                 GridRenderer.GRID_W, GridRenderer.GRID_H, config.fps, config.bitrateMbps * 1_000_000,
                 nextFile = {
-                    st.makeRoom()
                     val p = parked(core.vehicle.value)
-                    st.newSegment(parked = p).also { if (p) eventWhenClosed += it } // parked files exist only for events
+                    if (!p) st.makeRoom()
+                    var f = st.newSegment(parked = p)
+                    // Parked (or ACC-OFF) must never open /storage/<UUID>: vold kills us for that.
+                    if (p && Storage.isExternalSd(f.path)) {
+                        Log.w(TAG, "parked: refused SD path ${f.path}")
+                        f = st.newSegment(parked = true)
+                    }
+                    if (p) eventWhenClosed += f
+                    f
                 },
                 onClosed = { f, n -> segmentClosed(f, n) },
             )
@@ -618,7 +640,7 @@ class RecorderModule : Module, RecorderControl {
         s.encoder.finish()
         s.drain.join(4_000)
         if (s.drain.isAlive) s.drain.interrupt()
-        try { s.data?.close() } catch (_: Throwable) {}
+        s.data = ParkedIo.dropSidecar(s.data)
         try { s.renderer.release() } catch (_: Throwable) {}
         s.cameraSurface.release()
         s.texture.release()
@@ -676,19 +698,32 @@ class RecorderModule : Module, RecorderControl {
                 s.renderer.setText("${STAMP.format(Date(now))}   ${"%3d".format(v.speedKmh)} km/h   ${v.gear.label}$gps")
             }
 
-            val f = s.encoder.currentFile
+            val parkedNow = parked(v)
+            var f = s.encoder.currentFile
+            if (f != null && parkedNow && Storage.isExternalSd(f.path)) {
+                s.encoder.closeSegmentNow()
+                s.data = ParkedIo.dropSidecar(s.data)
+                s.file = null
+                f = null
+            }
             if (f == null && s.data != null) {
                 // Holding (Sentry quiet): the video file is closed, so close its data file too — an open file on
                 // the SD card when BYD unmounts it gets the whole core killed.
-                try { s.data?.close() } catch (_: Throwable) {}
-                s.data = null; s.file = null
+                s.data = ParkedIo.dropSidecar(s.data)
+                s.file = null
             }
             if (f != null && f != s.file) {
-                try { s.data?.close() } catch (_: Throwable) {}
+                s.data = ParkedIo.dropSidecar(s.data)
                 s.file = f
                 s.fileStartedAt = SystemClock.elapsedRealtime()
                 s.rotating = false
-                s.data = try { FileWriter(File(f.path.removeSuffix(".mp4") + ".jsonl")) } catch (_: Throwable) { null }
+                val jsonl = ParkedIo.sidecar(f)
+                s.data = if (ParkedIo.mayOpen(jsonl.path, parkedNow)) {
+                    try { FileWriter(jsonl) } catch (_: Throwable) { null }
+                } else {
+                    Log.w(TAG, "parked: refused SD sidecar ${jsonl.path}")
+                    null
+                }
             }
             try {
                 s.data?.apply {
@@ -751,7 +786,9 @@ class RecorderModule : Module, RecorderControl {
     // ---------- Sentry control (any thread) ----------
 
     override val sentryOn get() = config.sentry
-    override val storageBase get() = storage?.base
+    override val storageBase get() = storage?.let { st ->
+        if (parked(core.vehicle.value)) st.parkedBase else st.base
+    }
 
     override fun setLiveTap(tap: com.shomer.core.stream.BitstreamTap?) {
         liveTap = tap
@@ -790,7 +827,8 @@ class RecorderModule : Module, RecorderControl {
     }
 
     override fun events(limit: Int): List<Triple<String, Long, String>> {
-        val dir = storage?.events ?: return emptyList()
+        val st = storage ?: return emptyList()
+        val dir = if (parked(core.vehicle.value)) st.parkedEvents else st.events
         return dir.listFiles { f -> f.name.endsWith(".mp4") }.orEmpty()
             .sortedByDescending { it.lastModified() }.take(limit)
             .map { Triple(it.name, it.lastModified(), "") }

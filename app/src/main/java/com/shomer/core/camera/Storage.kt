@@ -19,7 +19,7 @@ class Storage {
     val rec = File(base, "rec")
     val saved = File(base, "saved")
     val events = File(base, "events")
-    val isCard: Boolean = !base.path.startsWith("/storage/emulated") && !base.path.startsWith("/sdcard")
+    val isCard: Boolean = isExternalSd(base.path)
 
     /**
      * Parked (Sentry) files always go to internal storage. BYD unmounts the SD card a few seconds after
@@ -38,6 +38,28 @@ class Storage {
     fun newSegment(parked: Boolean = false, now: Long = System.currentTimeMillis()): File {
         val day = File(if (parked) File(parkedBase, "rec") else rec, DAY.format(Date(now))).apply { mkdirs() }
         return File(day, TIME.format(Date(now)) + (if (parked) "_p" else "") + ".mp4")
+    }
+
+    companion object {
+        private const val TAG = "Storage"
+        const val GB = 1024L * 1024 * 1024
+        const val INTERNAL = "/sdcard/Shomer"
+        private val DAY = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        private val TIME = SimpleDateFormat("HHmmss", Locale.US)
+        private val SD_UUID = Regex("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}")
+
+        /** Removable card mount: `/storage/9C33-6BBD/...`. Internal `/sdcard` and emulated are not. */
+        fun isExternalSd(path: String): Boolean {
+            if (!path.startsWith("/storage/")) return false
+            val uuid = path.removePrefix("/storage/").substringBefore('/')
+            return uuid.matches(SD_UUID)
+        }
+
+        /** Path a parked segment would use, without touching the filesystem. */
+        fun parkedSegmentPath(now: Long = System.currentTimeMillis()): String {
+            val t = java.util.Date(now)
+            return "$INTERNAL/rec/${DAY.format(t)}/${TIME.format(t)}_p.mp4"
+        }
     }
 
     fun freeBytes(): Long = try { StatFs(base.path).availableBytes } catch (_: Throwable) { -1 }
@@ -95,13 +117,5 @@ class Storage {
             }
         }
         return File(INTERNAL).apply { mkdirs() }
-    }
-
-    companion object {
-        private const val TAG = "Storage"
-        const val GB = 1024L * 1024 * 1024
-        const val INTERNAL = "/sdcard/Shomer"
-        private val DAY = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        private val TIME = SimpleDateFormat("HHmmss", Locale.US)
     }
 }
