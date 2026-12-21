@@ -489,37 +489,36 @@ class WebModule : Module {
 
             r.path == "/api/remote" && r.method == "GET" -> {
                 val t = core.remote ?: return Response.error(409, "לא פעיל")
-                val fallback = when (t.provider) {
-                    com.shomer.core.remote.RemoteConf.CLOUDFLARE ->
-                        if (t.cfMode == com.shomer.core.remote.RemoteConf.NAMED) t.cfUrl else null
-                    else -> t.name?.let { com.shomer.core.remote.ZrokUrl.fallback(it) }
-                }
-                Response.json(JSONObject().put("enabled", t.enabled).put("provider", t.provider)
-                    .put("hasToken", t.hasToken).put("hasCfToken", t.hasCfToken)
-                    .put("cfMode", t.cfMode).put("cfUrl", t.cfUrl ?: JSONObject.NULL)
-                    .put("state", t.state)
-                    .put("url", t.url ?: fallback).put("live", t.url != null)
-                    .put("telegram", core.notifier?.ready == true).toString())
+                Response.json(remoteSnapshot(core, t).toString())
             }
 
-            // Changing how the car is reachable: only from home (not over the tunnel itself).
+            // Authenticated owner may switch zrok/Cloudflare from the car, LAN, or the phone over the tunnel.
             r.path == "/api/remote" && r.method == "POST" -> {
-                if (auth.isRemote(r)) return Response.error(403, "את הגישה מרחוק משנים רק מהבית או מהרכב")
                 val t = core.remote ?: return Response.error(409, "לא פעיל")
                 val b = jsonBody(r)
                 if (b.optBoolean("enabled") && core.notifier?.ready != true) return Response.error(400, "קודם לחבר טלגרם: בלעדיו אין כניסה מרחוק")
+                if (b.has("provider") && com.shomer.core.remote.RemoteConf.validProvider(b.optString("provider")) == null)
+                    return Response.error(400, "ספק לא מוכר")
+                if (b.has("cfMode") && com.shomer.core.remote.RemoteConf.validCfMode(b.optString("cfMode")) == null)
+                    return Response.error(400, "מצב Cloudflare לא מוכר")
+                val token = b.optString("token")
+                if (token.isNotEmpty() && com.shomer.core.remote.RemoteConf.validZrokToken(token) == null)
+                    return Response.error(400, "טוקן zrok לא תקין")
+                val cfToken = b.optString("cfToken")
+                if (cfToken.isNotEmpty() && com.shomer.core.remote.RemoteConf.validCfToken(cfToken) == null)
+                    return Response.error(400, "טוקן Cloudflare לא תקין")
                 t.set(
                     if (b.has("enabled")) b.optBoolean("enabled") else null,
-                    b.optString("token").ifEmpty { null },
+                    token.ifEmpty { null },
                     b.optBoolean("clearToken"),
                     b.optString("provider").ifEmpty { null },
-                    b.optString("cfToken").ifEmpty { null },
+                    cfToken.ifEmpty { null },
                     if (b.has("cfUrl")) b.optString("cfUrl") else null,
                     b.optString("cfMode").ifEmpty { null },
                     b.optBoolean("clearCfToken"),
                     b.has("cfUrl") && b.optString("cfUrl").isBlank(),
                 )
-                Response.json("{\"ok\":true}")
+                Response.json(remoteSnapshot(core, t).put("ok", true).toString())
             }
 
             r.path == "/api/climate" -> Response.json(core.controls.climate().toString())
@@ -709,6 +708,21 @@ class WebModule : Module {
 
     private fun jsonBody(r: Request) = try { JSONObject(r.bodyText) } catch (_: Exception) { JSONObject() }
 
+    /** Public remote-access snapshot: provider and live state, never a token. */
+    private fun remoteSnapshot(core: Core, t: com.shomer.core.remote.TunnelModule): JSONObject {
+        val fallback = when (t.provider) {
+            com.shomer.core.remote.RemoteConf.CLOUDFLARE ->
+                if (t.cfMode == com.shomer.core.remote.RemoteConf.NAMED) t.cfUrl else null
+            else -> t.name?.let { com.shomer.core.remote.ZrokUrl.fallback(it) }
+        }
+        return JSONObject().put("enabled", t.enabled).put("provider", t.provider)
+            .put("hasToken", t.hasToken).put("hasCfToken", t.hasCfToken)
+            .put("cfMode", t.cfMode).put("cfUrl", t.cfUrl ?: JSONObject.NULL)
+            .put("state", t.state)
+            .put("url", t.url ?: fallback).put("live", t.url != null)
+            .put("telegram", core.notifier?.ready == true)
+    }
+
     /** Video downloads hold a RandomAccessFile; never keep that FD on the SD card while parked. */
     private fun sdHeldWhileParked(core: Core, f: java.io.File): Boolean {
         val p = core.vehicle.value.power
@@ -724,7 +738,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.25.4"
+        const val VERSION = "0.25.5"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

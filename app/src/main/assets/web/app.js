@@ -913,48 +913,96 @@ $('sAddRule').addEventListener('click', () => { editing = true; $('sRules').appe
 const $ = id => document.getElementById(id);
 const say = t => { const h = $('hint'); h.textContent = t; h.hidden = false; setTimeout(() => h.hidden = true, 4000); };
 let painting = false;
+/** While the owner is picking or filling a provider, the 15 s poll must not snap the tab back. */
+let remoteHold = false;
+let remoteWanted = null;
+let remoteWantedMode = null;
+function sayRemote(t, bad) {
+  const m = $('rMsg');
+  if (m) { m.textContent = t || ''; m.hidden = !t; m.classList.toggle('bad', !!bad); m.classList.toggle('ok', !!t && !bad); }
+  if (t) say(t);
+}
 function paintProv(p) {
   document.querySelectorAll('#rProv button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.p === p)));
   const cf = p === 'cloudflare';
   $('rSetup').hidden = cf; $('rCf').hidden = !cf;
+  if (cf) $('rCfSetup').open = true;
 }
 function paintCfMode(m) {
   document.querySelectorAll('#rCfMode button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === m)));
   $('rCfNamed').hidden = m === 'quick';
   $('rCfQuickHint').hidden = m !== 'quick';
 }
+function applyRemote(j) {
+  painting = true; $('rOn').checked = !!j.enabled; painting = false;
+  const prov = j.provider === 'cloudflare' ? 'cloudflare' : 'zrok';
+  const mode = j.cfMode === 'quick' ? 'quick' : 'named';
+  if (!remoteHold) {
+    paintProv(prov); paintCfMode(mode);
+  } else {
+    if (remoteWanted) paintProv(remoteWanted);
+    if (remoteWantedMode) paintCfMode(remoteWantedMode);
+    if ((!remoteWanted || prov === remoteWanted) && (!remoteWantedMode || mode === remoteWantedMode)) {
+      remoteHold = false; remoteWanted = null; remoteWantedMode = null;
+      paintProv(prov); paintCfMode(mode);
+    }
+  }
+  $('rState').textContent = 'מצב: ' + (j.state || '—') + (!j.telegram ? ' · צריך קודם לחבר טלגרם' : '');
+  const shown = remoteHold && remoteWanted ? remoteWanted : prov;
+  if (shown === 'zrok' && !j.hasToken && !$('rSetup').open) $('rSetup').open = true;
+  if (shown === 'cloudflare' && (remoteWantedMode || mode) !== 'quick' && !j.hasCfToken && !$('rCfSetup').open) $('rCfSetup').open = true;
+  if (j.cfUrl && !$('rCfUrl').value) $('rCfUrl').value = j.cfUrl;
+  $('rUrlBox').hidden = !j.url;
+  $('rUrl').textContent = j.url || '';
+  $('rUrl').href = j.url || '#';
+}
 async function loadRemote() {
   try {
-    const j = await (await fetch('/api/remote')).json();
-    painting = true; $('rOn').checked = !!j.enabled; painting = false;
-    const prov = j.provider === 'cloudflare' ? 'cloudflare' : 'zrok';
-    paintProv(prov); paintCfMode(j.cfMode === 'quick' ? 'quick' : 'named');
-    $('rState').textContent = 'מצב: ' + (j.state || '—') + (!j.telegram ? ' · צריך קודם לחבר טלגרם' : '');
-    if (prov === 'zrok' && !j.hasToken && !$('rSetup').open) $('rSetup').open = true;
-    if (prov === 'cloudflare' && j.cfMode !== 'quick' && !j.hasCfToken && !$('rCfSetup').open) $('rCfSetup').open = true;
-    if (j.cfUrl && !$('rCfUrl').value) $('rCfUrl').value = j.cfUrl;
-    $('rUrlBox').hidden = !j.url;
-    $('rUrl').textContent = j.url || '';
-    $('rUrl').href = j.url || '#';
-  } catch (e) {}
+    const r = await fetch('/api/remote');
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { if (!remoteHold) sayRemote(j.error || 'לא הצליח לקרוא את מצב הגישה מרחוק', true); return; }
+    applyRemote(j);
+  } catch (e) { if (!remoteHold) sayRemote('אין חיבור לרכב כרגע', true); }
 }
 async function post(body) {
-  const r = await fetch('/api/remote', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify(body)});
-  const j = await r.json().catch(() => ({})); say(r.ok ? 'נשמר' : (j.error || 'לא הצליח')); setTimeout(loadRemote, 1500); return r.ok;
+  try {
+    const r = await fetch('/api/remote', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify(body)});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { sayRemote(j.error || 'לא הצליח לשמור', true); if (!remoteHold) loadRemote(); return false; }
+    sayRemote('נשמר', false);
+    if (j.provider) applyRemote(j); else await loadRemote();
+    return true;
+  } catch (e) {
+    sayRemote('אין חיבור לרכב כרגע', true);
+    return false;
+  }
 }
 $('rOn').addEventListener('change', e => { if (!painting) post({enabled: e.target.checked}); });
-document.querySelectorAll('#rProv button').forEach(b => b.addEventListener('click', () => { if (!painting) post({provider: b.dataset.p}); }));
-document.querySelectorAll('#rCfMode button').forEach(b => b.addEventListener('click', () => { if (!painting) post({cfMode: b.dataset.m, provider: 'cloudflare'}); }));
-$('rTokSave').addEventListener('click', () => { if ($('rToken').value) post({token: $('rToken').value}).then(() => $('rToken').value = ''); });
+document.querySelectorAll('#rProv button').forEach(b => b.addEventListener('click', () => {
+  if (painting) return;
+  remoteHold = true; remoteWanted = b.dataset.p; remoteWantedMode = null;
+  paintProv(b.dataset.p);
+  post({provider: b.dataset.p});
+}));
+document.querySelectorAll('#rCfMode button').forEach(b => b.addEventListener('click', () => {
+  if (painting) return;
+  remoteHold = true; remoteWanted = 'cloudflare'; remoteWantedMode = b.dataset.m;
+  paintProv('cloudflare'); paintCfMode(b.dataset.m);
+  post({cfMode: b.dataset.m, provider: 'cloudflare'});
+}));
+$('rTokSave').addEventListener('click', () => { if ($('rToken').value) post({token: $('rToken').value}).then(ok => { if (ok) $('rToken').value = ''; }); });
 $('rTokClear').addEventListener('click', () => { if (confirm('לנתק את חשבון zrok? הכתובת הנוכחית תפסיק לעבוד.')) post({clearToken: true}); });
 $('rCfSave').addEventListener('click', () => {
+  remoteHold = true; remoteWanted = 'cloudflare'; remoteWantedMode = 'named';
+  paintProv('cloudflare'); paintCfMode('named');
   const body = {provider: 'cloudflare', cfMode: 'named'};
   if ($('rCfToken').value) body.cfToken = $('rCfToken').value;
   body.cfUrl = $('rCfUrl').value || '';
-  post(body).then(() => { $('rCfToken').value = ''; });
+  post(body).then(ok => { if (ok) $('rCfToken').value = ''; });
 });
 $('rCfClear').addEventListener('click', () => { if (confirm('לנתק את Cloudflare Tunnel?')) post({clearCfToken: true, cfUrl: ''}); });
 $('rCopy').addEventListener('click', () => { navigator.clipboard?.writeText($('rUrl').textContent); say('הועתק'); });
+['rCfToken', 'rCfUrl', 'rToken'].forEach(id => $(id).addEventListener('input', () => { remoteHold = true; }));
 loadRemote(); setInterval(loadRemote, 15000);
 async function loadParked() {
   try {

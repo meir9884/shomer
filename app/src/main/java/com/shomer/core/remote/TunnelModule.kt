@@ -56,8 +56,16 @@ class TunnelModule : Module {
 
     override fun detail() = url ?: state
 
-    private fun props() = store.load()
-    private fun save(p: Properties) = store.save(p)
+    private val confLock = Any()
+    private fun props() = synchronized(confLock) { store.load() }
+    /** Reload, change, save: a long zrok enable/share must not write back a stale provider. */
+    private fun mutate(block: (Properties) -> Unit) {
+        synchronized(confLock) {
+            val p = store.load()
+            block(p)
+            store.save(p)
+        }
+    }
 
     val enabled get() = RemoteConf.enabled(props())
     val provider get() = RemoteConf.provider(props())
@@ -78,37 +86,40 @@ class TunnelModule : Module {
         clearCfToken: Boolean = false,
         clearCfUrl: Boolean = false,
     ) {
-        val p = props()
-        enabled?.let { p.setProperty("enabled", it.toString()) }
-        RemoteConf.validProvider(provider)?.let { p.setProperty("provider", it) }
-        RemoteConf.validCfMode(cfMode)?.let { p.setProperty("cf_mode", it) }
+        var disableZrok = false
+        mutate { p ->
+            enabled?.let { p.setProperty("enabled", it.toString()) }
+            RemoteConf.validProvider(provider)?.let { p.setProperty("provider", it) }
+            RemoteConf.validCfMode(cfMode)?.let { p.setProperty("cf_mode", it) }
 
-        val newToken = RemoteConf.validZrokToken(token)
-        if (clearToken || (newToken != null && newToken != p.getProperty("token"))) {
+            val newToken = RemoteConf.validZrokToken(token)
+            if (clearToken || (newToken != null && newToken != p.getProperty("token"))) {
+                disableZrok = p.getProperty("enabled_env") == "true"
+                p.remove("token"); p.remove("enabled_env"); p.remove("name"); p.remove("notified")
+            }
+            newToken?.let { p.setProperty("token", it) }
+
+            val newCf = RemoteConf.validCfToken(cfToken)
+            if (clearCfToken) {
+                p.remove("cf_token"); p.remove("cf_notified")
+            }
+            newCf?.let {
+                if (it != p.getProperty("cf_token")) p.remove("cf_notified")
+                p.setProperty("cf_token", it)
+            }
+            if (clearCfUrl) {
+                p.remove("cf_url")
+            } else if (cfUrl != null) {
+                val named = CloudflareUrl.normalizeNamed(cfUrl)
+                if (named != null) p.setProperty("cf_url", named)
+                else if (cfUrl.isBlank()) p.remove("cf_url")
+            }
+        }
+        if (disableZrok || RemoteConf.validZrokToken(token) != null || clearToken) {
             stopProc()
-            if (p.getProperty("enabled_env") == "true") runZrok("disable")
+            if (disableZrok) runZrok("disable")
             zrokHome.deleteRecursively(); zrokHome.mkdirs()
-            p.remove("token"); p.remove("enabled_env"); p.remove("name"); p.remove("notified")
         }
-        newToken?.let { p.setProperty("token", it) }
-
-        val newCf = RemoteConf.validCfToken(cfToken)
-        if (clearCfToken) {
-            p.remove("cf_token"); p.remove("cf_notified")
-        }
-        newCf?.let {
-            if (it != p.getProperty("cf_token")) p.remove("cf_notified")
-            p.setProperty("cf_token", it)
-        }
-        if (clearCfUrl) {
-            p.remove("cf_url")
-        } else if (cfUrl != null) {
-            val named = CloudflareUrl.normalizeNamed(cfUrl)
-            if (named != null) p.setProperty("cf_url", named)
-            else if (cfUrl.isBlank()) p.remove("cf_url")
-        }
-
-        save(p)
         stopProc()
         thread?.interrupt()
     }
@@ -185,7 +196,7 @@ class TunnelModule : Module {
             try {
                 val p = props()
                 if (!enabled) { url = null; urlNullSince = 0L; state = "כבוי"; Thread.sleep(3_600_000); continue }
-                pause = if (provider == RemoteConf.CLOUDFLARE) cloudflareSession(p, pause) else zrokSession(p, pause)
+                pause = if (RemoteConf.provider(p) == RemoteConf.CLOUDFLARE) cloudflareSession(p, pause) else zrokSession(p, pause)
             } catch (_: InterruptedException) {
             } catch (t: Throwable) {
                 Log.w(TAG, "tunnel: ${RemoteConf.redact(t.message ?: "", props().getProperty("token"), props().getProperty("cf_token"))}")
@@ -200,7 +211,7 @@ class TunnelModule : Module {
         var pause = pauseIn
         if (zrokBinary() == null) { state = "חסר רכיב zrok בגרסה הזאת"; Thread.sleep(3_600_000); return pause }
         val token = p.getProperty("token")
-        if (token.isNullOrBlank()) { state = "צריך טוקן של חשבון zrok"; Thread.sleep(3_600_000); return pause }
+        if (token.isNullOrBlank()) { state = "צריך טוקן של חשבון zrok"; sleepBackoff(5_000); return pause }
 
         if (p.getProperty("enabled_env") != "true") {
             state = "רושם את הרכב בחשבון zrok…"
@@ -210,7 +221,7 @@ class TunnelModule : Module {
                 state = "הרישום ל-zrok נכשל: ${out.lines().lastOrNull { it.isNotBlank() }?.take(60) ?: rc}"
                 sleepBackoff(TunnelBackoff.capWait(600_000, parked(), online())); return pause
             }
-            p.setProperty("enabled_env", "true"); save(p)
+            mutate { it.setProperty("enabled_env", "true") }
         }
 
         var nm = p.getProperty("name")
@@ -224,7 +235,7 @@ class TunnelModule : Module {
                 sleepBackoff(TunnelBackoff.capWait(300_000, parked(), online())); return pause
             }
             nm = candidate
-            p.setProperty("name", nm); save(p)
+            mutate { it.setProperty("name", nm) }
         }
 
         state = "מתחבר…"
@@ -279,7 +290,7 @@ class TunnelModule : Module {
         val mode = RemoteConf.cfMode(p)
         val token = p.getProperty("cf_token")
         if (mode == RemoteConf.NAMED && token.isNullOrBlank()) {
-            state = "צריך טוקן של Cloudflare Tunnel"; Thread.sleep(3_600_000); return pause
+            state = "צריך טוקן של Cloudflare Tunnel"; sleepBackoff(5_000); return pause
         }
         val args = if (mode == RemoteConf.QUICK) CloudflareCmd.quick() else CloudflareCmd.named(token!!)
         state = "מתחבר…"
@@ -334,7 +345,7 @@ class TunnelModule : Module {
         val key = if (zrok) "notified" else "cf_notified"
         val changed = if (zrok) ZrokUrl.shouldNotify(p.getProperty(key), u) else CloudflareUrl.shouldNotify(p.getProperty(key), u)
         if (!changed) return
-        p.setProperty(key, u); save(p)
+        mutate { it.setProperty(key, u) }
         Log.i(TAG, "remote address ready")
         core.notifier?.send("🌐 הכתובת לגישה מרחוק ל-Shomer:\n$u\n(כניסה עם הקוד + קוד שיישלח לכאן)")
     }

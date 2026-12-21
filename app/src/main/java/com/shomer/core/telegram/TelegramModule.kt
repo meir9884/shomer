@@ -129,7 +129,7 @@ class TelegramModule : Module, Notifier {
         override fun saveClip() = core.recorder?.saveClip() ?: "ההקלטה לא פעילה"
         override fun remoteOff(): String {
             core.remote?.set(false, null)
-            return "הגישה מרחוק כובתה. אפשר להדליק שוב רק מהבית או מהרכב."
+            return "הגישה מרחוק כובתה. אפשר להדליק שוב מהדשבורד אחרי כניסה."
         }
         override fun stop() {
             core.paths.stopFlag.writeText(System.currentTimeMillis().toString())
