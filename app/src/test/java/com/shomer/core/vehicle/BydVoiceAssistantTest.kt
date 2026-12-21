@@ -8,21 +8,24 @@ class BydVoiceAssistantTest {
     private val calls = mutableListOf<List<String>>()
     private var installed = true
     private var packageEnabled = true
-    private var micBlocked = false
-    private var processRunning = true
-    private var failNext = false
-    private var disableStopsProcess = true
-    private var disableBlocksMic = true
+    private var serviceRunning = true
+    private var failDisable = false
+    private var stopServiceWorks = true
+    private var startServiceWorks = true
+
+    private val disableCmd = listOf("pm", "disable-user", "--user", "0", BydVoiceAssistant.PACKAGE)
+    private val stopCmd = listOf("am", "stopservice", "-n", BydVoiceAssistant.SERVICE)
+    private val enableCmd = listOf("pm", "enable", BydVoiceAssistant.PACKAGE)
+    private val startCmd = listOf("am", "start-foreground-service", "-n", BydVoiceAssistant.SERVICE)
 
     @Before fun reset() {
         calls.clear()
         installed = true
         packageEnabled = true
-        micBlocked = false
-        processRunning = true
-        failNext = false
-        disableStopsProcess = true
-        disableBlocksMic = true
+        serviceRunning = true
+        failDisable = false
+        stopServiceWorks = true
+        startServiceWorks = true
         BydVoiceAssistant.resetForTest { args, _ ->
             calls += args
             when {
@@ -30,46 +33,54 @@ class BydVoiceAssistantTest {
                     0 to if (installed) "package:${BydVoiceAssistant.PACKAGE}\n" else ""
                 args == listOf("pm", "list", "packages", "-d", BydVoiceAssistant.PACKAGE) ->
                     0 to if (installed && !packageEnabled) "package:${BydVoiceAssistant.PACKAGE}\n" else ""
-                args == listOf("cmd", "appops", "get", BydVoiceAssistant.PACKAGE, "RECORD_AUDIO") ->
-                    0 to if (micBlocked) "RECORD_AUDIO: ignore\n" else "RECORD_AUDIO: allow\n"
-                args == listOf("pidof", BydVoiceAssistant.PACKAGE) ->
-                    if (processRunning) 0 to "4321\n" else 1 to ""
-                args == listOf("dumpsys", "package", BydVoiceAssistant.PACKAGE) ->
-                    0 to "Service ${BydVoiceAssistant.PACKAGE}/.NeuVoiceService\n${BydVoiceAssistant.PACKAGE}/.SpeechService\n"
-                args == listOf("pm", "enable", BydVoiceAssistant.PACKAGE) -> {
-                    packageEnabled = true
-                    processRunning = true
-                    0 to "Package ${BydVoiceAssistant.PACKAGE} new state: enabled"
-                }
-                args.take(5) == listOf("pm", "disable-user", "--user", "0", BydVoiceAssistant.PACKAGE) ||
-                    (args.getOrNull(0) == "pm" && args.getOrNull(1) == "disable-user" && args.last().startsWith(BydVoiceAssistant.PACKAGE)) -> {
-                    if (failNext) 1 to "Error: java.lang.SecurityException"
+                args == listOf("dumpsys", "activity", "services", BydVoiceAssistant.PACKAGE) ->
+                    0 to dumpsysServices()
+                args == disableCmd -> {
+                    if (failDisable) 1 to "Error: java.lang.SecurityException"
                     else {
-                        if (args.last() == BydVoiceAssistant.PACKAGE) packageEnabled = false
-                        0 to "Package ${args.last()} new state: disabled-user"
+                        // Live DiLink: disable-user flips the flag and leaves NeuVoiceService running.
+                        packageEnabled = false
+                        0 to "Package ${BydVoiceAssistant.PACKAGE} new state: disabled-user"
                     }
                 }
-                args == listOf("cmd", "appops", "set", BydVoiceAssistant.PACKAGE, "RECORD_AUDIO", "ignore") -> {
-                    if (disableBlocksMic) micBlocked = true
-                    0 to ""
+                args == stopCmd -> {
+                    val wasRunning = serviceRunning
+                    if (stopServiceWorks) serviceRunning = false
+                    when {
+                        !wasRunning -> 0 to "Service not stopped: was not running."
+                        !serviceRunning -> 0 to "Service stopped"
+                        else -> 0 to "Service stopped"
+                    }
                 }
-                args == listOf("cmd", "appops", "set", BydVoiceAssistant.PACKAGE, "RECORD_AUDIO", "allow") -> {
-                    micBlocked = false
-                    0 to ""
-                }
-                args.getOrNull(3) == "RECORD_AUDIO_HOTWORD" -> 1 to "Unknown operation string: RECORD_AUDIO_HOTWORD"
-                args == listOf("am", "force-stop", BydVoiceAssistant.PACKAGE) -> {
-                    if (disableStopsProcess) processRunning = false
-                    0 to ""
-                }
-                args.getOrNull(0) == "pm" && args.getOrNull(1) == "enable" -> {
+                args == enableCmd -> {
+                    // Live DiLink: enable alone does not restart NeuVoiceService.
                     packageEnabled = true
-                    0 to "enabled"
+                    0 to "Package ${BydVoiceAssistant.PACKAGE} new state: enabled"
+                }
+                args == startCmd -> {
+                    if (startServiceWorks && packageEnabled) serviceRunning = true
+                    if (serviceRunning) 0 to "Starting service: Intent { cmp=${BydVoiceAssistant.SERVICE} }"
+                    else 1 to "Error: Not found; no service started."
                 }
                 else -> 1 to "unexpected ${args.joinToString(" ")}"
             }
         }
     }
+
+    private fun dumpsysServices(): String =
+        if (serviceRunning) {
+            """
+            ACTIVITY MANAGER SERVICES (dumpsys activity services)
+              * ServiceRecord{a1b2c3d u0 ${BydVoiceAssistant.SERVICE}}
+                intent={cmp=${BydVoiceAssistant.SERVICE}}
+                packageName=${BydVoiceAssistant.PACKAGE}
+            """.trimIndent() + "\n"
+        } else {
+            "No services match: ${BydVoiceAssistant.PACKAGE}\n"
+        }
+
+    private fun actionCalls(): List<List<String>> =
+        calls.filter { it == disableCmd || it == stopCmd || it == enableCmd || it == startCmd }
 
     @Test fun parseListedRequiresExactPackage() {
         assertTrue(BydVoiceAssistant.parseListed("package:com.byd.vrassistant\n"))
@@ -79,42 +90,42 @@ class BydVoiceAssistantTest {
         assertFalse(BydVoiceAssistant.parseListed("package:com.android.shell\n"))
     }
 
-    @Test fun parseAppOpAndPidAndComponents() {
-        assertEquals(true, BydVoiceAssistant.parseAppOpBlocked("RECORD_AUDIO: ignore"))
-        assertEquals(false, BydVoiceAssistant.parseAppOpBlocked("RECORD_AUDIO: allow"))
-        assertNull(BydVoiceAssistant.parseAppOpBlocked("Unknown operation string: RECORD_AUDIO"))
-        assertTrue(BydVoiceAssistant.parsePidRunning("4321\n"))
-        assertFalse(BydVoiceAssistant.parsePidRunning(""))
-        val comps = BydVoiceAssistant.parseComponents(
-            "Service com.byd.vrassistant/.NeuVoiceService\ncom.byd.vrassistant/.SpeechService\n",
+    @Test fun parseNeuVoiceServiceRecord() {
+        assertTrue(
+            BydVoiceAssistant.parseNeuVoiceRunning(
+                "  * ServiceRecord{a1b2c3d u0 com.byd.vrassistant/.NeuVoiceService}\n",
+            ),
         )
-        assertTrue(comps.any { it.contains("NeuVoiceService") })
-        assertTrue(comps.any { it.contains("SpeechService") })
+        assertFalse(BydVoiceAssistant.parseNeuVoiceRunning("No services match: com.byd.vrassistant\n"))
+        assertFalse(BydVoiceAssistant.parseNeuVoiceRunning(""))
+        assertFalse(
+            BydVoiceAssistant.parseNeuVoiceRunning(
+                "Service com.byd.vrassistant/.NeuVoiceService\n",
+            ),
+        )
     }
 
-    @Test fun honestStatusDoesNotTrustPackageFlagAlone() {
+    @Test fun statusOffOnlyWhenServiceAbsentAndPackageDisabled() {
         packageEnabled = false
-        micBlocked = false
-        processRunning = true
-        val partial = BydVoiceAssistant.refresh()
-        assertFalse(partial.enabled)
-        assertEquals("partial", partial.state)
-        assertTrue(partial.detail.contains("לא כבוי במלואו") || partial.processRunning)
+        serviceRunning = false
+        val off = BydVoiceAssistant.refresh()
+        assertTrue(off.installed)
+        assertFalse(off.enabled)
+        assertEquals("off", off.state)
+        assertTrue(off.detail.contains("כבוי"))
+        assertFalse(off.processRunning)
+    }
 
-        packageEnabled = true
-        micBlocked = true
-        processRunning = true
-        val silenced = BydVoiceAssistant.refresh()
-        assertFalse(silenced.enabled)
-        assertEquals("silenced", silenced.state)
-        assertTrue(silenced.detail.contains("מושתק") || silenced.detail.contains("מיקרופון"))
-
-        micBlocked = true
-        processRunning = false
+    @Test fun statusOnWhenServiceRunningEvenIfPackageDisabled() {
         packageEnabled = false
-        val stopped = BydVoiceAssistant.refresh()
-        assertFalse(stopped.enabled)
-        assertTrue(stopped.detail.contains("נעצר") || stopped.state == "stopped" || stopped.state == "silenced")
+        serviceRunning = true
+        val stillOn = BydVoiceAssistant.refresh()
+        assertTrue(stillOn.installed)
+        assertTrue(stillOn.enabled)
+        assertEquals("on", stillOn.state)
+        assertTrue(stillOn.processRunning)
+        assertTrue(stillOn.detail.contains("דולק"))
+        assertFalse(stillOn.detail.contains("כבוי"))
     }
 
     @Test fun statusReadsInstalledAndEnabled() {
@@ -122,8 +133,7 @@ class BydVoiceAssistantTest {
         assertTrue(on.installed)
         assertTrue(on.enabled)
         packageEnabled = false
-        micBlocked = true
-        processRunning = false
+        serviceRunning = false
         val off = BydVoiceAssistant.refresh()
         assertTrue(off.installed)
         assertFalse(off.enabled)
@@ -143,33 +153,43 @@ class BydVoiceAssistantTest {
         assertTrue(calls.size > n)
     }
 
-    @Test fun disableUsesAppOpsComponentsForceStopAndNeverUninstalls() {
+    @Test fun disableRunsDisableUserThenStopNeuVoiceService() {
         val r = BydVoiceAssistant.setEnabled(false)
         assertTrue(r.ok)
         assertTrue(r.installed)
         assertFalse(r.enabled)
-        assertTrue(calls.any { it == listOf("cmd", "appops", "set", BydVoiceAssistant.PACKAGE, "RECORD_AUDIO", "ignore") })
-        assertTrue(calls.any { it == listOf("pm", "disable-user", "--user", "0", BydVoiceAssistant.PACKAGE) })
-        assertTrue(calls.any { it == listOf("am", "force-stop", BydVoiceAssistant.PACKAGE) })
-        assertTrue(calls.any { it.getOrNull(1) == "disable-user" && it.last().contains("NeuVoiceService") })
+        assertEquals(listOf(disableCmd, stopCmd), actionCalls())
         assertFalse(calls.any { it.contains("uninstall") || it.contains("clear") })
-        val seq = BydVoiceAssistant.commands(false, listOf("com.byd.vrassistant/com.byd.vrassistant.NeuVoiceService"))
-        assertEquals(listOf("cmd", "appops", "set", BydVoiceAssistant.PACKAGE, "RECORD_AUDIO", "ignore"), seq.first())
-        assertEquals(listOf("am", "force-stop", BydVoiceAssistant.PACKAGE), seq.last())
-        val enable = BydVoiceAssistant.commands(true, listOf("com.byd.vrassistant/com.byd.vrassistant.NeuVoiceService"))
-        assertEquals(listOf("cmd", "appops", "set", BydVoiceAssistant.PACKAGE, "RECORD_AUDIO", "allow"), enable.first())
-        assertEquals(BydVoiceAssistant.command(true), enable.last())
+        assertFalse(calls.any { it.contains("force-stop") })
+        assertFalse(calls.any { it.contains("appops") || it.contains("RECORD_AUDIO") })
+        val seq = BydVoiceAssistant.commands(false)
+        assertEquals(disableCmd, seq[0])
+        assertEquals(stopCmd, seq[1])
+        assertEquals(2, seq.size)
     }
 
-    @Test fun enableReadsBackVerifiedState() {
+    @Test fun enableRunsPmEnableThenStartForegroundNeuVoiceService() {
         packageEnabled = false
-        micBlocked = true
-        processRunning = false
+        serviceRunning = false
         val r = BydVoiceAssistant.setEnabled(true)
         assertTrue(r.ok)
         assertTrue(r.enabled)
-        assertTrue(calls.any { it == listOf("cmd", "appops", "set", BydVoiceAssistant.PACKAGE, "RECORD_AUDIO", "allow") })
-        assertTrue(calls.any { it == listOf("pm", "enable", BydVoiceAssistant.PACKAGE) })
+        assertEquals(listOf(enableCmd, startCmd), actionCalls())
+        val seq = BydVoiceAssistant.commands(true)
+        assertEquals(enableCmd, seq[0])
+        assertEquals(startCmd, seq[1])
+        assertEquals(2, seq.size)
+        assertFalse(calls.any { it.contains("appops") || it.contains("RECORD_AUDIO") })
+    }
+
+    @Test fun disableDoesNotClaimOffIfNeuVoiceServiceStillRunning() {
+        stopServiceWorks = false
+        val r = BydVoiceAssistant.setEnabled(false)
+        assertFalse(r.ok)
+        assertTrue(r.enabled)
+        assertTrue(r.processRunning)
+        assertTrue(r.detail.contains("דולק") || r.error!!.contains("דולק") || r.error!!.contains("לא הצלחתי"))
+        assertEquals(listOf(disableCmd, stopCmd), actionCalls())
     }
 
     @Test fun missingPackageReturnsHebrewError() {
@@ -182,18 +202,17 @@ class BydVoiceAssistantTest {
     }
 
     @Test fun failedPmReturnsHebrewError() {
-        failNext = true
-        disableStopsProcess = false
-        disableBlocksMic = false
+        failDisable = true
+        stopServiceWorks = false
         val r = BydVoiceAssistant.setEnabled(false)
         assertFalse(r.ok)
-        assertTrue(r.error!!.contains("לא הצלחתי") || r.error!!.contains("לא כבוי") || r.detail.contains("לא כבוי"))
+        assertTrue(r.error!!.contains("לא הצלחתי") || r.detail.contains("דולק"))
     }
 
     @Test fun telegramCommandParsesOnOff() {
         assertTrue(BydVoiceAssistant.applyCommand("/vr").contains("דולק"))
         val off = BydVoiceAssistant.applyCommand("/vr off")
-        assertTrue(off.contains("כבוי") || off.contains("נעצר") || off.contains("מושתק") || off.contains("כובה"))
+        assertTrue(off.contains("כבוי") || off.contains("כובה"))
         assertFalse(BydVoiceAssistant.snapshot().enabled)
         assertTrue(BydVoiceAssistant.applyCommand("/vr on").contains("דולק") || BydVoiceAssistant.snapshot().enabled)
         assertTrue(BydVoiceAssistant.snapshot().enabled)
