@@ -41,6 +41,8 @@ class TelegramModule : Module, Notifier {
     private var offset = 0L
     @Volatile private var sent = 0
     @Volatile private var commandsFor = ""
+    @Volatile var alerts = AlertPrefs()
+        private set
 
     private val sink = object : TelegramSink {
         override fun sendText(chatId: Long, text: String, inline: JSONObject?) {
@@ -147,6 +149,11 @@ class TelegramModule : Module, Notifier {
         }
         override fun otaNeedsConfirm(): Boolean = false
         override fun vr(text: String) = com.shomer.core.vehicle.BydVoiceAssistant.applyCommand(text)
+        override fun alerts(text: String): String {
+            val (next, reply) = AlertPrefs.applyCommand(alerts, text)
+            if (next != alerts) setAlerts(next)
+            return reply
+        }
     }
 
     private lateinit var bot: TelegramBot
@@ -203,6 +210,13 @@ class TelegramModule : Module, Notifier {
 
     fun unlink() { token = ""; chat = 0L; linkCode = ""; commandsFor = ""; save() }
 
+    fun setAlerts(next: AlertPrefs) {
+        alerts = next
+        save()
+    }
+
+    fun setAlerts(body: JSONObject) = setAlerts(AlertPrefs.applyJson(alerts, body))
+
     /** ACC-OFF radio restore: drop the 60 s "no network" wait and retry now. */
     fun onNetworkChanged() {
         poller?.interrupt()
@@ -215,11 +229,22 @@ class TelegramModule : Module, Notifier {
 
     val state get() = JSONObject().put("configured", token.isNotEmpty()).put("linked", chat != 0L)
         .put("code", if (token.isNotEmpty() && chat == 0L) linkCode else "")
+        .put("notifyNotice", alerts.notifyNotice)
+        .put("notifyAlert", alerts.notifyAlert)
+        .put("notifyCritical", alerts.notifyCritical)
+        .put("criticalDwellMs", alerts.criticalDwellMs)
+        .put("alertPreset", alerts.preset())
 
     // ---------- sending ----------
 
-    override fun send(text: String, jpeg: ByteArray?) {
+    override fun send(text: String, jpeg: ByteArray?) = send(text, jpeg, null)
+
+    override fun send(text: String, jpeg: ByteArray?, severity: Severity?) {
         if (!ready) return
+        if (!NotificationGate.shouldTelegram(severity, alerts)) {
+            Log.i(TAG, "telegram: held back ${severity ?: "unclassified"} alert")
+            return
+        }
         sender.execute {
             try {
                 if (jpeg != null) sendPhotoNow(chat, text, jpeg)
@@ -377,11 +402,18 @@ class TelegramModule : Module, Notifier {
         token = p.getProperty("token", "")
         chat = p.getProperty("chat", "0").toLongOrNull() ?: 0L
         if (token.isNotEmpty() && chat == 0L) linkCode = p.getProperty("code", "").ifEmpty { newCode() }
+        alerts = AlertPrefs.from(p)
     }
 
     private fun save() {
         file.parentFile?.mkdirs()
-        file.writeText("token=$token\nchat=$chat\ncode=$linkCode\n")
+        file.writeText(buildString {
+            append("token=$token\nchat=$chat\ncode=$linkCode\n")
+            append("notify_notice=${alerts.notifyNotice}\n")
+            append("notify_alert=${alerts.notifyAlert}\n")
+            append("notify_critical=${alerts.notifyCritical}\n")
+            append("critical_dwell_ms=${alerts.criticalDwellMs}\n")
+        })
         file.setReadable(false, false); file.setReadable(true, true)
     }
 
