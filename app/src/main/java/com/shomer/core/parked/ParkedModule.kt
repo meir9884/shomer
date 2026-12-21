@@ -6,6 +6,8 @@ import com.shomer.core.Core
 import com.shomer.core.CrashRecovery
 import com.shomer.core.Log
 import com.shomer.core.Module
+import com.shomer.core.OutboundNet
+import com.shomer.core.PermissionBypassContext
 import com.shomer.core.ShellSettings
 import com.shomer.core.camera.BatteryKeeper
 import com.shomer.core.health.Level
@@ -57,6 +59,10 @@ class ParkedModule : Module {
     @Volatile private var railsOn = false
     @Volatile private var pokeOk = 0L
     @Volatile private var urlNullSince = 0L
+    @Volatile private var parkedSinceElapsed = 0L
+    @Volatile private var lastFullElapsed = -1L
+    @Volatile private var lastTransport = ""
+    @Volatile private var lastDiag = ""
     private var lastDoor: ParkAlert.Sample? = null
     private var lastDoorAlertAt = 0L
     private var holdStopTold = false
@@ -107,7 +113,8 @@ class ParkedModule : Module {
     private fun loop() {
         while (running) {
             try { tick() } catch (t: Throwable) { Log.w(TAG, "tick: ${t.message}") }
-            try { Thread.sleep(if (parked()) ParkHold.TICK_MS else TICK_MS) } catch (_: InterruptedException) {}
+            val elapsed = parkedElapsedMs()
+            try { Thread.sleep(AccOffRecovery.sleepMs(parked(), elapsed, TICK_MS)) } catch (_: InterruptedException) {}
         }
     }
 
@@ -119,7 +126,11 @@ class ParkedModule : Module {
             dataWanted = false
             wasParked = false
             parkTick = 0
+            parkedSinceElapsed = 0L
+            lastFullElapsed = -1L
+            lastTransport = ""
             urlNullSince = 0L
+            try { OutboundNet.applyProcessBind(wifiDead = false) } catch (_: Throwable) {}
             lastDoor = null
             holdStopTold = false
             wake.acquire()
@@ -134,8 +145,21 @@ class ParkedModule : Module {
         val stop = hardStop(volt, soc, minSoc)
         val holding = conf.hold && !stop
 
-        if (!wasParked) { parkTick = 0; onAccOff(radiosOk, holding) }
+        if (!wasParked) {
+            parkTick = 0
+            parkedSinceElapsed = android.os.SystemClock.elapsedRealtime()
+            lastFullElapsed = -1L
+            onAccOff(radiosOk, holding)
+        }
         wasParked = true
+        val elapsed = parkedElapsedMs()
+        val full = AccOffRecovery.shouldFullKeepAlive(elapsed, lastFullElapsed)
+        if (!full) {
+            if (holding) wake.acquireWifiLock()
+            if (radiosOk) fastRadioTick(radiosOk)
+            return
+        }
+        lastFullElapsed = elapsed
         val step = ParkHold.step(parkTick, holding)
         parkTick++
 
@@ -165,7 +189,9 @@ class ParkedModule : Module {
         if (step.radios) {
             wifiTick(radiosOk)
             cellTick(radiosOk)
-            nudgeTunnelIfNeeded(radioRestored = false)
+            fallbackIfWifiDead()
+            noteNetworkAndNudge(radioRestored = false)
+            logAccOffDiag()
         }
         if (step.net) {
             writeBeat(true)
@@ -233,6 +259,8 @@ class ParkedModule : Module {
     /** Immediate ACC-OFF path: wake the MCU, keep the AP alive, restore radios, then nudge the tunnel. */
     private fun onAccOff(radiosOk: Boolean, holding: Boolean) {
         Log.i(TAG, "ACC-OFF: ${if (holding) "holding the head unit awake" else "letting the car sleep"}")
+        // Core is UID 2000 / app_process: BYD force-stopping com.shomer.app must not take it down.
+        Log.i(TAG, "ACC-OFF: shomer.core independent of com.shomer.app uid=${android.os.Process.myUid()} pid=${android.os.Process.myPid()}")
         if (holding) {
             try { CarHal.mcuWake(); railsOn = CarHal.parkedRails(true) > 0 } catch (_: Throwable) {}
             wake.systemWakeUp()
@@ -244,17 +272,33 @@ class ParkedModule : Module {
             ShellSettings.run("settings", "put", "global", "mobile_data_always_on", "1")
         }
         if (radiosOk) {
-            if (conf.wifiKeepalive && !hotspotOn()) setWifi(true)
+            // BYD turns STA Wi-Fi off immediately at ACC-OFF; restore it before the 10 s tick.
+            if (conf.wifiKeepalive && !hotspotOn()) {
+                setWifi(true)
+                reconnectWifi()
+            }
             if (conf.cellKeepalive) {
                 dataWanted = true
                 setMobileData(true)
             }
         }
-        // Radios are mid-transition at ACC-OFF: wait, then nudge only if the share is down.
-        if (holding) {
-            try { Thread.sleep(ACC_OFF_SETTLE_MS) } catch (_: InterruptedException) {}
-            try { core.remote?.nudgeIfDown() } catch (_: Throwable) {}
-        }
+        logAccOffDiag()
+        try { core.remote?.nudgeIfDown() } catch (_: Throwable) {}
+        try { core.telegram?.onNetworkChanged() } catch (_: Throwable) {}
+    }
+
+    /** First 60 s after ACC-OFF: restore Wi-Fi / cellular without waiting for the 10 s keep-alive. */
+    private fun fastRadioTick(radiosOk: Boolean) {
+        wifiTick(radiosOk)
+        cellTick(radiosOk)
+        fallbackIfWifiDead()
+        noteNetworkAndNudge(radioRestored = false)
+        logAccOffDiag()
+    }
+
+    private fun parkedElapsedMs(): Long {
+        if (!wasParked || parkedSinceElapsed == 0L) return 0L
+        return (android.os.SystemClock.elapsedRealtime() - parkedSinceElapsed).coerceAtLeast(0L)
     }
 
     private fun hardStop(volt: Double?, soc: Double?, minSoc: Int): Boolean {
@@ -266,20 +310,77 @@ class ParkedModule : Module {
     private fun wifiTick(radiosOk: Boolean) {
         val up = wifiUp()
         val hot = hotspotOn()
-        when (ParkedNet.wifi(true, conf.wifiKeepalive, up, hot, radiosOk)) {
-            ParkedNet.Wifi.ENABLE -> {
+        val radioOn = AccOffRecovery.radioEnabled(wifiState())
+        when (AccOffRecovery.wifiAction(conf.wifiKeepalive, radioOn, up, hot, radiosOk)) {
+            AccOffRecovery.WifiAction.ENABLE -> {
                 setWifi(true)
                 lastWifi = "Wi-Fi הופעל מחדש"
                 Log.i(TAG, "parked wifi keepalive: enabling wifi")
-                nudgeTunnelIfNeeded(radioRestored = true)
+                noteNetworkAndNudge(radioRestored = true)
             }
-            ParkedNet.Wifi.NONE -> lastWifi = when {
+            AccOffRecovery.WifiAction.RECONNECT -> {
+                reconnectWifi()
+                lastWifi = "Wi-Fi מתחבר מחדש"
+                Log.i(TAG, "parked wifi keepalive: reconnect (radio on, STA down)")
+                noteNetworkAndNudge(radioRestored = true)
+            }
+            AccOffRecovery.WifiAction.NONE -> lastWifi = when {
                 !conf.wifiKeepalive -> "כבוי"
                 hot -> "מדולג: נקודת גישה פעילה"
                 !radiosOk -> "מדולג: עומס או סוללה"
                 up -> "Wi-Fi פעיל"
                 else -> "—"
             }
+        }
+    }
+
+    /**
+     * Parked away from the phone hotspot: STA may stay associated with no route/DNS and
+     * block cellular. Drop that association (radio stays on) so the default network can move.
+     */
+    private fun fallbackIfWifiDead() {
+        val ifaces = OutboundNet.defaultIfaces()
+        val associated = wifiUp()
+        val wifiRoute = AccOffRecovery.wifiHasDefaultRoute(ifaces)
+        val cellRoute = AccOffRecovery.cellHasDefaultRoute(ifaces)
+        val dnsOk = if (wifiRoute) OutboundNet.dnsOk() else true
+        if (AccOffRecovery.shouldDropDeadWifi(associated, wifiRoute, dnsOk, cellRoute)) {
+            Log.w(TAG, "ACC-OFF: Wi-Fi has no DNS/route, falling back to cellular")
+            disconnectWifiSta()
+            if (conf.cellKeepalive) setMobileData(true)
+            OutboundNet.applyProcessBind(wifiDead = true)
+            noteNetworkAndNudge(radioRestored = true)
+        } else if (!wifiRoute && cellRoute) {
+            OutboundNet.applyProcessBind(wifiDead = true)
+        } else if (wifiRoute && dnsOk) {
+            OutboundNet.applyProcessBind(wifiDead = false)
+        }
+    }
+
+    private fun noteNetworkAndNudge(radioRestored: Boolean) {
+        val transport = OutboundNet.transport()
+        val changed = lastTransport.isNotEmpty() && transport != lastTransport
+        if (changed) {
+            Log.i(TAG, "ACC-OFF: network transport $lastTransport → $transport")
+            try { core.telegram?.onNetworkChanged() } catch (_: Throwable) {}
+            try { core.remote?.onNetworkChanged() } catch (_: Throwable) {}
+        }
+        lastTransport = transport
+        nudgeTunnelIfNeeded(radioRestored = radioRestored || changed)
+    }
+
+    private fun logAccOffDiag() {
+        val line = AccOffRecovery.diagLine(
+            wifiLockHeld = wake.wifiLockHeld(),
+            transport = OutboundNet.transport(),
+            wifiRadio = AccOffRecovery.radioEnabled(wifiState()),
+            wifiAssociated = wifiUp(),
+            cellData = mobileDataOn(),
+            dnsOk = OutboundNet.dnsOk(),
+        )
+        if (line != lastDiag) {
+            lastDiag = line
+            Log.i(TAG, line)
         }
     }
 
@@ -365,7 +466,8 @@ class ParkedModule : Module {
 
     private fun wifiState(): Int = try {
         val ctx = CarContext.shell() ?: CarContext.get()
-        val wm = ctx?.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val wrapped = ctx?.let { PermissionBypassContext.wrap(it) }
+        val wm = wrapped?.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         wm?.wifiState ?: -1
     } catch (_: Throwable) { -1 }
 
@@ -383,6 +485,25 @@ class ParkedModule : Module {
 
     private fun setWifi(on: Boolean) {
         ShellSettings.run("svc", "wifi", if (on) "enable" else "disable")
+    }
+
+    private fun reconnectWifi() {
+        ShellSettings.run("svc", "wifi", "reconnect")
+        try {
+            val ctx = CarContext.shell() ?: CarContext.get() ?: return
+            val wm = PermissionBypassContext.wrap(ctx).getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            @Suppress("DEPRECATION")
+            wm?.reconnect()
+        } catch (_: Throwable) {}
+    }
+
+    private fun disconnectWifiSta() {
+        try {
+            val ctx = CarContext.shell() ?: CarContext.get() ?: return
+            val wm = PermissionBypassContext.wrap(ctx).getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            @Suppress("DEPRECATION")
+            wm?.disconnect()
+        } catch (_: Throwable) {}
     }
 
     private fun mobileDataOn(): Boolean = ShellSettings.getInt("global", "mobile_data", 0) == 1
@@ -431,6 +552,6 @@ class ParkedModule : Module {
         private const val TAG = "Parked"
         const val TICK_MS = 60_000L
         const val HARD_STOP = BatteryKeeper.HARD_STOP
-        const val ACC_OFF_SETTLE_MS = 3_000L
+        const val ACC_OFF_SETTLE_MS = 0L
     }
 }

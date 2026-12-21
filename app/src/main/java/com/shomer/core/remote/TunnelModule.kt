@@ -135,6 +135,17 @@ class TunnelModule : Module {
         }
     }
 
+    /**
+     * Default network moved (Wi-Fi ↔ cellular). A live share can stay bound to the dead
+     * interface, so tear it down and let the loop reconnect on the new route.
+     */
+    fun onNetworkChanged() {
+        if (!enabled) return
+        Log.i(TAG, "network changed: reconnecting tunnel")
+        stopProc()
+        thread?.interrupt()
+    }
+
     private fun nativeLib(name: String): File? = try {
         val dir = CarContext.get()?.packageManager?.getApplicationInfo("com.shomer.app", 0)?.nativeLibraryDir
         dir?.let { File(it, name) }?.takeIf { it.exists() }
@@ -153,6 +164,7 @@ class TunnelModule : Module {
         val official = cfBinary() ?: error("missing cloudflared")
         cfHome.mkdirs()
         CloudflaredDns.writeResolv(cfHome, CloudflaredDns.androidNameservers())
+        // Refresh resolv on each start so a Wi-Fi→cellular switch is not stuck on dead STA DNS.
         val bin = CloudflaredDns.prepareExecutable(official, cfHome)
         return ProcessBuilder(listOf(bin.path) + args).redirectErrorStream(true).directory(cfHome)
             .apply { CloudflaredDns.applyEnv(environment(), cfHome) }

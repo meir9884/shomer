@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import com.shomer.core.Log
+import com.shomer.core.PermissionBypassContext
 import com.shomer.core.vehicle.CarContext
 
 /**
@@ -110,22 +111,36 @@ internal class ParkWake {
     }
 
     @Synchronized fun acquireWifiLock() {
-        if (wifiLock?.isHeld == true) return
+        if (wifiLock?.isHeld == true) {
+            Log.i(TAG, "wifi lock held=true")
+            return
+        }
         try {
-            val ctx = CarContext.shell() ?: CarContext.get() ?: return
-            val wm = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-                ?: ctx.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-                ?: return
+            val raw = CarContext.shell() ?: CarContext.get()
+            if (raw == null) {
+                Log.w(TAG, "wifi lock held=false (no context)")
+                return
+            }
+            // Shell createPackageContext can return applicationContext=null; never call through that.
+            val ctx = lockContext(raw)
+            val wm = ctx.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                ?: (ctx.applicationContext ?: ctx).getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            if (wm == null) {
+                Log.w(TAG, "wifi lock held=false (no WifiManager)")
+                return
+            }
             @Suppress("DEPRECATION")
             val wl = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, WIFI_TAG)
             wl.setReferenceCounted(false)
             wl.acquire()
             wifiLock = wl
-            Log.i(TAG, "wifi lock held")
+            Log.i(TAG, "wifi lock held=${wl.isHeld}")
         } catch (t: Throwable) {
-            Log.w(TAG, "wifi lock: ${t.message}")
+            Log.w(TAG, "wifi lock held=false: ${t.message}")
         }
     }
+
+    fun wifiLockHeld(): Boolean = wifiLock?.isHeld == true
 
     @Synchronized fun releaseWifiLock() {
         try {
@@ -233,5 +248,8 @@ internal class ParkWake {
 
         /** ACC-ON must always light the cabin display, even if we think it is already on. */
         fun restoreBacklightOnAccOn(): Boolean = true
+
+        /** `(applicationContext ?: this)` wrapped so a null app context cannot NPE WifiManager. */
+        fun lockContext(ctx: Context): Context = PermissionBypassContext.wrap(ctx)
     }
 }
