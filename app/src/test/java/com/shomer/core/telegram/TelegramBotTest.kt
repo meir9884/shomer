@@ -69,7 +69,7 @@ class TelegramBotTest {
         val arr = JSONArray(TelegramUi.myCommandsPayload())
         val names = (0 until arr.length()).map { arr.getJSONObject(it).getString("command") }
         assertEquals(
-            listOf("menu", "status", "photo", "location", "lock", "unlock", "sentry", "link", "power_on", "power_off", "update"),
+            listOf("menu", "status", "photo", "location", "lock", "unlock", "sentry", "link", "power_on", "power_off", "find", "update"),
             names,
         )
         for (i in 0 until arr.length()) {

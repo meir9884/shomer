@@ -19,6 +19,15 @@
             android:background="@drawable/chip" android:textColor="@color/ink" android:textSize="14sp" android:text="@string/set_pin" />
     </LinearLayout>
 
+    <LinearLayout android:id="@+id/otaBanner" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="14dp" android:orientation="horizontal" android:gravity="center_vertical"
+        android:background="@drawable/box_tip" android:padding="14dp" android:visibility="gone">
+        <TextView android:id="@+id/otaBannerText" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:textColor="@color/tip" android:textSize="15sp" android:fontFamily="@font/heebo_medium" android:text="יש עדכון ל-Shomer" />
+        <Button android:id="@+id/otaBannerGo" style="@style/Btn" android:layout_width="wrap_content" android:layout_height="48dp"
+            android:background="@drawable/btn_primary" android:textColor="#061018" android:text="עדכון בלחיצה" />
+    </LinearLayout>
+
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp"
         android:baselineAligned="false">
 
@@ -49,6 +58,30 @@
                 </LinearLayout>
             </LinearLayout>
 
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp">
+                <Button android:id="@+id/start" style="@style/Btn" android:layout_width="0dp" android:layout_weight="1"
+                    android:background="@drawable/btn_primary" android:textColor="#061018" android:fontFamily="@font/heebo_bold" android:text="@string/start" android:layout_marginEnd="10dp" />
+                <Button android:id="@+id/stop" style="@style/Btn" android:layout_width="0dp" android:layout_weight="1"
+                    android:background="@drawable/btn_danger" android:textColor="@color/danger" android:fontFamily="@font/heebo_bold" android:text="@string/stop" />
+            </LinearLayout>
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:orientation="vertical">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+                    <TextView android:id="@+id/cardCore" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                        android:background="@drawable/glass" android:padding="12dp" android:layout_marginEnd="8dp" android:text="ליבה\n—" android:textColor="@color/ink" android:textSize="13sp" />
+                    <TextView android:id="@+id/cardRec" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                        android:background="@drawable/glass" android:padding="12dp" android:text="הקלטה\n—" android:textColor="@color/ink" android:textSize="13sp" />
+                </LinearLayout>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp">
+                    <TextView android:id="@+id/cardPark" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                        android:background="@drawable/glass" android:padding="12dp" android:layout_marginEnd="8dp" android:text="חניה 24/7\n—" android:textColor="@color/ink" android:textSize="13sp" />
+                    <TextView android:id="@+id/cardLink" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                        android:background="@drawable/glass" android:padding="12dp" android:text="מנהרה · טלגרם\n—" android:textColor="@color/ink" android:textSize="13sp" />
+                </LinearLayout>
+                <TextView android:id="@+id/cardBatt" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+                    android:background="@drawable/glass" android:padding="12dp" android:text="סוללה · חום\n—" android:textColor="@color/ink" android:textSize="13sp" />
+            </LinearLayout>
+
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" style="@style/Glass">
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="עדכון גרסה" style="@style/CardTitle" />
                 <TextView android:id="@+id/otaNow" android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -61,7 +94,7 @@
                 <TextView android:id="@+id/otaStatus" android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:layout_marginTop="6dp" android:text="מוכן לבדיקה" style="@style/Label" />
                 <Button android:id="@+id/otaAction" style="@style/Btn" android:layout_width="match_parent" android:layout_marginTop="10dp"
-                    android:background="@drawable/btn_primary" android:textColor="#FFFFFF" android:fontFamily="@font/heebo_bold" android:text="בדוק עדכון" />
+                    android:background="@drawable/btn_primary" android:textColor="#061018" android:fontFamily="@font/heebo_bold" android:text="בדוק עדכון" />
                 <Button android:id="@+id/checkUpdate" style="@style/Btn" android:layout_width="match_parent" android:layout_marginTop="8dp"
                     android:background="@drawable/btn_plain" android:textColor="@color/ink" android:text="התקנת קובץ שהועלה מהטלפון" />
                 <Button android:id="@+id/otaToken" style="@style/Btn" android:layout_width="match_parent" android:layout_marginTop="4dp"
@@ -71,7 +104,7 @@
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" style="@style/Glass">
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/actions" style="@style/Label" />
                 <Button android:id="@+id/save" style="@style/Btn" android:layout_width="match_parent" android:layout_marginTop="10dp"
-                    android:background="@drawable/btn_primary" android:textColor="#FFFFFF" android:fontFamily="@font/heebo_bold" android:text="@string/save_clip" />
+                    android:background="@drawable/btn_primary" android:textColor="#061018" android:fontFamily="@font/heebo_bold" android:text="@string/save_clip" />
                 <LinearLayout android:layout_width="match_parent" android:layout_height="56dp" android:layout_marginTop="8dp" android:gravity="center_vertical">
                     <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="@string/mic" style="@style/Body" />
                     <Switch android:id="@+id/mic" android:layout_width="wrap_content" android:layout_height="wrap_content" style="@style/SwitchBig" />
@@ -92,12 +125,6 @@
                     android:layout_marginTop="6dp" android:textSize="15sp" android:lineSpacingExtra="8dp" android:text="—" />
             </LinearLayout>
 
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp">
-                <Button android:id="@+id/start" style="@style/Btn" android:layout_width="0dp" android:layout_weight="1"
-                    android:background="@drawable/btn_plain" android:textColor="@color/ink" android:text="@string/start" android:layout_marginEnd="10dp" />
-                <Button android:id="@+id/stop" style="@style/Btn" android:layout_width="0dp" android:layout_weight="1"
-                    android:background="@drawable/btn_danger" android:textColor="@color/danger" android:text="@string/stop" />
-            </LinearLayout>
             <TextView android:id="@+id/hint" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:layout_marginTop="12dp" android:textSize="12sp" android:textColor="@color/faint" android:gravity="center" />
         </LinearLayout>

@@ -295,6 +295,6 @@ class OtaManager : Module {
 
     companion object {
         private const val TAG = "Ota"
-        const val CURRENT_CODE = 26
+        const val CURRENT_CODE = 31
     }
 }

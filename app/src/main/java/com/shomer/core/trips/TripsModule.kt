@@ -42,6 +42,8 @@ class TripsModule : Module {
     private val unsub = mutableListOf<() -> Unit>()
 
     private var trip: JSONObject? = null
+    @Volatile var chargingNow = false
+        private set
     private var tripMax = 0
     private var tripSpeedSum = 0L
     private var tripSpeedN = 0
@@ -91,18 +93,23 @@ class TripsModule : Module {
         // ---- trips
         if (trip == null && v.power.on && v.gear != Gear.P && v.gear != Gear.UNKNOWN && !s.odometerKm.isNaN()) {
             trip = JSONObject().put("start", now).put("odo0", s.odometerKm).put("soc0", s.socPct.orNull()).put("fuel0", s.fuelPct.takeIf { it >= 0 })
-                .also { o -> fix?.let { o.put("lat0", it.lat).put("lon0", it.lon) } }
+                .put("path", org.json.JSONArray())
+                .also { o -> fix?.let { o.put("lat0", it.lat).put("lon0", it.lon); TripPath.append(o.getJSONArray("path"), it.lat, it.lon) } }
             tripMax = 0; tripSpeedSum = 0; tripSpeedN = 0
             Log.i(TAG, "trip started at ${s.odometerKm} km")
         }
         val t = trip
+        if (t != null) {
+            val path = t.optJSONArray("path") ?: org.json.JSONArray().also { t.put("path", it) }
+            fix?.let { TripPath.append(path, it.lat, it.lon) }
+        }
         if (t != null && !v.power.on) {
             trip = null
             val km = if (s.odometerKm.isNaN()) 0.0 else s.odometerKm - t.getDouble("odo0")
             if (km >= 0.2) {
                 t.put("end", now).put("km", round1(km)).put("soc1", s.socPct.orNull()).put("fuel1", s.fuelPct.takeIf { it >= 0 })
                     .put("maxKmh", tripMax).put("avgKmh", if (tripSpeedN > 0) (tripSpeedSum / tripSpeedN).toInt() else 0)
-                fix?.let { t.put("lat1", it.lat).put("lon1", it.lon) }
+                fix?.let { t.put("lat1", it.lat).put("lon1", it.lon); t.optJSONArray("path")?.let { p -> TripPath.append(p, it.lat, it.lon) } }
                 append(tripsFile, t)
                 core.emit("trip_end")
                 Log.i(TAG, "trip saved: ${round1(km)} km")
@@ -128,6 +135,7 @@ class TripsModule : Module {
             }
         } else charge?.let { finishCharge(it, now) }
         if (!soc.isNaN()) lastSoc = soc
+        chargingNow = charge != null
 
         detail = buildString {
             if (!s.socPct.isNaN()) append("סוללה ${s.socPct.toInt()}%")

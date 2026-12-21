@@ -1,26 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- clean-glass-ui tokens -->
-    <color name="bg">#F3F5F8</color>
-    <color name="bg_top">#E9EEF5</color>
-    <color name="bg_bottom">#F7F8FA</color>
-    <color name="card">#FFFFFF</color>
-    <color name="surface">#E6FFFFFF</color>
-    <color name="ink">#111827</color>
-    <color name="muted">#6B7280</color>
-    <color name="faint">#9CA3AF</color>
-    <color name="line">#14111827</color>
-    <color name="accent">#0B6BCB</color>
-    <color name="accent_soft">#EAF2FC</color>
-    <color name="seg_bg">#0D111827</color>
-    <color name="switch_off">#D1D5DB</color>
+    <!-- dark automotive tokens for the DiLink landscape screen -->
+    <color name="bg">#07090D</color>
+    <color name="bg_top">#0B1018</color>
+    <color name="bg_bottom">#07090D</color>
+    <color name="card">#121826</color>
+    <color name="surface">#C7121826</color>
+    <color name="ink">#EEF3FB</color>
+    <color name="muted">#93A0B5</color>
+    <color name="faint">#6D7A8F</color>
+    <color name="line">#14FFFFFF</color>
+    <color name="accent">#5EB0FF</color>
+    <color name="accent_soft">#245EB0FF</color>
+    <color name="seg_bg">#14FFFFFF</color>
+    <color name="switch_off">#3A4558</color>
     <color name="on_ink_muted">#B3FFFFFF</color>
-    <color name="danger">#991B1B</color>
-    <color name="danger_bg">#FDECEC</color>
-    <color name="warn">#8A4B00</color>
-    <color name="warn_bg">#FFF6E8</color>
-    <color name="tip">#1E3A8A</color>
-    <color name="tip_bg">#EEF6FF</color>
-    <color name="ok">#166534</color>
-    <color name="ok_bg">#EAF7EE</color>
+    <color name="danger">#FFB4B4</color>
+    <color name="danger_bg">#33FF6B6B</color>
+    <color name="warn">#FFD789</color>
+    <color name="warn_bg">#33F5B942</color>
+    <color name="tip">#CFE6FF</color>
+    <color name="tip_bg">#245EB0FF</color>
+    <color name="ok">#3DD68C</color>
+    <color name="ok_bg">#223DD68C</color>
 </resources>

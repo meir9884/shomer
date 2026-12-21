@@ -74,9 +74,15 @@ test("access poll does not need document.activeElement to keep toggles", () => {
   assert.match(app, /accessBox'\)\.addEventListener\('change'/);
 });
 
+test("dashboard no longer loads MapLibre from a CDN", () => {
+  const html = readFileSync(new URL("../app/src/main/assets/web/index.html", import.meta.url), "utf8");
+  assert.doesNotMatch(html, /maplibre|unpkg/);
+  assert.match(app, /paintHero/);
+});
+
 test("OTA install stays available without a Park-only prompt", () => {
   assert.match(app, /להוריד ולהתקין את העדכון עכשיו/);
   assert.doesNotMatch(app, /יותקן בחניה ב־P/);
   assert.doesNotMatch(app, /בודק את מצב החניה/);
-  assert.match(app, /\$\('otaInstall'\)\.disabled = busy \|\| !o\.newer/);
+  assert.match(app, /otaInstall'\)\.disabled = busy \|\| !o\.newer/);
 });

@@ -238,6 +238,8 @@ class WebModule : Module {
 
             r.path == "/api/status" -> Response.json(status(core).toString())
 
+            r.path == "/api/vehicle" -> Response.json(vehicle(core).toString(), headers = mapOf("Cache-Control" to "no-store"))
+
             r.path == "/api/location" && r.method == "POST" -> {
                 if (!auth.isAppCall(r)) return Response.error(403, "מיקום מהאפליקציה בלבד")
                 val b = jsonBody(r)
@@ -599,7 +601,22 @@ class WebModule : Module {
             .put("location", core.location.value?.let { JSONObject().put("lat", it.lat).put("lon", it.lon).put("acc", it.accuracyM).put("at", it.at) })
             .put("car", core.stats.value.let { st -> JSONObject().put("soc", if (st.socPct.isNaN()) null else st.socPct)
                 .put("evRange", st.evRangeKm).put("fuel", st.fuelPct).put("odo", if (st.odometerKm.isNaN()) null else st.odometerKm)
-                .put("volt12", if (st.volt12.isNaN()) null else st.volt12).put("tyres", JSONArray(st.tyres)) })
+                .put("volt12", if (st.volt12.isNaN()) null else st.volt12).put("tyres", JSONArray(st.tyres))
+                .put("charging", core.trips?.chargingNow == true) })
+            .put("body", vehicle(core))
+            .put("parked", core.parked?.let { JSONObject().put("hold", it.conf.hold).put("holdState", it.lastHold) })
+    }
+
+    /** Live body + telemetry. Missing HAL answers stay omitted — never placeholder numbers. */
+    private fun vehicle(core: Core): JSONObject {
+        val v = core.vehicle.value
+        val doors = (1..4).map { com.shomer.core.vehicle.CarHal.doorOpen(it) }
+        val locked = com.shomer.core.vehicle.CarHal.driverDoor()?.let { it == 2 }
+        return com.shomer.core.vehicle.VehicleSnapshot.json(
+            v.power, v.gear, v.speedKmh, doors,
+            com.shomer.core.vehicle.CarHal.trunkOpen(),
+            locked, core.stats.value, core.trips?.chargingNow == true,
+        )
     }
 
     private fun asset(core: Core, path: String): Response {
@@ -636,7 +653,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.24.0"
+        const val VERSION = "0.25.0"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

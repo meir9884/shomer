@@ -23,8 +23,11 @@ class Library(private val base: File) {
     private fun clips(dir: File, prefix: String): JSONArray {
         val a = JSONArray()
         dir.listFiles { f -> f.name.endsWith(".mp4") }.orEmpty().sortedByDescending { it.name }.forEach { f ->
-            a.put(JSONObject().put("id", prefix + f.name).put("size", f.length()).put("t", f.lastModified())
-                .put("parked", f.name.contains("_p")).put("data", File(f.path.removeSuffix(".mp4") + ".jsonl").exists()))
+            val data = File(f.path.removeSuffix(".mp4") + ".jsonl")
+            val clip = JSONObject().put("id", prefix + f.name).put("size", f.length()).put("t", f.lastModified())
+                .put("parked", f.name.contains("_p")).put("data", data.exists())
+            durationS(data)?.let { clip.put("dur", it) }
+            a.put(clip)
         }
         return a
     }
@@ -50,6 +53,14 @@ class Library(private val base: File) {
         val f = file(id) ?: return false
         File(f.path.removeSuffix(".mp4") + ".jsonl").delete()
         return f.delete()
+    }
+
+    /** Seconds of recorded telemetry (one JSON line per second). Null when the sidecar is missing. */
+    private fun durationS(data: File): Int? {
+        if (!data.isFile || data.length() !in 1..400_000) return null
+        return try {
+            data.useLines { lines -> lines.count { it.isNotBlank() } }.takeIf { it > 0 }
+        } catch (_: Throwable) { null }
     }
 
     companion object {

@@ -19,6 +19,8 @@ window.Live = (() => {
   function status(t) {
     const el = document.getElementById("liveAt");
     if (el) el.textContent = t;
+    const q = document.getElementById("liveQuality");
+    if (q) q.textContent = usingSnap ? "תמונות" : gotFrame ? "וידאו חי" : "מתחבר";
   }
 
   function mediaCtor() {
@@ -299,6 +301,28 @@ window.Live = (() => {
   };
   document.getElementById("liveDewarp").oninput = () => { layout(); paint(); };
   document.getElementById("liveZoom").oninput = () => { layout(); paint(); };
+  const recon = document.getElementById("liveReconnect");
+  if (recon) recon.onclick = () => { if (opened) open(); };
+  const full = document.getElementById("liveFull");
+  if (full) full.onclick = () => {
+    const stage = document.querySelector(".live-stage");
+    if (!stage) return;
+    if (document.fullscreenElement) document.exitFullscreen?.();
+    else stage.requestFullscreen?.();
+  };
+  const snapBtn = document.getElementById("liveSnap");
+  if (snapBtn) snapBtn.onclick = async () => {
+    try {
+      const r = await fetch("/api/snapshot");
+      if (!r.ok) return;
+      const blob = await r.blob();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "Shomer_live.jpg";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    } catch (e) {}
+  };
 
   return { open, close };
 })();

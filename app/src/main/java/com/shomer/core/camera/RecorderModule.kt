@@ -303,9 +303,12 @@ class RecorderModule : Module, RecorderControl {
         applyHold(s)
         core.emit("impact")
         Log.i(TAG, "sentry: bump ${"%.1f".format(g)} m/s²")
-        lastAlertAt = SystemClock.elapsedRealtime()
+        val now = SystemClock.elapsedRealtime()
         val when_ = SimpleDateFormat("HH:mm", Locale.US).format(Date())
-        snapshot { jpg -> core.notifier?.send("💥 מכה ברכב · $when_ · עוצמה ${"%.1f".format(g)}", jpg) }
+        if (now - lastAlertAt > IMPACT_ALERT_GAP_MS) {
+            lastAlertAt = now
+            snapshot { jpg -> core.notifier?.send("💥 מכה ברכב · $when_ · עוצמה ${"%.1f".format(g)}", jpg) }
+        }
     }
 
     private fun stopMotion(s: Session?) {
@@ -834,6 +837,7 @@ class RecorderModule : Module, RecorderControl {
     companion object {
         private const val PROBE_MS = 333L
         private const val ALERT_GAP_MS = 120_000L
+        private const val IMPACT_ALERT_GAP_MS = 60_000L
         private const val SNAP_W = 1280
         private const val SNAP_H = 960
         private const val TAG = "Recorder"
