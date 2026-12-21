@@ -55,8 +55,8 @@ android {
         // 29 = the head unit's Android 10. The privileged work runs in the core process
         // (shell UID), so the app itself needs no old-target tricks.
         targetSdk = 29
-        versionCode = 37
-        versionName = "0.25.6"
+        versionCode = 38
+        versionName = "0.25.7"
     }
 
     // Fixed signing key (GitHub secret) so every build updates in place.
@@ -102,6 +102,7 @@ dependencies {
     // Minimal ADB client: the app connects to the head unit's own adbd to start the core process.
     implementation("dev.mobile:dadb:1.2.10")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.mockito:mockito-core:5.14.2")
     // Real org.json on the unit-test classpath: android.jar stubs would hide 401 bodies.
     testImplementation("org.json:json:20240303")
 }
