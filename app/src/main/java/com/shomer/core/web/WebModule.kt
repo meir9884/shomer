@@ -459,16 +459,28 @@ class WebModule : Module {
                 Response.json(a.snapshot().toString())
             }
 
+            r.path == "/api/access/bluetooth" && r.method == "POST" -> {
+                val a = core.access ?: return Response.error(409, "מודול הגישה לא פעיל")
+                val ok = a.enableBluetooth()
+                Response.json(a.snapshot().put("ok", ok).toString())
+            }
+
             r.path == "/api/access" && r.method == "POST" -> {
                 val a = core.access ?: return Response.error(409, "מודול הגישה לא פעיל")
                 val b = jsonBody(r)
+                if (b.optBoolean("enableBluetooth") || b.optBoolean("bluetooth")) a.enableBluetooth()
                 when (b.optString("calibrate")) {
                     "near", "away" -> if (!a.calibrate(b.optString("calibrate"))) return Response.error(409, "אין עדיין מדידת אות מהטלפון")
                     else -> {}
                 }
                 if (b.optBoolean("safeZoneHere") && !a.setSafeZoneHere()) return Response.error(409, "אין מיקום ידוע של הרכב")
-                if (!b.has("calibrate") && !b.optBoolean("safeZoneHere")) a.apply(b)
-                else if (b.has("near") || b.has("phones") || b.has("autoLock")) a.apply(b)
+                val touch = b.has("autoLock") || b.has("autoUnlock") || b.has("near") || b.has("away") ||
+                    b.has("keyLock") || b.has("keyUnlock") || b.has("safeZoneEnabled") ||
+                    b.has("addPhone") || b.has("removePhone") || b.has("togglePhone") || b.has("savedPhones") ||
+                    b.has("keepBluetoothParked") || b.has("approachMirrors") || b.has("leaveMirrors")
+                if (touch) a.apply(b)
+                else if (!b.has("calibrate") && !b.optBoolean("safeZoneHere") &&
+                    !b.optBoolean("enableBluetooth") && !b.optBoolean("bluetooth")) a.apply(b)
                 Response.json(a.snapshot().put("ok", true).toString())
             }
 
@@ -738,7 +750,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.25.5"
+        const val VERSION = "0.25.6"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

@@ -200,9 +200,21 @@
         </div>
         <p id="powerFeedback" class="sec" role="status" aria-live="polite">טרם בוצעה בדיקה</p>
       </details>
-      <details class="adv" id="accessBox"><summary>נעילה ופתיחה לפי קרבת הטלפון</summary>
-        <h3 style="margin-top:8px">טלפונים</h3>
-        <div id="aPhones" class="phone-list"><p class="sec">טוען רשימת טלפונים…</p></div>
+      <details class="adv" id="accessBox"><summary>נעילה ופתיחה לפי קרבת הטלפון והשלט</summary>
+        <div id="aBtBanner" class="bt-banner" hidden>
+          <p>הבלוטות׳ של הרכב כבוי כרגע</p>
+          <button class="btn" type="button" id="aBtOn">הדלק בלוטות׳</button>
+        </div>
+        <label class="row"><span>שמור בלוטות׳ דולק בחניה</span><input type="checkbox" class="sw" id="aKeepBt"></label>
+        <h3 style="margin-top:8px">טלפונים שמורים</h3>
+        <div id="aSaved" class="phone-list"><p class="sec">טוען טלפונים שמורים…</p></div>
+        <h3 style="margin-top:8px">הוסף טלפון מצומד</h3>
+        <div class="row add-phone">
+          <select id="aAddSel" aria-label="הוסף טלפון מצומד"><option value="">בחרו טלפון מצומד</option></select>
+          <button class="btn" type="button" id="aAddBtn">הוסף</button>
+          <button class="btn" type="button" id="aRefreshPhones">רענון</button>
+        </div>
+        <p class="sec" id="aPairedHint" hidden></p>
         <label class="row"><span>לנעול כשאני מתרחק</span><input type="checkbox" class="sw" id="aLock"></label>
         <label class="row"><span>לפתוח כשאני מתקרב</span><input type="checkbox" class="sw" id="aUnlock"></label>
         <h3 style="margin-top:8px">לפי שלט המפתח</h3>
@@ -241,8 +253,10 @@
         <label class="row"><span>סגירת חלונות</span><input type="checkbox" class="sw" id="lvWin"></label>
         <label class="row"><span>הפעלת Sentry</span><input type="checkbox" class="sw" id="lvSen"></label>
         <label class="row"><span>התראה בטלגרם</span><input type="checkbox" class="sw" id="lvTg"></label>
+        <div class="row" style="margin-top:12px"><h3>יומן פתיחה ונעילה (טלפון ושלט)</h3><button class="chip" type="button" id="aLogRefresh">רענון</button></div>
+        <ul class="list live-access" id="aLog"><li class="muted">אין עדיין רשומות</li></ul>
         <button class="btn" id="aSave" type="button" style="width:100%;margin-top:8px">שמירה</button>
-        <p class="foot">הטלפונים צריכים להיות מחוברים לרכב בבלוטות׳ (כמו לשיחות). נעילה ופתיחה רק כשהרכב כבוי, ב-P ובעמידה. כיול עובד גם כשהרכב דולק וגם כשהנעילה האוטומטית כבויה. נעילת התרחקות מחכה שכל הטלפונים שנבחרו יתרחקו.</p>
+        <p class="foot">הטלפונים צריכים להיות מחוברים לרכב בבלוטות׳ (כמו לשיחות). נעילה ופתיחה רק כשהרכב כבוי, ב-P ובעמידה. כיול עובד גם כשהרכב דולק וגם כשהנעילה האוטומטית כבויה. נעילת התרחקות מחכה שכל הטלפונים השמורים והפעילים יתרחקו.</p>
       </details>
       <div class="row"><h3>הכנה ליציאה</h3><button class="chip" type="button" id="climRefresh">רענון מצב</button></div>
       <p class="sec" id="climState" role="status">ממתין לנתוני מיזוג</p>
@@ -399,7 +413,7 @@
     </div>
 
     <details class="panel glass" id="updateCard">
-      <summary>עדכון Shomer · העלאת קובץ · <b dir="ltr">0.25.5</b></summary>
+      <summary>עדכון Shomer · העלאת קובץ · <b dir="ltr">0.25.6</b></summary>
       <p class="sec">בחרו קובץ APK שחולץ מההורדה של GitHub. השאירו את הדף פתוח. לבדיקת החתימה והמשך ההתקנה לחצו על ״התקנת קובץ שהועלה מהטלפון״ במסך הרכב. בלי טוקן GitHub.</p>
       <input type="file" id="apkFile" aria-label="קובץ עדכון" accept=".apk,application/vnd.android.package-archive">
       <progress id="apkProgress" max="100" value="0" hidden></progress>
