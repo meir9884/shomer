@@ -100,7 +100,9 @@ object CoreMain {
 
         core.host.startAll(safeMode)
         try { LocationGrant.apply(force = true) } catch (t: Throwable) { Log.w(TAG, "location grant: ${t.message}") }
-        try { com.shomer.core.parked.BydWhitelist.apply() } catch (t: Throwable) { Log.w(TAG, "byd whitelist: ${t.message}") }
+        Thread({
+            try { com.shomer.core.parked.BydWhitelist.apply() } catch (t: Throwable) { Log.w(TAG, "byd whitelist: ${t.message}") }
+        }, "byd-whitelist").apply { isDaemon = true; start() }
         Looper.loop()
     }
 

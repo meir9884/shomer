@@ -39,9 +39,16 @@ APP_UID=$(pm list packages -U com.shomer.app | sed -n 's/.*uid://p')
 R=/data/local/tmp/shomer; T=$(cat $R/state/token 2>/dev/null)
 pm grant com.shomer.app android.permission.RECORD_AUDIO; appops set com.shomer.app SYSTEM_ALERT_WINDOW allow
 [ -n "$T" ] && curl -s -m 5 -X POST -H "x-shomer-token: $T" -d "{}" http://127.0.0.1:8080/api/prepare-update >/dev/null
+date > $R/state/updating
+if [ -f $R/state/watchdog.pid ]; then W=$(cat $R/state/watchdog.pid); [ -n "$W" ] && kill $W 2>/dev/null; rm -f $R/state/watchdog.pid; fi
 for i in $(seq 1 15); do pidof shomer.core >/dev/null || break; sleep 1; done
 P=$(pidof shomer.core) && kill $P && sleep 2
 [ -f $R/state/stopped ] && { echo "core was stopped by the user — left stopped"; exit 0; }
-APK=$(pm path com.shomer.app | cut -d: -f2); LIBS=$(dirname $APK)/lib/arm64; rm -f $R/state/updating
-CLASSPATH=/system/framework/bmmcamera.jar:$APK nohup taskset 0f nice -n 10 app_process -Djava.library.path=$LIBS:/system/lib64:/vendor/lib64 /system/bin --nice-name=shomer.core com.shomer.core.CoreMain $R >> $R/logs/stdout.log 2>&1 &
-sleep 8; echo core=$(pidof shomer.core)'
+rm -f $R/state/updating'
+if adb -s "$D" shell '[ -f /data/local/tmp/shomer/state/stopped ]'; then
+    echo "core was stopped by the user — left stopped"
+    exit 0
+fi
+# Same watchdog the app starts: relaunches shomer.core if vold kills it after ACC-OFF.
+adb -s "$D" push "$(dirname "$0")/watchdog.sh" /data/local/tmp/shomer/watchdog.sh
+adb -s "$D" shell 'chmod 755 /data/local/tmp/shomer/watchdog.sh; nohup sh /data/local/tmp/shomer/watchdog.sh >/dev/null 2>&1 & sleep 8; echo core=$(pidof shomer.core)'

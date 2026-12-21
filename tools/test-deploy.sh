@@ -6,10 +6,15 @@ adb() {
     case "${1:-}:${3:-}" in
         connect:) return 0 ;;
         -s:install) echo installed ;;
+        -s:push) return 0 ;;
         -s:shell)
             if [[ "$4" == *"/api/power/check"* ]]; then
                 echo "$sample"
                 return "$failure"
+            fi
+            # stopped-flag probe after install: empty = not stopped
+            if [[ "$4" == *"/state/stopped"* ]]; then
+                return 1
             fi
             ;;
         *) return 1 ;;

@@ -380,6 +380,7 @@ class WebModule : Module {
             r.path == "/api/parked" && r.method == "GET" -> {
                 val p = core.parked ?: return Response.error(409, "לא פעיל")
                 Response.json(JSONObject().put("hold", p.conf.hold).put("holdState", p.lastHold).put("wifiKeepalive", p.conf.wifiKeepalive).put("cellKeepalive", p.conf.cellKeepalive)
+                    .put("keepUsbPower", p.conf.keepUsbPower)
                     .put("wifi", p.lastWifi).put("cell", p.lastCell).put("probe", p.lastProbe).toString())
             }
 
@@ -390,6 +391,7 @@ class WebModule : Module {
                     wifiKeepalive = b.optBoolean("wifiKeepalive", p.conf.wifiKeepalive),
                     cellKeepalive = b.optBoolean("cellKeepalive", p.conf.cellKeepalive),
                     hold = b.optBoolean("hold", p.conf.hold),
+                    keepUsbPower = b.optBoolean("keepUsbPower", p.conf.keepUsbPower),
                 ))
                 Response.json("{\"ok\":true}")
             }
@@ -552,9 +554,11 @@ class WebModule : Module {
                 val id = r.query["f"] ?: ""
                 if (r.path == "/api/videodata") {
                     val f = Library(base).file(id, ".jsonl") ?: return Response.error(404, "אין נתונים")
+                    if (sdHeldWhileParked(core, f)) return Response.error(409, "כרטיס ה-SD לא זמין בחניה")
                     return Response(200, "application/x-ndjson", f.readBytes().let { if (it.size > 2_000_000) it.copyOf(2_000_000) else it })
                 }
                 val f = Library(base).file(id) ?: return Response.error(404, "לא נמצא")
+                if (sdHeldWhileParked(core, f)) return Response.error(409, "כרטיס ה-SD לא זמין בחניה")
                 Videos.response(f, id, r.header("range"), Videos.wantsDownload(r.query))
             }
 
@@ -705,6 +709,13 @@ class WebModule : Module {
 
     private fun jsonBody(r: Request) = try { JSONObject(r.bodyText) } catch (_: Exception) { JSONObject() }
 
+    /** Video downloads hold a RandomAccessFile; never keep that FD on the SD card while parked. */
+    private fun sdHeldWhileParked(core: Core, f: java.io.File): Boolean {
+        val p = core.vehicle.value.power
+        val parked = p == com.shomer.core.vehicle.Power.OFF || p == com.shomer.core.vehicle.Power.ACCESSORY
+        return parked && com.shomer.core.camera.Storage.isExternalSd(f.path)
+    }
+
     /** Runs after the response is sent. */
     private fun later(block: () -> Unit) {
         Thread({ Thread.sleep(300); block() }, "web-later").apply { isDaemon = true; start() }
@@ -713,7 +724,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.25.3"
+        const val VERSION = "0.25.4"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

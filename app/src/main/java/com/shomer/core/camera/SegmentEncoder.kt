@@ -38,12 +38,11 @@ class SegmentEncoder(
     private var videoFormat: MediaFormat? = null
     private var audioFmt: MediaFormat? = null
     private var muxer: MediaMuxer? = null
+    private val open = OpenSegment()
     private var videoTrack = -1
     private var audioTrack = -1
     private var fileStartUs = 0L
     private var lastAudioUs = -1L
-    private var file: File? = null
-    private var frames = 0
     private var idleAfterEnd = 0
 
     /**
@@ -67,8 +66,7 @@ class SegmentEncoder(
 
     @Volatile var totalFrames = 0L
         private set
-    @Volatile var currentFile: File? = null
-        private set
+    val currentFile: File? get() = open.currentFile
     @Volatile var currentHasAudio = false
         private set
 
@@ -120,6 +118,16 @@ class SegmentEncoder(
     fun finish() {
         ending = true
         try { codec.signalEndOfInputStream() } catch (_: Throwable) {}
+    }
+
+    /**
+     * ACC-OFF: flush and close the active MP4 on the caller thread, right now.
+     * Waiting for the next video frame leaves an SD file open long enough for vold to kill us.
+     */
+    @Synchronized
+    fun closeSegmentNow() {
+        closeFile()
+        rotateAsked = false
     }
 
     // ---------- audio, from the audio thread ----------
@@ -201,7 +209,7 @@ class SegmentEncoder(
             for (smp in ring) {
                 bi.set(0, smp.data.size, smp.us, smp.flags)
                 muxer?.writeSampleData(videoTrack, ByteBuffer.wrap(smp.data), bi)
-                frames++; totalFrames++
+                open.frames++; totalFrames++
             }
             ring.clear()
         }
@@ -212,7 +220,7 @@ class SegmentEncoder(
             openFile(info.presentationTimeUs)
         }
         muxer?.writeSampleData(videoTrack, buf, info) ?: return
-        frames++
+        open.frames++
         totalFrames++
     }
 
@@ -243,24 +251,26 @@ class SegmentEncoder(
         } else -1
         m.start()
         muxer = m
-        file = f
-        currentFile = f
+        open.opened(
+            object : OpenSegment.Muxer {
+                override fun stop() { m.stop() }
+                override fun release() { m.release() }
+            },
+            f,
+            audioTrack >= 0,
+        )
         currentHasAudio = audioTrack >= 0
         fileStartUs = startUs
         lastAudioUs = -1
-        frames = 0
     }
 
     private fun closeFile() {
-        val m = muxer ?: return
         muxer = null
-        val f = file
-        try { m.stop() } catch (t: Throwable) { Log.w(TAG, "closing ${f?.name} failed", t) }
-        try { m.release() } catch (_: Throwable) {}
-        if (f != null) {
-            if (frames == 0) f.delete() else onClosed(f, frames)
-        }
-        file = null
+        open.close(
+            onClosed = onClosed,
+            onStopFail = { f, t -> Log.w(TAG, "closing ${f?.name} failed", t) },
+        )
+        currentHasAudio = false
     }
 
     private fun csd(fmt: MediaFormat?): ByteArray {

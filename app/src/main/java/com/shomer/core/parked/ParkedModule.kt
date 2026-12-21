@@ -32,7 +32,13 @@ class ParkedModule : Module {
     override val id = "parked"
 
     /** [hold]: keep Shomer (and the head unit) awake while the car is off — Sentry, proximity, Telegram, remote. */
-    data class Conf(val wifiKeepalive: Boolean = true, val cellKeepalive: Boolean = true, val hold: Boolean = true)
+    data class Conf(
+        val wifiKeepalive: Boolean = true,
+        val cellKeepalive: Boolean = true,
+        val hold: Boolean = true,
+        /** Re-assert the USB/SD rail while parked (OverDrive keepUsbPower). Default on. */
+        val keepUsbPower: Boolean = true,
+    )
 
     private lateinit var core: Core
     private lateinit var confFile: File
@@ -66,6 +72,13 @@ class ParkedModule : Module {
     private var lastDoor: ParkAlert.Sample? = null
     private var lastDoorAlertAt = 0L
     private var holdStopTold = false
+    private val radioBurstsDone = mutableSetOf<Long>()
+    @Volatile private var sdWasPresent = false
+    @Volatile private var sdWasUnmounted = false
+    @Volatile private var usbBackoff = 0
+    @Volatile private var lastUsbRecoverElapsed = -1L
+    @Volatile private var lastUsbPeriodicElapsed = -1L
+    @Volatile private var sdSeenWhileOn = false
 
     override fun start(core: Core) {
         this.core = core
@@ -74,6 +87,7 @@ class ParkedModule : Module {
         conf = load()
         core.parked = this
         running = true
+        applyWhitelistAsync()
         wake.acquire()
         unobserve = core.vehicle.observe { v ->
             val parked = v.power == Power.OFF || v.power == Power.ACCESSORY
@@ -100,14 +114,18 @@ class ParkedModule : Module {
 
     fun save(c: Conf) {
         conf = c
-        OwnerFiles.atomicWrite(confFile, "wifi=${c.wifiKeepalive}\ncell=${c.cellKeepalive}\nhold=${c.hold}\n")
+        OwnerFiles.atomicWrite(confFile, "wifi=${c.wifiKeepalive}\ncell=${c.cellKeepalive}\nhold=${c.hold}\nusb=${c.keepUsbPower}\n")
         thread?.interrupt()
     }
 
     private fun load(): Conf {
         val p = Properties().apply { try { confFile.inputStream().use { load(it) } } catch (_: Throwable) {} }
-        return Conf(p.getProperty("wifi")?.toBoolean() ?: true, p.getProperty("cell")?.toBoolean() ?: true,
-            p.getProperty("hold")?.toBoolean() ?: true)
+        return Conf(
+            p.getProperty("wifi")?.toBoolean() ?: true,
+            p.getProperty("cell")?.toBoolean() ?: true,
+            p.getProperty("hold")?.toBoolean() ?: true,
+            p.getProperty("usb")?.toBoolean() ?: true,
+        )
     }
 
     private fun loop() {
@@ -121,6 +139,7 @@ class ParkedModule : Module {
     private fun tick() {
         val parked = parked()
         if (!parked) {
+            if (sdMounted() || sdExist().equals("true", ignoreCase = true)) sdSeenWhileOn = true
             if (wasParked) onAccOn()
             writeBeat(false)
             dataWanted = false
@@ -133,6 +152,8 @@ class ParkedModule : Module {
             try { OutboundNet.applyProcessBind(wifiDead = false) } catch (_: Throwable) {}
             lastDoor = null
             holdStopTold = false
+            radioBurstsDone.clear()
+            resetUsbKeep()
             wake.acquire()
             return
         }
@@ -153,6 +174,7 @@ class ParkedModule : Module {
         }
         wasParked = true
         val elapsed = parkedElapsedMs()
+        maybeRadioBursts(elapsed, radiosOk)
         val full = AccOffRecovery.shouldFullKeepAlive(elapsed, lastFullElapsed)
         if (!full) {
             if (holding) wake.acquireWifiLock()
@@ -170,7 +192,7 @@ class ParkedModule : Module {
             if (step.poke) wake.setBacklight(false)
             if (step.isp) CarHal.ispVote()
             if (step.cycle) keepAwakeCycle("8 min")
-            sdTick()
+            usbTick()
             lastHold = "ער בחניה · ${parkTick * ParkHold.TICK_MS / 60_000} דק׳"
         } else {
             // Battery stop or user choice: hand everything back and let the car sleep normally.
@@ -213,27 +235,71 @@ class ParkedModule : Module {
         if (!ok) ShellSettings.run("svc", "bluetooth", "enable")
     }
 
-    @Volatile private var sdBackoff = 3L
-    @Volatile private var sdLastTry = -100L
     /**
-     * The SD card's power rail often drops at switch-off (sys.byd.isSDExist=false). Like OverDrive: when the card is
-     * gone, re-wake the controller and the rails, backing off 30 s → 1 → 2 → 4 → 8 min; reset when it is back.
+     * USB/SD rail: BYD drops it ~5 s after ACC-OFF. After 30 s, if the card was present and is now
+     * unmounted, re-wake the MCU and re-assert the rails (backoff 30 s → 8 min). Also every 8 min.
+     * Parked clips stay on internal storage (Fix #1); migrate only when the volume is healthy again.
      */
-    private fun sdTick() {
-        if (parkTick < 3) return
-        val sd = ShellSettings.run("getprop", "sys.byd.isSDExist")?.trim()
-        if (sd != "false") { sdBackoff = 3; return }
-        if (parkTick - sdLastTry < sdBackoff) return
-        sdLastTry = parkTick
-        sdBackoff = (sdBackoff * 2).coerceAtMost(ParkHold.MCU_EVERY.toLong())
-        Log.i(TAG, "parked: SD card is gone, re-waking the controller and rails")
-        keepAwakeCycle("SD rail")
+    private fun usbTick() {
+        val exist = sdExist()
+        val mounted = sdMounted()
+        val elapsed = parkedElapsedMs()
+        if (KeepUsb.sdHealthy(exist, mounted)) {
+            if (sdWasUnmounted) {
+                Log.i(TAG, "parked: SD card is back, moving parked files")
+                try { core.recorder?.migrateParkedIfReady() } catch (_: Throwable) {}
+            }
+            sdWasUnmounted = false
+            usbBackoff = 0
+            lastUsbRecoverElapsed = -1L
+        } else if (KeepUsb.sdUnmounted(exist, mounted)) {
+            sdWasUnmounted = true
+        }
+        if (KeepUsb.shouldRecover(conf.keepUsbPower, sdWasPresent, KeepUsb.sdUnmounted(exist, mounted),
+                elapsed, lastUsbRecoverElapsed, usbBackoff)) {
+            lastUsbRecoverElapsed = elapsed
+            usbBackoff = KeepUsb.nextBackoffIndex(usbBackoff)
+            Log.i(TAG, "parked: SD/USB rail down, re-waking controller and rails (backoff ${KeepUsb.backoffMs(usbBackoff)}ms)")
+            keepAwakeCycle("SD rail")
+        }
+        if (KeepUsb.shouldPeriodic(conf.keepUsbPower, elapsed, lastUsbPeriodicElapsed)) {
+            lastUsbPeriodicElapsed = elapsed
+            keepAwakeCycle("USB 8 min")
+        }
+    }
+
+    private fun sdExist(): String? = ShellSettings.run("getprop", "sys.byd.isSDExist")?.trim()
+
+    private fun sdMounted(): Boolean {
+        val cards = java.io.File("/storage").listFiles { f ->
+            f.isDirectory && f.name.matches(Regex("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}"))
+        }.orEmpty()
+        return cards.any { it.isDirectory && it.canRead() }
+    }
+
+    private fun snapshotSdAtPark() {
+        val exist = sdExist()
+        val mounted = sdMounted()
+        val configured = mounted || exist.equals("true", ignoreCase = true)
+        sdWasPresent = sdSeenWhileOn || KeepUsb.sdWasPresent(exist, mounted, configured)
+        sdWasUnmounted = KeepUsb.sdUnmounted(exist, mounted)
+        usbBackoff = 0
+        lastUsbRecoverElapsed = -1L
+        lastUsbPeriodicElapsed = -1L
+    }
+
+    private fun resetUsbKeep() {
+        sdWasPresent = false
+        sdWasUnmounted = false
+        usbBackoff = 0
+        lastUsbRecoverElapsed = -1L
+        lastUsbPeriodicElapsed = -1L
     }
 
     /** OverDrive's 8-min DiLink 3.0 AP keep-awake: MCU, rails, wakeUp, backlight stays dark. */
     private fun keepAwakeCycle(why: String) {
-        try { CarHal.mcuWake() } catch (_: Throwable) {}
-        try { railsOn = CarHal.parkedRails(true) > 0 || railsOn } catch (_: Throwable) {}
+        try { CarHal.wakeController() } catch (_: Throwable) {}
+        try { railsOn = CarHal.setParkedRails(true) > 0 || railsOn } catch (_: Throwable) {}
         wake.systemWakeUp()
         wake.setBacklight(false)
         Log.i(TAG, "parked keep-awake cycle ($why)")
@@ -258,6 +324,7 @@ class ParkedModule : Module {
 
     /** Immediate ACC-OFF path: wake the MCU, keep the AP alive, restore radios, then nudge the tunnel. */
     private fun onAccOff(radiosOk: Boolean, holding: Boolean) {
+        snapshotSdAtPark()
         Log.i(TAG, "ACC-OFF: ${if (holding) "holding the head unit awake" else "letting the car sleep"}")
         // Core is UID 2000 / app_process: BYD force-stopping com.shomer.app must not take it down.
         Log.i(TAG, "ACC-OFF: shomer.core independent of com.shomer.app uid=${android.os.Process.myUid()} pid=${android.os.Process.myPid()}")
@@ -266,25 +333,45 @@ class ParkedModule : Module {
             wake.systemWakeUp()
             wake.setBacklight(false)
             wake.acquireWifiLock()
-            try { BydWhitelist.apply() } catch (t: Throwable) { Log.w(TAG, "whitelist: ${t.message}") }
             // Wi-Fi never sleeps with the screen off (OverDrive applies the same setting).
             ShellSettings.run("settings", "put", "global", "wifi_sleep_policy", "2")
-            ShellSettings.run("settings", "put", "global", "mobile_data_always_on", "1")
         }
-        if (radiosOk) {
-            // BYD turns STA Wi-Fi off immediately at ACC-OFF; restore it before the 10 s tick.
-            if (conf.wifiKeepalive && !hotspotOn()) {
-                setWifi(true)
-                reconnectWifi()
-            }
-            if (conf.cellKeepalive) {
-                dataWanted = true
-                setMobileData(true)
-            }
-        }
+        AccOffPath.enter(
+            startWhitelistAsync = { if (holding) applyWhitelistAsync() },
+            restoreRadios = { restoreRadiosNow(radiosOk) },
+        )
+        radioBurstsDone += 0L
         logAccOffDiag()
         try { core.remote?.nudgeIfDown() } catch (_: Throwable) {}
         try { core.telegram?.onNetworkChanged() } catch (_: Throwable) {}
+    }
+
+    /** BYD HAL drops STA Wi-Fi ~1 s after ACC-OFF; bring radios back without waiting on whitelist. */
+    private fun restoreRadiosNow(radiosOk: Boolean) {
+        if (!radiosOk) return
+        ShellSettings.run("settings", "put", "global", "mobile_data_always_on", "1")
+        if (conf.wifiKeepalive && !hotspotOn()) {
+            setWifi(true)
+            reconnectWifi()
+        }
+        if (conf.cellKeepalive) {
+            dataWanted = true
+            setMobileData(true)
+        }
+    }
+
+    private fun maybeRadioBursts(elapsed: Long, radiosOk: Boolean) {
+        val due = AccOffPath.dueBursts(elapsed, radioBurstsDone)
+        if (due.isEmpty()) return
+        radioBurstsDone += due
+        Log.i(TAG, "ACC-OFF: radio keepalive at ${due.joinToString()}ms")
+        restoreRadiosNow(radiosOk)
+    }
+
+    private fun applyWhitelistAsync() {
+        Thread({
+            try { BydWhitelist.apply() } catch (t: Throwable) { Log.w(TAG, "whitelist: ${t.message}") }
+        }, "byd-whitelist").apply { isDaemon = true; start() }
     }
 
     /** First 60 s after ACC-OFF: restore Wi-Fi / cellular without waiting for the 10 s keep-alive. */
