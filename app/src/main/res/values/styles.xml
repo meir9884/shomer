@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Shomer" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Shomer" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@drawable/bg_app</item>
         <item name="android:colorAccent">@color/accent</item>
         <item name="android:statusBarColor">@color/bg_top</item>
-        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightStatusBar">false</item>
         <item name="android:fontFamily">@font/heebo</item>
         <item name="android:textColor">@color/ink</item>
     </style>

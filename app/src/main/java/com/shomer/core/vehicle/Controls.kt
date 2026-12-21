@@ -22,6 +22,7 @@ class Controls(private val core: Core) {
     private val climateBusy = java.util.concurrent.atomic.AtomicBoolean()
     private val devices = java.util.concurrent.ConcurrentHashMap<String, Any>()
     @Volatile private var lastPowerOnAt = 0L
+    @Volatile private var lastFindAt = 0L
 
     private fun device(cls: String): Any? = devices[cls] ?: run {
         try {
@@ -181,8 +182,8 @@ class Controls(private val core: Core) {
                 }
                 "lock" -> confirmLock()
                 "unlock" -> confirmUnlock()
-                "flash" -> if (CarHal.key(CarHal.KEY_FLASH)) Result(true, "האורות מהבהבים") else Result(false, "הרכב לא קיבל את הפקודה")
-                "find" -> if (CarHal.key(CarHal.KEY_FIND)) Result(true, "הרכב צופר ומהבהב") else Result(false, "הרכב לא קיבל את הפקודה")
+                "flash" -> findOrFlash(CarHal.KEY_FLASH, "האורות מהבהבים")
+                "find" -> findOrFlash(CarHal.KEY_FIND, "הרכב צופר ומהבהב")
                 "power_on" -> remotePower(wantOn = true)
                 "power_off" -> remotePower(wantOn = false)
                 else -> Result(false, "פעולה לא מוכרת")
@@ -191,6 +192,14 @@ class Controls(private val core: Core) {
             Log.w(TAG, "control $action failed: ${t.message}")
             Result(false, "שגיאה: ${t.message?.take(40)}")
         }
+    }
+
+    private fun findOrFlash(code: Int, okMsg: String): Result {
+        val now = System.currentTimeMillis()
+        if (FindGuard.blocked(lastFindAt, now)) return Result(false, "המתינו כמה שניות לפני איתור נוסף")
+        if (!CarHal.key(code)) return Result(false, "הרכב לא קיבל את הפקודה")
+        lastFindAt = now
+        return Result(true, okMsg)
     }
 
     private fun confirmLock(): Result {

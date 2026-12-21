@@ -3,19 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#e9eef5">
+<meta name="theme-color" content="#07090d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Shomer</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg">
 <link rel="apple-touch-icon" href="/icon.svg">
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
 <main>
   <header>
     <img src="/icon.svg" alt="" width="40" height="40">
-    <div class="ht"><h1>Shomer</h1><p class="muted" id="sub">מתחבר לרכב…</p></div>
+    <div class="ht"><h1>Shomer</h1><p class="muted" id="sub">מתחבר לרכב…</p>
+      <div class="pills"><span class="pill" id="linkPill">מתחבר</span><span class="pill num" id="socPill" hidden></span><span class="pill num" id="verPill" hidden></span></div>
+    </div>
     <button class="icon-btn glass" id="logout" type="button" aria-label="יציאה" hidden>
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
     </button>
@@ -33,6 +36,10 @@
   </section>
 
   <section id="app" hidden>
+    <div class="ota-banner" id="otaBanner" hidden>
+      <div><b id="otaBannerTitle">יש עדכון ל-Shomer</b><p class="sec" id="otaBannerNote"></p></div>
+      <button class="primary slim" type="button" id="otaBannerGo">עדכון בלחיצה</button>
+    </div>
     <div class="seg tabs" id="tabs">
       <button type="button" data-tab="home" aria-pressed="true">בית</button>
       <button type="button" data-tab="lib" aria-pressed="false">הקלטות</button>
@@ -41,10 +48,13 @@
     </div>
 
     <div id="tab-lib" hidden>
-      <div class="seg" id="libKind">
-        <button type="button" data-k="events" aria-pressed="true">אירועים</button>
-        <button type="button" data-k="saved" aria-pressed="false">שמורים</button>
-        <button type="button" data-k="days" aria-pressed="false">כל ההקלטות</button>
+      <div class="chips" id="libKind">
+        <button class="chip" type="button" data-k="all" aria-pressed="false">הכל</button>
+        <button class="chip" type="button" data-k="events" aria-pressed="true">אירועים</button>
+        <button class="chip" type="button" data-k="park" aria-pressed="false">חניה</button>
+        <button class="chip" type="button" data-k="drive" aria-pressed="false">נסיעות</button>
+        <button class="chip" type="button" data-k="saved" aria-pressed="false">שמורים</button>
+        <button class="chip" type="button" data-k="days" aria-pressed="false">לפי יום</button>
       </div>
       <div class="panel glass" style="margin-top:12px"><ul class="list clips" id="clips"><li class="muted">טוען…</li></ul></div>
     </div>
@@ -60,7 +70,16 @@
       </div>
       <div class="panel glass">
         <h3>איפה הרכב</h3>
-        <div id="map" class="map"></div>
+        <div id="map" class="map loc-card">
+          <div class="fresh" id="locFresh">אין תיקון</div>
+          <p class="num" id="locCoord">—</p>
+        </div>
+        <div class="grid2 loc-btns">
+          <a class="btn" id="locWaze" target="_blank" rel="noopener noreferrer">Waze</a>
+          <a class="btn" id="locGmaps" target="_blank" rel="noopener noreferrer">Google Maps</a>
+          <a class="btn" id="locAmaps" target="_blank" rel="noopener noreferrer">Apple Maps</a>
+          <button class="btn" id="locCopy" type="button">העתקת מיקום</button>
+        </div>
         <p class="foot" id="mapAt"></p>
       </div>
       <div class="panel glass">
@@ -86,7 +105,7 @@
         <h2>מבט חי</h2>
         <p class="sec">אותה הקלטה של הרכב, בלי קידוד נוסף. יישור עין-דג וזום רצים בטלפון.</p>
         <div class="seg" id="liveCams">
-          <button type="button" data-c="all" aria-pressed="true">הכול</button>
+          <button type="button" data-c="all" aria-pressed="true">משולב</button>
           <button type="button" data-c="front">קדמית</button>
           <button type="button" data-c="rear">אחורית</button>
           <button type="button" data-c="left">שמאל</button>
@@ -99,11 +118,50 @@
         </div>
         <div class="row"><span>זום</span><input type="range" id="liveZoom" min="100" max="250" value="100" dir="ltr"></div>
         <div class="row"><span>יישור עין-דג</span><input type="range" id="liveDewarp" min="0" max="100" value="0" dir="ltr"></div>
+        <div class="live-tools">
+          <span class="pill" id="liveQuality">ממתין</span>
+          <button class="btn" type="button" id="liveSnap">שמירת תמונה</button>
+          <button class="btn" type="button" id="liveFull">מסך מלא</button>
+          <button class="btn" type="button" id="liveReconnect">חיבור מחדש</button>
+        </div>
         <p class="foot" id="liveAt"></p>
       </div>
     </div>
 
     <div id="tab-home">
+    <div class="hero glass" id="hero">
+      <div class="hero-top">
+        <span class="pill" id="gearPill">—</span>
+        <span class="pill" id="lockBadge">נעילה לא ידועה</span>
+        <span class="pill" id="hvPill" hidden></span>
+      </div>
+      <svg class="car-svg" id="carSvg" viewBox="0 0 220 360" role="img" aria-label="BYD Seal U מלמעלה">
+        <defs>
+          <linearGradient id="bodyPaint" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#2a3344"/><stop offset="1" stop-color="#151b26"/>
+          </linearGradient>
+        </defs>
+        <ellipse class="climate-glow" id="climateGlow" cx="110" cy="188" rx="78" ry="118" />
+        <path class="car-body" d="M62 38c8-18 88-18 96 0l14 46c8 28 10 70 8 118 0 28-4 62-12 92-6 22-28 34-58 34s-52-12-58-34c-8-30-12-64-12-92-2-48 0-90 8-118z"/>
+        <path class="car-glass" d="M78 78h64l8 28H70z"/>
+        <path class="car-glass rear" d="M74 248h72l-6 28H80z"/>
+        <rect class="door" id="doorFL" x="48" y="108" width="18" height="52" rx="4"/>
+        <rect class="door" id="doorFR" x="154" y="108" width="18" height="52" rx="4"/>
+        <rect class="door" id="doorRL" x="48" y="172" width="18" height="52" rx="4"/>
+        <rect class="door" id="doorRR" x="154" y="172" width="18" height="52" rx="4"/>
+        <rect class="trunk" id="trunkMark" x="86" y="292" width="48" height="16" rx="4"/>
+        <circle class="lamp" id="lampL" cx="78" cy="52" r="6"/>
+        <circle class="lamp" id="lampR" cx="142" cy="52" r="6"/>
+      </svg>
+      <p class="hero-state" id="heroState">ממתין לרכב</p>
+    </div>
+    <div class="telemetry glass" id="telemetry">
+      <div class="soc-ring" id="socRing" hidden>
+        <svg viewBox="0 0 84 84"><circle class="trk" cx="42" cy="42" r="34"/><circle class="val" id="socArc" cx="42" cy="42" r="34"/></svg>
+        <b class="num" id="socTxt">—</b>
+      </div>
+      <div class="tel-grid" id="telGrid"></div>
+    </div>
     <div class="me" id="me">
       <span class="lbl">מצב</span>
       <div class="big" id="state">—</div>
@@ -189,8 +247,8 @@
       <div class="row"><h3>הכנה ליציאה</h3><button class="chip" type="button" id="climRefresh">רענון מצב</button></div>
       <p class="sec" id="climState" role="status">ממתין לנתוני מיזוג</p>
       <div class="prep" id="prep">
-        <button type="button" data-mode="1">קירור<small>19° · מאוורר 5</small></button>
-        <button type="button" data-mode="2">שקט<small>22° · מאוורר 2</small></button>
+        <button type="button" data-mode="1">קירור מהיר<small>19° · מאוורר 5</small></button>
+        <button type="button" data-mode="2">נוחות<small>22° · מאוורר 2</small></button>
         <button type="button" data-mode="3">חימום<small>25° · מאוורר 3</small></button>
       </div>
       <p class="sec" id="prepFeedback" role="status">המצבים זמינים כשהרכב דולק ועומד ב־P</p>
@@ -206,6 +264,7 @@
         <span>טמפרטורה</span>
         <div class="stepper"><button class="icon-btn" id="tMinus" type="button" aria-label="פחות">−</button><b class="num" id="tVal">22°</b><button class="icon-btn" id="tPlus" type="button" aria-label="יותר">+</button></div>
       </div>
+      <input type="range" id="tSlider" min="17" max="33" value="22" dir="ltr" aria-label="טמפרטורה">
       <div class="row col"><span>עוצמת מאוורר</span>
         <div id="fanLevels" class="seg" dir="ltr"><button type="button" aria-pressed="false">1</button><button type="button" aria-pressed="false">2</button><button type="button" aria-pressed="false">3</button><button type="button" aria-pressed="false">4</button><button type="button" aria-pressed="false">5</button><button type="button" aria-pressed="false">6</button><button type="button" aria-pressed="false">7</button></div>
       </div>
@@ -330,7 +389,7 @@
     </div>
 
     <details class="panel glass" id="updateCard">
-      <summary>עדכון Shomer · העלאת קובץ · <b dir="ltr">0.22.1</b></summary>
+      <summary>עדכון Shomer · העלאת קובץ · <b dir="ltr">0.25.0</b></summary>
       <p class="sec">בחרו קובץ APK שחולץ מההורדה של GitHub. השאירו את הדף פתוח. לבדיקת החתימה והמשך ההתקנה לחצו על ״התקנת קובץ שהועלה מהטלפון״ במסך הרכב. בלי טוקן GitHub.</p>
       <input type="file" id="apkFile" aria-label="קובץ עדכון" accept=".apk,application/vnd.android.package-archive">
       <progress id="apkProgress" max="100" value="0" hidden></progress>
@@ -464,7 +523,12 @@
     <div class="btns"><button class="danger" id="stopYes" type="button">לעצור</button><button class="btn" id="stopNo" type="button">ביטול</button></div>
   </div>
 </div>
-<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" defer></script>
+<nav class="dock" id="dock" hidden>
+  <button type="button" data-tab="home" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/></svg>בית</button>
+  <button type="button" data-tab="lib" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9h8M8 13h5"/></svg>הקלטות</button>
+  <button type="button" data-tab="trips" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v5l3 2"/></svg>נסיעות</button>
+  <button type="button" data-tab="live" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M5 12a7 7 0 0 1 14 0 7 7 0 0 1-14 0z"/></svg>חי</button>
+</nav>
 <script src="/live.js" defer></script>
 <script src="/app.js" defer></script>
 </body>

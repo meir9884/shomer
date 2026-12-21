@@ -41,6 +41,13 @@ class MainActivity : Activity() {
     private lateinit var otaStatus: TextView
     private lateinit var otaProgress: android.widget.ProgressBar
     private lateinit var otaAction: Button
+    private lateinit var otaBanner: android.view.View
+    private lateinit var otaBannerText: TextView
+    private lateinit var cardCore: TextView
+    private lateinit var cardRec: TextView
+    private lateinit var cardPark: TextView
+    private lateinit var cardLink: TextView
+    private lateinit var cardBatt: TextView
     /** Current camera-view settings: key → selected value ("on"/"off", "side"/"rear"/"off"). */
     private val viewValues = mutableMapOf("reverse" to "on", "guides" to "on", "signal" to "side", "sensors" to "on")
     private val viewSwitches = mutableMapOf<String, Switch>()
@@ -70,6 +77,14 @@ class MainActivity : Activity() {
         otaProgress = findViewById(R.id.otaProgress)
         otaAction = findViewById(R.id.otaAction)
         otaAction.setOnClickListener { tapOta() }
+        otaBanner = findViewById(R.id.otaBanner)
+        otaBannerText = findViewById(R.id.otaBannerText)
+        findViewById<Button>(R.id.otaBannerGo).setOnClickListener { tapOta() }
+        cardCore = findViewById(R.id.cardCore)
+        cardRec = findViewById(R.id.cardRec)
+        cardPark = findViewById(R.id.cardPark)
+        cardLink = findViewById(R.id.cardLink)
+        cardBatt = findViewById(R.id.cardBatt)
         findViewById<Button>(R.id.otaToken).setOnClickListener { askOtaToken() }
         mic = findViewById(R.id.mic)
         sentry = findViewById(R.id.sentry)
@@ -150,6 +165,9 @@ class MainActivity : Activity() {
         if (s == null || s.optInt("_status") != 200) {
             banner.text = lastError ?: getString(R.string.st_off)
             car.text = "—"; health.text = "—"; modules.text = "—"
+            cardCore.text = "ליבה\nכבויה"; cardRec.text = "הקלטה\n—"; cardPark.text = "חניה 24/7\n—"
+            cardLink.text = "מנהרה · טלגרם\n—"; cardBatt.text = "סוללה · חום\n—"
+            otaBanner.visibility = android.view.View.GONE
             return
         }
         lastError = null
@@ -200,6 +218,32 @@ class MainActivity : Activity() {
         }
         modules.text = sb
         paintOta(s.optJSONObject("ota"))
+        paintCards(s)
+    }
+
+    private fun paintCards(s: JSONObject) {
+        cardCore.text = "ליבה\n" + if (s.optBoolean("safeMode")) "מצב בטוח" else "פועלת · ${s.optString("version")}"
+        val rec = s.optJSONObject("recorder")
+        cardRec.text = "הקלטה\n" + if (rec != null) (rec.optString("sentryState").ifEmpty { "פעילה" }) else "כבויה"
+        val parked = s.optJSONObject("parked")
+        cardPark.text = "חניה 24/7\n" + (parked?.optString("holdState")?.ifEmpty { null } ?: "—")
+        val mods = s.optJSONArray("modules")
+        fun detail(id: String): String {
+            if (mods == null) return "—"
+            for (i in 0 until mods.length()) {
+                val m = mods.getJSONObject(i)
+                if (m.optString("id") == id) return m.optString("detail").ifEmpty { m.optString("state") }
+            }
+            return "—"
+        }
+        cardLink.text = "מנהרה · טלגרם\n${detail("remote")} · ${detail("telegram")}"
+        val carStats = s.optJSONObject("car") ?: JSONObject()
+        val h = s.optJSONObject("health") ?: JSONObject()
+        val bits = mutableListOf<String>()
+        if (!carStats.isNull("soc")) bits += "${carStats.optDouble("soc").toInt()}%"
+        if (!carStats.isNull("volt12")) bits += "${"%.1f".format(carStats.optDouble("volt12"))}V"
+        if (h.optInt("tempC", -1) >= 0) bits += "${h.optInt("tempC")}°C"
+        cardBatt.text = "סוללה · חום\n" + bits.joinToString(" · ").ifEmpty { "—" }
     }
 
     private fun paintOta(o: JSONObject?) {
@@ -217,6 +261,9 @@ class MainActivity : Activity() {
         val busy = o.optString("state") in setOf("checking", "downloading", "verifying", "installing")
         otaAction.isEnabled = !busy
         otaAction.text = if (o.optBoolean("newer")) "התקן עדכון" else "בדוק עדכון"
+        val newer = o.optBoolean("newer")
+        otaBanner.visibility = if (newer) android.view.View.VISIBLE else android.view.View.GONE
+        if (newer) otaBannerText.text = "יש עדכון ${o.optString("latestName")} · התקנה בלחיצה"
     }
 
     private fun tapOta() {

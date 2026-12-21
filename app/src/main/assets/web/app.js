@@ -19,6 +19,7 @@ window.shomerUI = {api, hint};
 function show(which) {
   if (which === 'app') window.refreshClimate?.();
   $('login').hidden = which !== 'login'; $('app').hidden = which !== 'app'; $('logout').hidden = which !== 'app';
+  if ($('dock')) $('dock').hidden = which !== 'app';
 }
 
 async function boot() {
@@ -36,9 +37,13 @@ async function boot() {
 function render(s) {
   $('sub').textContent = 'מחובר · גרסה ' + s.version;
   paintOta(s.ota);
+  paintHeader(s);
+  paintHero(s);
+  paintTelemetry(s);
   $('safe').hidden = !s.safeMode;
   const v = s.vehicle, h = s.health;
   window.shomerVehicle = v;
+  window.shomerStatus = s;
   window.paintQuickLive && window.paintQuickLive(v);
   $('powerNow').textContent = (POWER[v.power] || 'מצב לא ידוע') + ' · ' + v.gear + ' · ' + new Date().toLocaleTimeString('he-IL');
   $('state').textContent = s.safeMode ? 'מצב בטוח' : (s.recorder ? 'פועל ומקליט' : 'פועל');
@@ -74,6 +79,72 @@ function render(s) {
   $('foot').textContent = 'פועל ' + (hh ? hh + ' שע׳ ' : '') + mm + ' דק׳';
 }
 
+function paintHeader(s) {
+  const pill = $('linkPill');
+  if (!pill) return;
+  const parked = s.vehicle && !s.vehicle.on;
+  pill.textContent = parked ? 'חונה' : 'מחובר';
+  pill.className = 'pill ' + (parked ? 'warn' : 'ok');
+  if ($('verPill')) { $('verPill').hidden = false; $('verPill').textContent = s.version || ''; }
+  const soc = s.car && s.car.soc;
+  if ($('socPill')) {
+    $('socPill').hidden = soc == null;
+    if (soc != null) $('socPill').textContent = Math.round(soc) + '%';
+  }
+}
+function paintHero(s) {
+  const b = s.body || {}, v = s.vehicle || {}, c = window.lastClimate || {};
+  const setDoor = (id, open) => { const el = $(id); if (el) el.classList.toggle('open', open === true); };
+  setDoor('doorFL', b.fl); setDoor('doorFR', b.fr); setDoor('doorRL', b.rl); setDoor('doorRR', b.rr);
+  if ($('trunkMark')) $('trunkMark').classList.toggle('open', b.trunk === true);
+  if ($('gearPill')) $('gearPill').textContent = (v.gear || '—') + ' · ' + (v.on ? 'דולק' : 'כבוי');
+  if ($('lockBadge')) $('lockBadge').textContent = b.locked === true ? 'נעול' : b.locked === false ? 'לא נעול' : 'נעילה לא ידועה';
+  if ($('hvPill')) {
+    const charging = !!(s.car && s.car.charging);
+    $('hvPill').hidden = !charging && b.soc == null && !(s.car && s.car.soc != null);
+    $('hvPill').textContent = charging ? 'בטעינה' : 'HV';
+  }
+  const hero = $('hero');
+  if (hero) {
+    hero.classList.toggle('cool', c.acOn === true && (c.setpoint || 22) <= 21);
+    hero.classList.toggle('heat', c.acOn === true && (c.setpoint || 22) >= 24);
+  }
+  if ($('heroState')) {
+    const bits = [];
+    if (b.fl || b.fr || b.rl || b.rr) bits.push('דלת פתוחה');
+    if (b.trunk) bits.push('תא מטען פתוח');
+    $('heroState').textContent = bits.join(' · ') || ((v.on ? 'רכב דולק' : 'רכב כבוי') + ' · ' + (v.gear || ''));
+  }
+}
+function paintTelemetry(s) {
+  const c = s.car || {}, grid = $('telGrid');
+  if (!grid) return;
+  const cells = [];
+  if (c.soc != null) cells.push(['סוללה', Math.round(c.soc) + '%']);
+  if (c.evRange >= 0) cells.push(['טווח חשמלי', c.evRange + ' ק״מ']);
+  if (c.fuel >= 0) cells.push(['דלק', c.fuel + '%']);
+  if (c.volt12 != null) cells.push(['12V', Number(c.volt12).toFixed(1) + 'V']);
+  if (c.odo != null) cells.push(['מד אוץ', Math.round(c.odo).toLocaleString('he-IL') + ' ק״מ']);
+  if (c.charging) cells.push(['טעינה', 'פעילה']);
+  if (c.tyres && c.tyres.some(x => x > 0)) cells.push(['צמיגים', c.tyres.map(x => x > 0 ? x : '—').join(' · ')]);
+  grid.textContent = '';
+  cells.forEach(([k, v]) => {
+    const d = document.createElement('div');
+    const sp = document.createElement('span'); sp.textContent = k;
+    const b = document.createElement('b'); b.className = 'num'; b.textContent = v;
+    d.append(sp, b); grid.append(d);
+  });
+  const ring = $('socRing');
+  if (ring) {
+    ring.hidden = c.soc == null;
+    if (c.soc != null) {
+      $('socTxt').textContent = Math.round(c.soc) + '%';
+      const arc = $('socArc');
+      if (arc) arc.style.strokeDashoffset = String(213.6 * (1 - Math.max(0, Math.min(100, c.soc)) / 100));
+    }
+  }
+}
+
 async function poll() {
   clearTimeout(timer);
   if (document.hidden) return;
@@ -82,7 +153,7 @@ async function poll() {
     if (s._status === 401) { show('login'); return; }
     render(s);
     window.refreshClimate && window.refreshClimate();
-  } catch (e) { $('powerNow').textContent = 'אין חיבור'; $('lockState').textContent = 'מצב נעילה לא ידוע'; $('sub').textContent = 'החיבור לרכב נותק, מנסה שוב…'; }
+  } catch (e) { $('powerNow').textContent = 'אין חיבור'; $('lockState').textContent = 'מצב נעילה לא ידוע'; $('sub').textContent = 'החיבור לרכב נותק, מנסה שוב…'; if ($('linkPill')) { $('linkPill').textContent = 'מנותק'; $('linkPill').className = 'pill bad'; } }
   timer = setTimeout(poll, 3000);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('app').hidden) poll(); });
@@ -156,7 +227,7 @@ const $ = id => document.getElementById(id);
 let lib = null, kind = 'events', liveT = 0;
 
 function tab(name) {
-  document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === name)));
+  document.querySelectorAll('#tabs button, #dock button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === name)));
   for (const t of ['home', 'lib', 'trips', 'live']) $('tab-' + t).hidden = t !== name;
   clearTimeout(liveT);
   if (window.Live) window.Live.close();
@@ -164,7 +235,7 @@ function tab(name) {
   if (name === 'live') live();
   if (name === 'trips') window.loadTrips && window.loadTrips();
 }
-document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => tab(b.dataset.tab)));
+document.querySelectorAll('#tabs button, #dock button').forEach(b => b.addEventListener('click', () => tab(b.dataset.tab)));
 
 function live() {
   if ($('tab-live').hidden || document.hidden) return;
@@ -187,19 +258,27 @@ function clipLi(c) {
   a.textContent = new Date(c.t).toLocaleTimeString('he-IL', {hour: '2-digit', minute: '2-digit'});
   const b = document.createElement('i'); b.className = 'badge' + (c.parked ? ' p' : '');
   b.textContent = c.id.startsWith('events/') ? 'אירוע' : c.parked ? 'חניה' : 'נסיעה'; a.append(b);
-  const d = document.createElement('span'); d.className = 'v'; d.textContent = fmtSize(c.size);
+  const d = document.createElement('span'); d.className = 'v';
+  d.textContent = fmtTime(c.t) + (c.dur ? ' · ' + c.dur + ' שנ׳' : '') + ' · ' + fmtSize(c.size);
   li.append(a, d); li.addEventListener('click', () => openPlayer(c)); return li;
 }
 function drawLib() {
   const ul = $('clips'); ul.textContent = '';
   if (!lib) { ul.innerHTML = '<li class="muted">אין גישה להקלטות עכשיו</li>'; return; }
+  const all = [];
+  (lib.events || []).forEach(c => all.push(c));
+  (lib.saved || []).forEach(c => all.push(c));
+  (lib.days || []).forEach(d => (d.clips || []).forEach(c => all.push(c)));
   if (kind === 'days') {
     for (const d of lib.days) {
       const h = document.createElement('li'); h.className = 'day';
       h.textContent = new Date(d.day).toLocaleDateString('he-IL', {weekday: 'long', day: 'numeric', month: 'numeric'}) + ' · ' + d.clips.length + ' קטעים';
       ul.append(h); d.clips.forEach(c => ul.append(clipLi(c)));
     }
-  } else (lib[kind] || []).forEach(c => ul.append(clipLi(c)));
+  } else if (kind === 'all') all.sort((a, b) => b.t - a.t).forEach(c => ul.append(clipLi(c)));
+  else if (kind === 'park') all.filter(c => c.parked && !String(c.id).startsWith('events/')).forEach(c => ul.append(clipLi(c)));
+  else if (kind === 'drive') all.filter(c => !c.parked && String(c.id).startsWith('rec/')).forEach(c => ul.append(clipLi(c)));
+  else (lib[kind] || []).forEach(c => ul.append(clipLi(c)));
   if (!ul.children.length) ul.innerHTML = '<li class="muted">' + (kind === 'events' ? 'אין אירועים. כש-Sentry יזהה תנועה ליד הרכב, הקליפ יופיע כאן.' : 'אין כאן עדיין הקלטות') + '</li>';
 }
 
@@ -310,6 +389,8 @@ async function control(action, value) {
   hint(message);
   return {ok: r.ok && j.ok === true, message};
 }
+let pendingUntil = 0;
+function holdClimate() { return Date.now() < pendingUntil; }
 let tT = 0, readId = 0, busy = false;
 function paintQuickLive(passed) {
   const v = passed || window.shomerVehicle;
@@ -334,15 +415,17 @@ function paintSeats(j) {
   if (j.wheelHeat !== undefined) $('wheelHeat').checked = !!j.wheelHeat;
 }
 async function climate() {
-  if (busy || tT) return;
+  if (busy || tT || holdClimate()) return;
   const id = ++readId;
   try {
     const j = await api('/api/climate');
     if (id !== readId) return;
     if (j._status !== 200) throw Error();
     lastClimate = j;
+    window.lastClimate = j;
     if (j.setpoint) temp = j.setpoint;
     $('tVal').textContent = j.setpoint ? temp + '°' : '?';
+    if ($('tSlider') && j.setpoint) $('tSlider').value = String(j.setpoint);
     $('climState').textContent = 'מזגן · ' + (j.acOn === undefined ? 'לא ידוע' : j.acOn ? 'פועל' : 'כבוי') +
       (j.fan != null ? ' · מאוורר ' + j.fan : '') + ' · ' + clock(Date.now());
     $('lockState').textContent = 'דלת הנהג · ' + (j.locked === undefined ? 'לא ידוע' : j.locked ? 'נעולה' : 'לא נעולה') + ' · ' + clock(Date.now());
@@ -371,6 +454,8 @@ async function issue(action, value, button) {
     status.textContent = 'ממתין לתשובת הרכב…';
   }
   button?.setAttribute('aria-busy', 'true');
+  button?.classList?.add('pending');
+  pendingUntil = Date.now() + 4000;
   try {
     const result = await control(action, value);
     if (ac) status.textContent = result.message;
@@ -382,6 +467,7 @@ async function issue(action, value, button) {
     return {ok: false, message: msg};
   } finally {
     button?.removeAttribute('aria-busy');
+    button?.classList?.remove('pending');
     if (ac) {
       busy = false;
       document.querySelectorAll(climateButtons).forEach(b => b.disabled = false);
@@ -417,6 +503,12 @@ function setTemp(d) {
 }
 $('tMinus').onclick = () => setTemp(-1);
 $('tPlus').onclick = () => setTemp(1);
+if ($('tSlider')) $('tSlider').oninput = () => {
+  temp = Math.max(17, Math.min(33, +$('tSlider').value || 22));
+  $('tVal').textContent = temp + '°';
+  clearTimeout(tT);
+  tT = setTimeout(() => issue('ac_temp', temp), 700);
+};
 document.querySelectorAll('#car [data-seat]').forEach(seg => seg.querySelectorAll('button').forEach(b => b.onclick = async () => {
   const buttons = seg.querySelectorAll('button');
   buttons.forEach(x => x.disabled = true);
@@ -495,12 +587,44 @@ window.loadTrips = async function () {
   const tl = $('tripList');
   if (trips.length) { tl.textContent = ''; trips.slice(0, 30).forEach(t => {
     const used = t.soc0 != null && t.soc1 != null ? ' · ' + Math.round(t.soc0 - t.soc1) + '% סוללה' : '';
-    tl.append(li(day(t.start), t.km + ' ק״מ · ' + dur(t.end - t.start) + used));
+    const card = document.createElement('li'); card.className = 'trip-card';
+    const top = document.createElement('div'); top.style.display = 'flex'; top.style.justifyContent = 'space-between'; top.style.gap = '10px';
+    const a = document.createElement('span'); a.textContent = day(t.start) + (t.end ? ' → ' + clockTrip(t.end) : '');
+    const b = document.createElement('span'); b.className = 'v';
+    b.textContent = t.km + ' ק״מ · ' + dur(t.end - t.start) + (t.avgKmh != null ? ' · ממוצע ' + t.avgKmh : '') + (t.maxKmh != null ? ' · מקס׳ ' + t.maxKmh : '') + used;
+    top.append(a, b); card.append(top);
+    const svg = routeSvg(t);
+    if (svg) card.append(svg);
+    tl.append(card);
   }); }
   const cl = $('chargeList');
   if (charges.length) { cl.textContent = ''; charges.slice(0, 20).forEach(ch => cl.append(li(day(ch.start), '+' + ch.addedPct + '% · ' + ch.kwh + ' קוט״ש · ₪' + ch.cost))); }
   $('capKwh').value = h.battery_kwh || 26.6; $('priceKwh').value = h.price_kwh || 0.64;
 };
+function clockTrip(ms) { return new Date(ms).toLocaleTimeString('he-IL', {hour:'2-digit', minute:'2-digit'}); }
+function routeSvg(t) {
+  const pts = [];
+  if (Array.isArray(t.path)) t.path.forEach(p => { if (p && p.length >= 2) pts.push([+p[1], +p[0]]); });
+  else {
+    if (t.lon0 != null && t.lat0 != null) pts.push([+t.lon0, +t.lat0]);
+    if (t.lon1 != null && t.lat1 != null) pts.push([+t.lon1, +t.lat1]);
+  }
+  if (pts.length < 2) return null;
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const dx = Math.max(1e-6, maxX - minX), dy = Math.max(1e-6, maxY - minY);
+  const d = pts.map((p, i) => {
+    const x = 8 + (p[0] - minX) / dx * 184;
+    const y = 64 - (p[1] - minY) / dy * 56;
+    return (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1);
+  }).join(' ');
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 200 72');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', d); path.setAttribute('fill', 'none'); path.setAttribute('stroke', '#5eb0ff'); path.setAttribute('stroke-width', '2.4');
+  svg.append(path);
+  return svg;
+}
 $('saveEnergy').addEventListener('click', async () => {
   await fetch('/api/energy', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify({battery_kwh: +$('capKwh').value, price_kwh: +$('priceKwh').value})});
   window.loadTrips();
@@ -571,18 +695,28 @@ setTimeout(load, 600);
 // ---------- map & logs ----------
 {
 const $ = id => document.getElementById(id);
-let map = null, marker = null;
 async function showMap() {
   const s = await fetch('/api/status').then(r => r.json()).catch(() => ({}));
   const l = s.location;
-  if (!l) { $('mapAt').textContent = 'אין עדיין מיקום מהרכב'; return; }
-  $('mapAt').textContent = 'עודכן ' + new Date(l.at).toLocaleString('he-IL', {hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'numeric'}) + ' · דיוק ' + l.acc + ' מ׳';
-  if (!window.maplibregl) return;
-  if (!map) {
-    map = new maplibregl.Map({container: 'map', style: 'https://tiles.openfreemap.org/styles/liberty', center: [l.lon, l.lat], zoom: 15, attributionControl: {compact: true}});
-    marker = new maplibregl.Marker({color: '#111827'}).setLngLat([l.lon, l.lat]).addTo(map);
-  } else { marker.setLngLat([l.lon, l.lat]); map.setCenter([l.lon, l.lat]); }
+  if (!l) {
+    if ($('mapAt')) $('mapAt').textContent = 'אין עדיין מיקום מהרכב';
+    if ($('locFresh')) { $('locFresh').textContent = 'אין תיקון'; $('locFresh').className = 'fresh stale'; }
+    return;
+  }
+  const age = Date.now() - l.at;
+  const fresh = age < 120000;
+  if ($('locFresh')) { $('locFresh').textContent = fresh ? 'תיקון טרי' : 'תיקון ישן'; $('locFresh').className = 'fresh' + (fresh ? '' : ' stale'); }
+  if ($('locCoord')) $('locCoord').textContent = l.lat.toFixed(5) + ', ' + l.lon.toFixed(5);
+  if ($('mapAt')) $('mapAt').textContent = 'עודכן ' + new Date(l.at).toLocaleString('he-IL', {hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'numeric'}) + ' · דיוק ' + l.acc + ' מ׳';
+  const q = l.lat + ',' + l.lon;
+  if ($('locWaze')) $('locWaze').href = 'https://waze.com/ul?ll=' + q + '&navigate=yes';
+  if ($('locGmaps')) $('locGmaps').href = 'https://maps.google.com/?q=' + q;
+  if ($('locAmaps')) $('locAmaps').href = 'https://maps.apple.com/?ll=' + q;
 }
+if ($('locCopy')) $('locCopy').onclick = async () => {
+  const t = ($('locCoord') && $('locCoord').textContent) || '';
+  try { await navigator.clipboard.writeText(t); hint('המיקום הועתק'); } catch (e) { hint(t); }
+};
 const orig = window.loadTrips;
 window.loadTrips = async function () { await orig(); showMap(); };
 $('logsBox').addEventListener('toggle', async () => {
@@ -1018,18 +1152,35 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
 }
 
 function paintOta(o) {
-  if (!o || !$('otaNow')) return;
-  $('otaNow').textContent = 'גרסה נוכחית ' + (o.currentName || '—');
-  $('otaLatest').textContent = o.latestName ? ('גרסה זמינה ' + o.latestName) : 'גרסה זמינה —';
-  $('otaStatus').textContent = o.message || 'מוכן לבדיקה';
-  $('otaProgress').value = o.progress || 0;
-  $('otaTokState').textContent = o.hasToken ? 'אסימון שמור' : 'אין אסימון שמור';
+  const el = id => document.getElementById(id);
+  if (!o || !el('otaNow')) return;
+  el('otaNow').textContent = 'גרסה נוכחית ' + (o.currentName || '—');
+  el('otaLatest').textContent = o.latestName ? ('גרסה זמינה ' + o.latestName) : 'גרסה זמינה —';
+  el('otaStatus').textContent = o.message || 'מוכן לבדיקה';
+  el('otaProgress').value = o.progress || 0;
+  el('otaTokState').textContent = o.hasToken ? 'אסימון שמור' : 'אין אסימון שמור';
   const busy = ['checking','downloading','verifying','installing'].includes(o.state);
-  $('otaCheck').disabled = busy;
-  $('otaInstall').disabled = busy || !o.newer;
+  el('otaCheck').disabled = busy;
+  el('otaInstall').disabled = busy || !o.newer;
+  const banner = el('otaBanner');
+  if (banner) {
+    banner.hidden = !o.newer;
+    if (o.newer) {
+      if (el('otaBannerTitle')) el('otaBannerTitle').textContent = 'יש עדכון ' + (o.latestName || '');
+      if (el('otaBannerNote')) el('otaBannerNote').textContent = o.message || 'אפשר להתקין עכשיו מהטלפון';
+    }
+  }
 }
-
 {
+  const ui = (typeof window !== 'undefined' && window.shomerUI) || {};
+  const api = ui.api, hint = ui.hint || (() => {});
+  const go = document.getElementById('otaBannerGo');
+  if (go) go.onclick = async () => {
+    if (!confirm('להוריד ולהתקין את העדכון עכשיו?')) return;
+    const r = await api('/api/ota/install', {});
+    paintOta(r);
+    hint(r.message || r.error || 'העדכון התחיל');
+  };
   const check = document.getElementById('otaCheck');
   const install = document.getElementById('otaInstall');
   if (check) check.onclick = async () => {
@@ -1048,9 +1199,9 @@ function paintOta(o) {
   const save = document.getElementById('otaTokSave');
   const clear = document.getElementById('otaTokClear');
   if (save) save.onclick = async () => {
-    const token = ($('otaToken').value || '').trim();
+    const token = ((document.getElementById('otaToken') || {}).value || '').trim();
     const r = await api('/api/ota/conf', token ? {token} : {});
-    $('otaToken').value = '';
+    document.getElementById('otaToken').value = '';
     paintOta(r);
     hint(r.ok ? 'האסימון נשמר' : (r.error || 'לא נשמר'));
   };

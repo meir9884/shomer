@@ -57,6 +57,9 @@ class ParkedModule : Module {
     @Volatile private var railsOn = false
     @Volatile private var pokeOk = 0L
     @Volatile private var urlNullSince = 0L
+    private var lastDoor: ParkAlert.Sample? = null
+    private var lastDoorAlertAt = 0L
+    private var holdStopTold = false
 
     override fun start(core: Core) {
         this.core = core
@@ -117,6 +120,8 @@ class ParkedModule : Module {
             wasParked = false
             parkTick = 0
             urlNullSince = 0L
+            lastDoor = null
+            holdStopTold = false
             wake.acquire()
             return
         }
@@ -148,7 +153,14 @@ class ParkedModule : Module {
             handBack(restoreScreen = false)
             lastHold = if (stop) "הרכב ישן: הגנת סוללה" else "הרכב ישן: כבוי בהגדרות"
             if (step.net) Log.i(TAG, "not holding the head unit (${if (stop) "battery" else "setting"})")
+            if (stop && conf.hold && !holdStopTold) {
+                holdStopTold = true
+                val why = ParkAlert.holdStopReason(volt, soc, minSoc, BatteryKeeper.HARD_STOP)
+                    ?: "מצב החניה נעצר כדי לשמור על הסוללה"
+                try { core.notifier?.send("🔋 $why. Shomer מפסיק להחזיק את הרכב ער.") } catch (_: Throwable) {}
+            }
         }
+        watchLockedOpen()
 
         if (step.radios) {
             wifiTick(radiosOk)
@@ -378,6 +390,38 @@ class ParkedModule : Module {
     private fun setMobileData(on: Boolean) {
         if (!on) return
         ShellSettings.run("svc", "data", "enable")
+    }
+
+    /**
+     * Uses the existing 10 s parked tick — no extra loop. Alerts only on a closed→open edge
+     * while locked, with a snapshot from the recorder that is already running.
+     */
+    private fun watchLockedOpen() {
+        val sample = ParkAlert.Sample(
+            parked = true,
+            locked = CarHal.driverDoor()?.let { it == 2 },
+            anyDoorOpen = CarHal.anyDoorOpen(),
+            trunkOpen = CarHal.trunkOpen(),
+        )
+        val prev = lastDoor
+        lastDoor = sample
+        val now = System.currentTimeMillis()
+        if (!ParkAlert.openedWhileLocked(prev, sample) || !ParkAlert.cooledDown(lastDoorAlertAt, now)) return
+        lastDoorAlertAt = now
+        val what = when {
+            sample.trunkOpen == true && sample.anyDoorOpen == true -> "דלת ותא מטען נפתחו"
+            sample.trunkOpen == true -> "תא המטען נפתח"
+            else -> "דלת נפתחה"
+        }
+        val text = "🚨 $what ברכב נעול בחניה"
+        val rec = core.recorder
+        if (rec == null) {
+            try { core.notifier?.send(text) } catch (_: Throwable) {}
+        } else {
+            rec.snapshot { jpg ->
+                try { core.notifier?.send(text, jpg) } catch (_: Throwable) {}
+            }
+        }
     }
 
     fun recoverDelay(now: Long, crashes: List<Long>, stopped: Boolean) =

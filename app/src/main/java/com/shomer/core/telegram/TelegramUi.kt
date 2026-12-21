@@ -70,6 +70,7 @@ object TelegramUi {
         .put(cmd("link", "קישור הצ'אט עם קוד"))
         .put(cmd("power_on", "הדלקת הרכב"))
         .put(cmd("power_off", "כיבוי הרכב"))
+        .put(cmd("find", "איתור הרכב"))
         .put(cmd("update", "בדיקה והתקנה של עדכון"))
 
     fun myCommandsPayload(): String = myCommands().toString()
