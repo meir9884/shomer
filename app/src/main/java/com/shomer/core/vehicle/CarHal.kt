@@ -139,6 +139,9 @@ object CarHal {
         repeat(6) { Thread.sleep(250); mcuStatus()?.let { if (it == 1 || it == 10) return } }
     }
 
+    /** OverDrive name for [mcuWake]. */
+    fun wakeController(): Boolean = mcuWake()
+
     fun mcuWake(): Boolean {
         val a = setRaw(POWER, MCU_SLEEP_WAKE, 1) == 0
         val b = setRaw(SPECIAL, 1901, 1) == 0 && setRaw(SPECIAL, 1902, 1) == 0
@@ -159,6 +162,9 @@ object CarHal {
      * (without it the 360 cameras go black after ~30 min parked). Off = the stock release values.
      * Returns how many writes the car accepted (0..4).
      */
+    /** OverDrive name for [parkedRails]. USB/SD reader shares this rail. */
+    fun setParkedRails(on: Boolean): Int = parkedRails(on)
+
     fun parkedRails(on: Boolean): Int {
         if (on) ensureAwake()
         val w = if (on) listOf(REMOTE_POWER_MODE to 1, DATA_MODULE_POWER to 1, ISP_409 to 1, ISP_409_STATE to 1)

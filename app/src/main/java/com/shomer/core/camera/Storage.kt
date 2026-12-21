@@ -88,9 +88,12 @@ class Storage {
         if (removed > 0) Log.i(TAG, "made room: removed $removed old segments, free ${freeGb()}GB")
     }
 
-    /** Car on and the card is back: move parked events to the card (copy, then delete). Returns how many. */
+    /** Card volume is mounted and answers a space query. */
+    fun cardReady(): Boolean = isCard && base.isDirectory && totalBytes() > 0
+
+    /** Card is back: move parked events to the card (copy, then delete). Returns how many. */
     fun migrateParked(): Int {
-        if (!isCard || !base.isDirectory) return 0
+        if (!cardReady()) return 0
         val files = parkedEvents.listFiles()?.filter { it.isFile } ?: return 0
         var n = 0
         events.mkdirs()

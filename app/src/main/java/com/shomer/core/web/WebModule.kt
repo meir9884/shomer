@@ -380,6 +380,7 @@ class WebModule : Module {
             r.path == "/api/parked" && r.method == "GET" -> {
                 val p = core.parked ?: return Response.error(409, "לא פעיל")
                 Response.json(JSONObject().put("hold", p.conf.hold).put("holdState", p.lastHold).put("wifiKeepalive", p.conf.wifiKeepalive).put("cellKeepalive", p.conf.cellKeepalive)
+                    .put("keepUsbPower", p.conf.keepUsbPower)
                     .put("wifi", p.lastWifi).put("cell", p.lastCell).put("probe", p.lastProbe).toString())
             }
 
@@ -390,6 +391,7 @@ class WebModule : Module {
                     wifiKeepalive = b.optBoolean("wifiKeepalive", p.conf.wifiKeepalive),
                     cellKeepalive = b.optBoolean("cellKeepalive", p.conf.cellKeepalive),
                     hold = b.optBoolean("hold", p.conf.hold),
+                    keepUsbPower = b.optBoolean("keepUsbPower", p.conf.keepUsbPower),
                 ))
                 Response.json("{\"ok\":true}")
             }

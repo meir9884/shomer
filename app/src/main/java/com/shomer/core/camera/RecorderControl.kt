@@ -36,4 +36,10 @@ interface RecorderControl {
 
     /** Live view: copy already-encoded frames only while a phone is watching. Null to stop. */
     fun setLiveTap(tap: com.shomer.core.stream.BitstreamTap?)
+
+    /**
+     * Move closed parked events to the SD card when it is mounted and healthy.
+     * Does not open recording FDs on the card. Returns how many files moved.
+     */
+    fun migrateParkedIfReady(): Int
 }

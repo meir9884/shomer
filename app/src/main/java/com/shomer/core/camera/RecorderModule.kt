@@ -795,6 +795,19 @@ class RecorderModule : Module, RecorderControl {
         h?.post { session?.encoder?.tap = tap }
     }
 
+    override fun migrateParkedIfReady(): Int {
+        val st = storage ?: return 0
+        // Parked writes stay on internal storage; this only moves already-closed event files.
+        if (parked(core.vehicle.value)) {
+            val f = session?.encoder?.currentFile
+            if (f != null && Storage.isExternalSd(f.path)) {
+                session?.encoder?.closeSegmentNow()
+                session?.let { s -> s.data = ParkedIo.dropSidecar(s.data); s.file = null }
+            }
+        }
+        return try { st.migrateParked() } catch (_: Throwable) { 0 }
+    }
+
     override fun setSentry(on: Boolean) {
         config = config.copy(sentry = on).also { it.save(configFile) }
         h?.post { if (on) { cameraLost = false; batteryStop = null; if (parked(core.vehicle.value)) parkedSince = SystemClock.elapsedRealtime() }; decide() }
