@@ -22,7 +22,7 @@ internal object OtaFeed {
         for (i in 0 until assets.length()) {
             val a = assets.getJSONObject(i)
             val name = a.optString("name")
-            val url = a.optString("url").ifEmpty { a.optString("browser_download_url") }
+            val url = assetUrl(a, token, feedUrl)
             if (name == "latest.json") jsonUrl = url
             if (name.endsWith(".apk")) {
                 apkUrl = url
@@ -32,7 +32,7 @@ internal object OtaFeed {
         if (jsonUrl.isEmpty()) throw IllegalStateException("חסר latest.json בגרסה")
         val latest = OtaPolicy.parseLatest(fetch(jsonUrl))
             ?: throw IllegalStateException("latest.json לא תקין")
-        val chosen = findAsset(assets, latest.assetName) ?: apkUrl
+        val chosen = findAsset(assets, latest.assetName, token, feedUrl) ?: apkUrl
         if (chosen.isEmpty()) throw IllegalStateException("חסר קובץ APK בגרסה")
         if (latest.assetName.isEmpty() && apkName.isNotEmpty()) {
             return Resolved(latest.copy(assetName = apkName), chosen)
@@ -40,14 +40,25 @@ internal object OtaFeed {
         return Resolved(latest, chosen)
     }
 
-    private fun findAsset(assets: org.json.JSONArray, name: String): String? {
+    private fun findAsset(assets: org.json.JSONArray, name: String, token: String, feedUrl: String): String? {
         for (i in 0 until assets.length()) {
             val a = assets.getJSONObject(i)
             if (a.optString("name") == name) {
-                return a.optString("url").ifEmpty { a.optString("browser_download_url") }.ifEmpty { null }
+                return assetUrl(a, token, feedUrl).ifEmpty { null }
             }
         }
         return null
+    }
+
+    /**
+     * Private GitHub assets must be fetched from the API `url` with Accept: octet-stream.
+     * `browser_download_url` returns 404 even with a token.
+     */
+    internal fun assetUrl(asset: JSONObject, token: String, feedUrl: String): String {
+        val api = asset.optString("url")
+        val browser = asset.optString("browser_download_url")
+        val preferApi = token.isNotEmpty() || feedUrl.contains("api.github.com")
+        return if (preferApi) api else api.ifEmpty { browser }
     }
 
     private fun sibling(feedUrl: String, assetName: String): String {

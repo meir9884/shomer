@@ -47,6 +47,8 @@ class TelegramBotTest {
         assertEquals(TelegramUi.Action.POWER_ON_ASK, TelegramUi.route("/power_on"))
         assertEquals(TelegramUi.Action.POWER_OFF_ASK, TelegramUi.route("/power_off"))
         assertEquals(TelegramUi.Action.UPDATE, TelegramUi.route("/update"))
+        assertEquals(TelegramUi.Action.VR, TelegramUi.route("/vr"))
+        assertEquals(TelegramUi.Action.VR, TelegramUi.route("/vr off"))
         assertEquals(TelegramUi.Action.UPDATE, TelegramUi.route(TelegramUi.BTN_UPDATE))
         assertEquals(TelegramUi.Action.MENU, TelegramUi.route("/menu"))
         assertEquals(TelegramUi.Action.MENU, TelegramUi.route("/start"))
@@ -69,7 +71,7 @@ class TelegramBotTest {
         val arr = JSONArray(TelegramUi.myCommandsPayload())
         val names = (0 until arr.length()).map { arr.getJSONObject(it).getString("command") }
         assertEquals(
-            listOf("menu", "status", "photo", "location", "lock", "unlock", "sentry", "link", "power_on", "power_off", "find", "update"),
+            listOf("menu", "status", "photo", "location", "lock", "unlock", "sentry", "link", "power_on", "power_off", "find", "update", "vr"),
             names,
         )
         for (i in 0 until arr.length()) {
@@ -201,6 +203,13 @@ class TelegramBotTest {
         assertEquals("בוטל", env.sink.edits.last().text)
     }
 
+    @Test fun vrCommandAsksTheCar() {
+        val env = Env()
+        env.bot.onMessage(OWNER, "/vr off")
+        assertEquals("/vr off", env.car.lastVr)
+        assertEquals("vr-ok", env.sink.texts.last().text)
+    }
+
     @Test fun unlinkedChatIgnoresUntilCorrectCode() {
         val env = Env(owner = 0L, code = "654321")
         env.bot.onMessage(OWNER, "/start 000000")
@@ -274,7 +283,9 @@ class TelegramBotTest {
         override fun otaCheck() = "בודק אם יש גרסה חדשה…"
         override fun otaInstall(): String { updates++; return "מוריד ומתקין" }
         override fun otaNeedsConfirm() = false
+        override fun vr(text: String): String { lastVr = text; return "vr-ok" }
         var updates = 0
+        var lastVr = ""
     }
 
     companion object {

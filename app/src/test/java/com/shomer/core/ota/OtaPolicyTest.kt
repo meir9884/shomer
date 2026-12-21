@@ -90,6 +90,47 @@ class OtaPolicyTest {
         assertEquals("https://example.com/shomer-0.23.0.apk", r.apkUrl)
     }
 
+    @Test fun privateRepoUsesApiAssetUrlWhenTokenPresent() {
+        val sha = "ab".repeat(32)
+        val latest = """{"versionName":"0.25.1","versionCode":32,"sha256":"$sha","assetName":"shomer-0.25.1.apk","publishedAt":"","notes":""}"""
+        val body = """
+            {"assets":[
+              {"name":"latest.json","url":"https://api.github.com/repos/meir9884/shomer/releases/assets/11","browser_download_url":"https://github.com/meir9884/shomer/releases/download/v0.25.1/latest.json"},
+              {"name":"shomer-0.25.1.apk","url":"https://api.github.com/repos/meir9884/shomer/releases/assets/12","browser_download_url":"https://github.com/meir9884/shomer/releases/download/v0.25.1/shomer-0.25.1.apk"}
+            ]}
+        """.trimIndent()
+        val fetched = mutableListOf<String>()
+        val r = OtaFeed.resolve(OtaConf.DEFAULT_FEED, body, "ghp_abcdefgh") { url ->
+            fetched += url
+            latest
+        }
+        assertEquals(listOf("https://api.github.com/repos/meir9884/shomer/releases/assets/11"), fetched)
+        assertEquals("https://api.github.com/repos/meir9884/shomer/releases/assets/12", r.apkUrl)
+        assertFalse(r.apkUrl.contains("browser_download_url"))
+        assertFalse(r.apkUrl.startsWith("https://github.com/"))
+    }
+
+    @Test fun apiGithubFeedNeverFallsBackToBrowserDownloadUrl() {
+        val asset = org.json.JSONObject()
+            .put("url", "")
+            .put("browser_download_url", "https://github.com/meir9884/shomer/releases/download/v0.25.1/shomer-0.25.1.apk")
+        assertEquals("", OtaFeed.assetUrl(asset, "ghp_abcdefgh", OtaConf.DEFAULT_FEED))
+        assertEquals("", OtaFeed.assetUrl(asset, "", OtaConf.DEFAULT_FEED))
+        val publicBrowser = OtaFeed.assetUrl(asset, "", "https://example.com/latest.json")
+        assertTrue(publicBrowser.startsWith("https://github.com/"))
+    }
+
+    @Test fun github404WithoutTokenIsHebrew() {
+        assertEquals(OtaHttp.PRIVATE_REPO, OtaHttp.explain(404, OtaConf.DEFAULT_FEED, ""))
+        assertEquals(OtaHttp.PRIVATE_REPO, OtaHttp.explain(401, "https://github.com/meir9884/shomer/releases/latest", ""))
+        assertEquals(OtaHttp.PRIVATE_REPO, OtaHttp.explain(403, "https://api.github.com/repos/meir9884/shomer/releases/assets/1", ""))
+        assertEquals("HTTP 404", OtaHttp.explain(404, OtaConf.DEFAULT_FEED, "ghp_abcdefgh"))
+        assertEquals("HTTP 404", OtaHttp.explain(404, "https://example.com/latest.json", ""))
+        assertEquals("HTTP 500", OtaHttp.explain(500, OtaConf.DEFAULT_FEED, ""))
+        assertTrue(OtaHttp.PRIVATE_REPO.contains("טוקן GitHub"))
+        assertTrue(OtaHttp.PRIVATE_REPO.contains("APK"))
+    }
+
     @Test fun confNeverLeaksTokenShape() {
         assertNull(OtaConf.validFeed("http://insecure.example"))
         assertEquals(OtaConf.DEFAULT_FEED, OtaConf.validFeed(OtaConf.DEFAULT_FEED))

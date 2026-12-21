@@ -49,6 +49,24 @@ object Http {
 
     fun read(input: InputStream, remote: String): Request {
         val inp = if (input is BufferedInputStream) input else BufferedInputStream(input)
+        val parsed = parse(inp, remote)
+        // Direct APK upload is streamed by WebModule; never pull 120 MB into a ByteArray.
+        if (parsed.method == "POST" && parsed.path == "/api/ota/upload") throw BadRequest("stream upload")
+        val limit = bodyLimit(parsed.method, parsed.path)
+        if (parsed.contentLength < 0 || parsed.contentLength > limit) throw BadRequest("body too large")
+        val body = ByteArray(parsed.contentLength)
+        var off = 0
+        while (off < parsed.contentLength) {
+            val n = inp.read(body, off, parsed.contentLength - off)
+            if (n < 0) throw BadRequest("short body")
+            off += n
+        }
+        return parsed.request(body)
+    }
+
+    /** Headers only. The APK upload path streams the body to disk instead of allocating it. */
+    fun parse(input: InputStream, remote: String): Parsed {
+        val inp = if (input is BufferedInputStream) input else BufferedInputStream(input)
         val head = readHead(inp)
         val lines = head.split("\r\n")
         val parts = lines.first().split(' ')
@@ -61,20 +79,29 @@ object Http {
             headers[l.substring(0, i).trim().lowercase()] = l.substring(i + 1).trim()
         }
         val len = headers["content-length"]?.toIntOrNull() ?: 0
-        val limit = if (parts[0] == "POST" && parts[1] == "/api/update/chunk") 256 * 1024 else MAX_BODY
-        if (len < 0 || len > limit) throw BadRequest("body too large")
-        val body = ByteArray(len)
-        var off = 0
-        while (off < len) {
-            val n = inp.read(body, off, len - off)
-            if (n < 0) throw BadRequest("short body")
-            off += n
-        }
         val path = parts[1].substringBefore('?')
         val query = parts[1].substringAfter('?', "").split('&').filter { '=' in it }.associate {
             java.net.URLDecoder.decode(it.substringBefore('='), "UTF-8") to java.net.URLDecoder.decode(it.substringAfter('='), "UTF-8")
         }
-        return Request(parts[0].uppercase(), path, headers, body, remote, query)
+        return Parsed(parts[0].uppercase(), path, headers, remote, query, len)
+    }
+
+    fun bodyLimit(method: String, path: String) = when {
+        method == "POST" && path == "/api/update/chunk" -> 256 * 1024
+        method == "POST" && path == "/api/ota/upload" -> com.shomer.core.ota.OtaUpload.MAX_BYTES.toInt()
+        else -> MAX_BODY
+    }
+
+    class Parsed(
+        val method: String,
+        val path: String,
+        val headers: Map<String, String>,
+        val remote: String,
+        val query: Map<String, String>,
+        val contentLength: Int,
+    ) {
+        fun request(body: ByteArray = byteArrayOf()) =
+            Request(method, path, headers, body, remote, query)
     }
 
     private fun readHead(inp: InputStream): String {

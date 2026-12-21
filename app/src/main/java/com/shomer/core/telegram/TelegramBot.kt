@@ -39,6 +39,7 @@ interface TelegramCar {
     fun otaCheck(): String
     fun otaInstall(): String
     fun otaNeedsConfirm(): Boolean
+    fun vr(text: String): String
 }
 
 /**
@@ -140,6 +141,7 @@ class TelegramBot(
             TelegramUi.Action.AC_ON -> reply(chatId, car.acOn())
             TelegramUi.Action.AC_OFF -> reply(chatId, car.acOff())
             TelegramUi.Action.UPDATE -> sendUpdate(chatId)
+            TelegramUi.Action.VR -> reply(chatId, car.vr(text))
             TelegramUi.Action.LINK -> reply(chatId, "הצ'אט כבר מקושר")
             TelegramUi.Action.UNKNOWN -> {
                 if (text.startsWith("/")) reply(chatId, "לא הבנתי. לחצו /menu או השתמשו בכפתורים למטה")
