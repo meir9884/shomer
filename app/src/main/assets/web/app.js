@@ -189,7 +189,10 @@ $('snap').addEventListener('click', async () => {
   try {
     const r = await fetch('/api/snapshot');
     if (!r.ok) { const j = await r.json().catch(() => ({})); hint(j.error || 'לא הצליח'); }
-    else { const img = $('snapImg'); img.src = URL.createObjectURL(await r.blob()); img.hidden = false; }
+    else {
+      const img = $('snapImg'); img.src = URL.createObjectURL(await r.blob());
+      $('snapBox').hidden = false;
+    }
   } finally { $('snap').textContent = 'תמונה עכשיו מכל המצלמות'; }
 });
 async function loadEvents() {
@@ -199,6 +202,11 @@ async function loadEvents() {
   for (const e of r.events.slice(0, 10)) {
     const li = document.createElement('li');
     const a = document.createElement('span'); a.textContent = (e.name || '').includes('impact') || (e.cam || '') === 'מכה' ? 'מכה ברכב' : 'תנועה ליד הרכב';
+    const sb = document.createElement('i');
+    const sd = e.storage === 'sd';
+    sb.className = 'badge store' + (sd ? ' sd' : ' in');
+    sb.textContent = sd ? 'כרטיס SD' : 'אחסון פנימי';
+    a.append(sb);
     const d = document.createElement('span'); d.className = 'v';
     d.textContent = new Date(e.t).toLocaleString('he-IL', {day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'});
     li.append(a, d); ul.append(li);
@@ -270,15 +278,30 @@ document.querySelectorAll('#libKind button').forEach(b => b.addEventListener('cl
 }));
 const fmtSize = n => n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n > 1e6 ? Math.round(n / 1e6) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
 const fmtTime = t => new Date(t).toLocaleString('he-IL', {day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'});
+function storeBadge(storage) {
+  const b = document.createElement('i');
+  const sd = storage === 'sd';
+  b.className = 'badge store' + (sd ? ' sd' : ' in');
+  b.textContent = sd ? 'כרטיס SD' : 'אחסון פנימי';
+  return b;
+}
+function paintStore(el, storage) {
+  if (!el) return;
+  if (storage !== 'sd' && storage !== 'internal') { el.hidden = true; return; }
+  el.hidden = false;
+  el.className = 'badge store' + (storage === 'sd' ? ' sd' : ' in');
+  el.textContent = storage === 'sd' ? 'כרטיס SD' : 'אחסון פנימי';
+}
 function clipLi(c) {
   const li = document.createElement('li');
   const a = document.createElement('span');
   a.textContent = new Date(c.t).toLocaleTimeString('he-IL', {hour: '2-digit', minute: '2-digit'});
   const b = document.createElement('i'); b.className = 'badge' + (c.parked ? ' p' : '');
-  b.textContent = c.id.startsWith('events/') ? 'אירוע' : c.parked ? 'חניה' : 'נסיעה'; a.append(b);
+  b.textContent = c.photo ? 'תמונה' : c.id.startsWith('events/') ? 'אירוע' : c.parked ? 'חניה' : 'נסיעה'; a.append(b);
+  a.append(storeBadge(c.storage));
   const d = document.createElement('span'); d.className = 'v';
   d.textContent = fmtTime(c.t) + (c.dur ? ' · ' + c.dur + ' שנ׳' : '') + ' · ' + fmtSize(c.size);
-  li.append(a, d); li.addEventListener('click', () => openPlayer(c)); return li;
+  li.append(a, d); li.addEventListener('click', () => c.photo ? openPhoto(c) : openPlayer(c)); return li;
 }
 function drawLib() {
   const ul = $('clips'); ul.textContent = '';
@@ -287,6 +310,7 @@ function drawLib() {
   (lib.events || []).forEach(c => all.push(c));
   (lib.saved || []).forEach(c => all.push(c));
   (lib.days || []).forEach(d => (d.clips || []).forEach(c => all.push(c)));
+  (lib.photos || []).forEach(c => all.push(Object.assign({photo: true}, c)));
   if (kind === 'days') {
     for (const d of lib.days) {
       const h = document.createElement('li'); h.className = 'day';
@@ -335,15 +359,41 @@ function draw() {
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   if (v.duration) { $('pSeek').value = Math.round(v.currentTime / v.duration * 1000); $('pTime').textContent = Math.floor(v.currentTime / 60) + ':' + String(Math.floor(v.currentTime % 60)).padStart(2, '0'); }
 }
+function clipQuery(c) {
+  return 'f=' + encodeURIComponent(c.id) + (c.storage ? '&s=' + encodeURIComponent(c.storage) : '');
+}
 function openPlayer(c) {
   cur = c; if (!gl) initGl();
   $('pTitle').textContent = fmtTime(c.t) + ' · ' + fmtSize(c.size);
-  v.src = '/api/video?f=' + encodeURIComponent(c.id);
+  paintStore($('pStore'), c.storage);
+  $('pPhoto').hidden = true; $('pPhoto').removeAttribute('src');
+  cv.hidden = false;
+  v.src = '/api/video?' + clipQuery(c);
   $('pDl').href = v.src + '&dl=1';
   $('pKeep').hidden = c.id.startsWith('saved/');
+  document.querySelector('.pctl').hidden = false;
   $('player').hidden = false; v.play().catch(() => {}); cancelAnimationFrame(raf); draw();
 }
-function closePlayer() { $('player').hidden = true; v.pause(); v.removeAttribute('src'); v.load(); cancelAnimationFrame(raf); }
+function openPhoto(c) {
+  cur = c;
+  $('pTitle').textContent = fmtTime(c.t) + ' · ' + fmtSize(c.size);
+  paintStore($('pStore'), c.storage);
+  v.pause(); v.removeAttribute('src');
+  cv.hidden = true;
+  $('pPhoto').hidden = false;
+  $('pPhoto').src = '/api/photo?' + clipQuery(c);
+  $('pKeep').hidden = true;
+  $('pDl').href = $('pPhoto').src + '&dl=1';
+  document.querySelector('.pctl').hidden = true;
+  $('player').hidden = false;
+  cancelAnimationFrame(raf);
+}
+function closePlayer() {
+  $('player').hidden = true; v.pause(); v.removeAttribute('src'); v.load();
+  $('pPhoto').hidden = true; $('pPhoto').removeAttribute('src'); cv.hidden = false;
+  document.querySelector('.pctl').hidden = false;
+  cancelAnimationFrame(raf);
+}
 $('pClose').addEventListener('click', closePlayer);
 $('pPlay').addEventListener('click', () => v.paused ? v.play() : v.pause());
 v.addEventListener('play', () => $('pPlay').textContent = '❚❚'); v.addEventListener('pause', () => $('pPlay').textContent = '▶');
@@ -353,7 +403,7 @@ document.querySelectorAll('#pCam button').forEach(b => b.addEventListener('click
 }));
 v.addEventListener('error', () => { const h = $('hint'); h.textContent = 'הדפדפן לא מצליח לנגן את הקובץ (HEVC). אפשר להוריד ולפתוח בנגן.'; h.hidden = false; });
 async function act(path) {
-  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify({f: cur.id})});
+  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify({f: cur.id, s: cur.storage})});
   if (r.ok) { closePlayer(); loadLib(); }
 }
 $('pKeep').addEventListener('click', () => act('/api/library/keep'));

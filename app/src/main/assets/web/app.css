@@ -119,10 +119,16 @@ input.txt{font-size:16px;letter-spacing:0;text-align:left;direction:ltr;height:4
 .clips .day:hover{background:none}
 .badge{font-style:normal;font-size:11px;border-radius:999px;padding:1px 8px;background:rgba(94,176,255,.16);color:#cfe6ff;margin-inline-start:6px}
 .badge.p{background:rgba(255,255,255,.08);color:#d5deea}
+.badge.store{font-weight:500;letter-spacing:0}
+.badge.store.sd{background:rgba(61,214,140,.16);color:#b8f0d0}
+.badge.store.in{background:rgba(245,185,66,.16);color:#f6d48a}
+.snapbox{margin-top:4px}
+.snapbox .badge{margin:0 0 6px;display:inline-block}
 .player{position:fixed;inset:0;background:#05070b;z-index:8;display:flex;flex-direction:column}
 .pbar{display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 12px 8px}
 .ptitle{color:#fff;font-size:14px}
 #pCanvas{flex:1;width:100%;min-height:0;object-fit:contain}
+#pPhoto{flex:1;width:100%;min-height:0;object-fit:contain;background:#05070b}
 #pVideo{display:none}
 .pctl{margin:0 10px calc(10px + env(safe-area-inset-bottom));border-radius:16px;padding:12px}
 .prow{display:flex;align-items:center;gap:10px;margin:8px 0}

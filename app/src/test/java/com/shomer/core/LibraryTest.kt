@@ -36,4 +36,11 @@ class LibraryTest {
         assertEquals("Shomer_2026-12-19_21-51-34_parked.mp4", Library.downloadName("events/2026-12-19_215134_p.mp4"))
         assertTrue(Library.downloadName("rec/2026-12-19/214932.mp4").matches(Regex("[A-Za-z0-9._-]+")))
     }
+
+    @Test fun photoIdsAreStrict() {
+        assertTrue(Library.PHOTO.matches("photos/shot.jpg"))
+        assertTrue(Library.PHOTO.matches("events/2026-12-17_101500_p.jpg"))
+        assertFalse(Library.PHOTO.matches("photos/../../x.jpg"))
+        assertFalse(Library.PHOTO.matches("rec/2026-12-17/101500.mp4"))
+    }
 }

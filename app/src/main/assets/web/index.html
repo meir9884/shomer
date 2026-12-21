@@ -319,7 +319,10 @@
       </details>
       <div class="row col">
         <button class="btn" id="snap" type="button">תמונה עכשיו מכל המצלמות</button>
-        <img id="snapImg" alt="תמונה מהמצלמות" hidden>
+        <div class="snapbox" id="snapBox" hidden>
+          <i class="badge store" id="snapStore">תמונה חיה</i>
+          <img id="snapImg" alt="תמונה מהמצלמות">
+        </div>
       </div>
       <h3 style="margin-top:6px">אירועים אחרונים</h3>
       <ul class="list" id="events"><li class="muted">אין עדיין אירועים</li></ul>
@@ -513,8 +516,10 @@
   <div class="pbar">
     <button class="icon-btn glass" id="pClose" type="button" aria-label="סגירה">✕</button>
     <div class="ptitle" id="pTitle"></div>
+    <i class="badge store" id="pStore" hidden></i>
   </div>
   <canvas id="pCanvas"></canvas>
+  <img id="pPhoto" alt="תמונה" hidden>
   <video id="pVideo" playsinline muted preload="metadata" crossorigin="anonymous"></video>
   <div class="pctl glass">
     <div class="seg" id="pCam">

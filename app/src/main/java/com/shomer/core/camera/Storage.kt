@@ -55,6 +55,12 @@ class Storage {
             return uuid.matches(SD_UUID)
         }
 
+        /**
+         * Dashboard tag from the path alone: `"sd"` on a removable card, otherwise `"internal"`
+         * (`/sdcard/Shomer`, `/storage/emulated`, `/data/...`). No extra disk I/O.
+         */
+        fun location(path: String): String = if (isExternalSd(path)) "sd" else "internal"
+
         /** Path a parked segment would use, without touching the filesystem. */
         fun parkedSegmentPath(now: Long = System.currentTimeMillis()): String {
             val t = java.util.Date(now)
