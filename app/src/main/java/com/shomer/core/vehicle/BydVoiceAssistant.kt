@@ -7,19 +7,25 @@ import java.util.concurrent.TimeUnit
 /**
  * Turns BYD's voice assistant on or off. Never uninstalls and never clears data.
  *
- * Live DiLink logs: `pm disable-user` only flipped a package flag while `NeuVoiceService`
- * and ASR threads kept running (~26% CPU) as a SYSTEM|PERSISTENT uid 1000 process.
- * Disable therefore also ignores RECORD_AUDIO, disables discovered voice services, and
- * force-stops the package. Status is read from appops + process state, not from
- * `pm list packages -d` alone.
+ * Live on DiLink 3 (Android 10, shell uid 2000): `com.byd.vrassistant` is
+ * SYSTEM|PERSISTENT as uid 1000. `am force-stop` does not kill it, and
+ * `appops RECORD_AUDIO ignore` has no effect. `pm disable-user` alone leaves
+ * `.NeuVoiceService` running at ~7–26% CPU.
  *
- * Status is cached: `/api/status` is polled every second, and `pm` must not run on that path.
+ * Disable: `pm disable-user --user 0` first, then `am stopservice` of
+ * NeuVoiceService. Once the package is disabled, Android will not restart it.
+ * Enable: `pm enable` first, then `am start-foreground-service` of
+ * NeuVoiceService. Enabling the package alone does not restart the service.
+ *
+ * Status is honest: OFF only when NeuVoiceService is not running. If the
+ * service is still up, we report it as on even when the package flag says
+ * disabled. Status is cached: `/api/status` is polled every second, and `pm`
+ * must not run on that path.
  */
 object BydVoiceAssistant {
     const val PACKAGE = "com.byd.vrassistant"
+    const val SERVICE = "$PACKAGE/.NeuVoiceService"
     const val CACHE_MS = 60_000L
-    val KNOWN_SERVICES = listOf("NeuVoiceService", "SpeechService")
-    val MIC_OPS = listOf("RECORD_AUDIO", "RECORD_AUDIO_HOTWORD")
 
     data class Status(
         val installed: Boolean,
@@ -27,8 +33,7 @@ object BydVoiceAssistant {
         val packageName: String = PACKAGE,
         val error: String? = null,
         val packageEnabled: Boolean = enabled,
-        val micBlocked: Boolean = false,
-        val processRunning: Boolean = false,
+        val processRunning: Boolean = enabled,
         val state: String = if (!installed) "missing" else if (enabled) "on" else "off",
         val detail: String = "",
     ) {
@@ -37,7 +42,6 @@ object BydVoiceAssistant {
             .put("enabled", enabled)
             .put("packageName", packageName)
             .put("packageEnabled", packageEnabled)
-            .put("micBlocked", micBlocked)
             .put("processRunning", processRunning)
             .put("state", state)
             .put("detail", detail.ifBlank { statusDetail(this) })
@@ -51,7 +55,6 @@ object BydVoiceAssistant {
         val error: String? = null,
         val state: String = "",
         val detail: String = "",
-        val micBlocked: Boolean = false,
         val processRunning: Boolean = false,
     ) {
         fun json(): JSONObject = JSONObject()
@@ -60,7 +63,6 @@ object BydVoiceAssistant {
             .put("enabled", enabled)
             .put("state", state)
             .put("detail", detail)
-            .put("micBlocked", micBlocked)
             .put("processRunning", processRunning)
             .also { if (!error.isNullOrBlank()) it.put("error", error) }
     }
@@ -72,7 +74,6 @@ object BydVoiceAssistant {
     @Volatile internal var runner: Runner = ShellRunner
     @Volatile private var cached: Status? = null
     @Volatile private var cachedAt = 0L
-    @Volatile private var lastComponents: List<String> = emptyList()
 
     fun snapshot(now: Long = System.currentTimeMillis()): Status {
         val hit = cached
@@ -92,9 +93,7 @@ object BydVoiceAssistant {
         if (!before.installed) {
             return Result(false, installed = false, enabled = false, error = "המסייע הקולי של BYD לא מותקן ברכב הזה", state = "missing")
         }
-        val components = discoverComponents()
-        lastComponents = components
-        val steps = commands(enable, components)
+        val steps = commands(enable)
         var lastFail: String? = null
         for (args in steps) {
             val (code, out) = try {
@@ -111,18 +110,18 @@ object BydVoiceAssistant {
         val after = refresh()
         if (enable) {
             if (after.installed && after.enabled) {
-                return Result(true, true, true, state = after.state, detail = after.detail, micBlocked = after.micBlocked, processRunning = after.processRunning)
+                return Result(true, true, true, state = after.state, detail = after.detail, processRunning = after.processRunning)
             }
         } else {
             if (after.installed && !after.enabled) {
-                return Result(true, true, false, state = after.state, detail = after.detail, micBlocked = after.micBlocked, processRunning = after.processRunning)
+                return Result(true, true, false, state = after.state, detail = after.detail, processRunning = after.processRunning)
             }
         }
         val why = when {
             lastFail != null -> "לא הצלחתי לשנות את המסייע הקולי: $lastFail"
             else -> after.detail.ifBlank { "הפקודה רצה, אבל המצב לא השתנה" }
         }
-        return Result(false, after.installed, after.enabled, why, after.state, after.detail, after.micBlocked, after.processRunning)
+        return Result(false, after.installed, after.enabled, why, after.state, after.detail, after.processRunning)
     }
 
     fun statusText(): String {
@@ -144,21 +143,15 @@ object BydVoiceAssistant {
         if (enable) listOf("pm", "enable", PACKAGE)
         else listOf("pm", "disable-user", "--user", "0", PACKAGE)
 
-    internal fun commands(enable: Boolean, components: List<String> = emptyList()): List<List<String>> {
-        val comps = components.ifEmpty { lastComponents }
-        return if (!enable) buildList {
-            add(listOf("cmd", "appops", "set", PACKAGE, "RECORD_AUDIO", "ignore"))
-            add(listOf("cmd", "appops", "set", PACKAGE, "RECORD_AUDIO_HOTWORD", "ignore"))
-            for (c in comps) add(listOf("pm", "disable-user", "--user", "0", c))
-            add(command(false))
-            add(listOf("am", "force-stop", PACKAGE))
-        } else buildList {
-            add(listOf("cmd", "appops", "set", PACKAGE, "RECORD_AUDIO", "allow"))
-            add(listOf("cmd", "appops", "set", PACKAGE, "RECORD_AUDIO_HOTWORD", "allow"))
-            for (c in comps) add(listOf("pm", "enable", c))
-            add(command(true))
-        }
-    }
+    /** Exact live-verified order. Disable: package first, then stop the service. */
+    internal fun commands(enable: Boolean): List<List<String>> =
+        if (enable) listOf(
+            command(true),
+            listOf("am", "start-foreground-service", "-n", SERVICE),
+        ) else listOf(
+            command(false),
+            listOf("am", "stopservice", "-n", SERVICE),
+        )
 
     internal fun parseListed(output: String, packageName: String = PACKAGE): Boolean =
         output.lineSequence().any { line ->
@@ -166,128 +159,92 @@ object BydVoiceAssistant {
             t == "package:$packageName" || t.startsWith("package:$packageName ")
         }
 
-    /** `cmd appops get` : ignore/deny = blocked; allow/foreground/default = not blocked. */
-    internal fun parseAppOpBlocked(output: String, op: String = "RECORD_AUDIO"): Boolean? {
-        val t = output.lowercase()
-        if (t.contains("unknown operation") || t.contains("unknown command")) return null
-        val line = output.lineSequence().firstOrNull { it.contains(op, ignoreCase = true) } ?: output
-        val v = line.lowercase()
-        return when {
-            v.contains("ignore") || v.contains("deny") || v.contains("errored") -> true
-            v.contains("allow") || v.contains("foreground") -> false
-            v.contains("default") -> false
-            else -> null
-        }
-    }
-
-    internal fun parsePidRunning(output: String): Boolean =
+    /** True only when dumpsys lists a ServiceRecord for NeuVoiceService. */
+    internal fun parseNeuVoiceRunning(output: String): Boolean =
         output.lineSequence().any { line ->
-            val t = line.trim()
-            t.isNotEmpty() && t.split(Regex("\\s+")).any { it.toIntOrNull() != null } &&
-                !t.contains("not found", ignoreCase = true)
-        } || output.trim().matches(Regex("\\d+(\\s+\\d+)*"))
-
-    internal fun parseComponents(dump: String, packageName: String = PACKAGE): List<String> {
-        val found = linkedSetOf<String>()
-        val escaped = Regex.escape(packageName)
-        val flat = Regex("""$escaped/(\.?[A-Za-z0-9_.$]+)""")
-        for (m in flat.findAll(dump)) {
-            val cls = m.groupValues[1]
-            val full = if (cls.startsWith(".")) packageName + cls else if (cls.contains('.')) cls else "$packageName.$cls"
-            if (KNOWN_SERVICES.any { full.endsWith(it) || cls.endsWith(it) } ||
-                cls.contains("Voice", ignoreCase = true) || cls.contains("Speech", ignoreCase = true)
-            ) {
-                found += "$packageName/$full"
-            }
+            line.contains("ServiceRecord") && line.contains("NeuVoiceService")
         }
-        for (name in KNOWN_SERVICES) {
-            if (dump.contains(name)) found += "$packageName/$packageName.$name"
-        }
-        return found.toList()
-    }
 
     internal fun decide(
         installed: Boolean,
         packageEnabled: Boolean,
-        micBlocked: Boolean,
-        processRunning: Boolean,
+        serviceRunning: Boolean,
     ): Status {
         if (!installed) {
             return Status(false, false, state = "missing", detail = "המסייע הקולי של BYD לא מותקן ברכב הזה")
         }
-        // Honest "on" only when the package can run AND the mic is not blocked.
-        val on = packageEnabled && !micBlocked
-        val state = when {
-            on -> "on"
-            micBlocked && processRunning -> "silenced"
-            micBlocked -> "silenced"
-            !processRunning -> "stopped"
-            else -> "partial"
-        }
+        // OFF only when NeuVoiceService is gone. A disabled package flag is not enough:
+        // the persistent uid-1000 service can keep running after disable-user.
+        val on = serviceRunning
+        val state = if (on) "on" else "off"
         return Status(
             installed = true,
             enabled = on,
             packageEnabled = packageEnabled,
-            micBlocked = micBlocked,
-            processRunning = processRunning,
+            processRunning = serviceRunning,
             state = state,
             detail = statusDetail(
-                Status(true, on, packageEnabled = packageEnabled, micBlocked = micBlocked, processRunning = processRunning, state = state),
+                Status(true, on, packageEnabled = packageEnabled, processRunning = serviceRunning, state = state),
             ),
         )
     }
 
     internal fun statusDetail(s: Status): String = when {
         !s.installed -> "המסייע הקולי של BYD לא מותקן ברכב הזה"
-        s.enabled -> "המסייע הקולי של BYD דולק. לכיבוי: /vr off"
-        s.state == "silenced" && s.processRunning ->
-            "המסייע הקולי של BYD מושתק: המיקרופון חסום, אבל התהליך עדיין רץ. להדלקה: /vr on"
-        s.state == "silenced" ->
-            "המסייע הקולי של BYD מושתק: המיקרופון חסום. להדלקה: /vr on"
-        s.state == "stopped" || !s.processRunning ->
-            "המסייע הקולי של BYD כבוי: התהליך נעצר. להדלקה: /vr on"
-        else ->
-            "המסייע הקולי של BYD לא כבוי במלואו (התהליך עדיין רץ). להדלקה: /vr on"
+        s.enabled || s.processRunning -> "המסייע הקולי של BYD דולק. לכיבוי: /vr off"
+        else -> "המסייע הקולי של BYD כבוי. להדלקה: /vr on"
     }
 
     internal fun resetForTest(next: Runner) {
         runner = next
         cached = null
         cachedAt = 0L
-        lastComponents = emptyList()
     }
 
     private fun readStatus(): Status {
         val listed = runPm(listOf("pm", "list", "packages", PACKAGE))
             ?: return Status(installed = false, enabled = false, error = "לא ניתן לבדוק את המסייע הקולי", state = "missing")
         if (!parseListed(listed.second)) {
-            return decide(installed = false, packageEnabled = false, micBlocked = false, processRunning = false)
+            return decide(installed = false, packageEnabled = false, serviceRunning = false)
         }
         val disabled = runPm(listOf("pm", "list", "packages", "-d", PACKAGE))
             ?: return Status(installed = true, enabled = true, error = "לא ניתן לקרוא אם המסייע כבוי")
         val packageEnabled = !parseListed(disabled.second)
-        val appops = runPm(listOf("cmd", "appops", "get", PACKAGE, "RECORD_AUDIO"))
-        val micBlocked = appops?.second?.let { parseAppOpBlocked(it) } == true
-        val pid = runPm(listOf("pidof", PACKAGE))
-        val processRunning = pid?.second?.let { parsePidRunning(it) } == true
-        return decide(installed = true, packageEnabled = packageEnabled, micBlocked = micBlocked, processRunning = processRunning)
-    }
-
-    private fun discoverComponents(): List<String> {
-        val dump = runPm(listOf("dumpsys", "package", PACKAGE))?.second.orEmpty()
-        val found = parseComponents(dump)
-        return found.ifEmpty { KNOWN_SERVICES.map { "$PACKAGE/$PACKAGE.$it" } }
+        val dump = runPm(listOf("dumpsys", "activity", "services", PACKAGE), 8_000)
+        val dumpText = dump?.second.orEmpty()
+        val dumpReadable = dump != null && (
+            dump.first == 0 ||
+                parseNeuVoiceRunning(dumpText) ||
+                dumpText.contains("No services match") ||
+                dumpText.contains("ACTIVITY MANAGER")
+            )
+        if (!dumpReadable) {
+            // A failed dumpsys must not be reported as OFF.
+            return Status(
+                installed = true,
+                enabled = true,
+                packageEnabled = packageEnabled,
+                processRunning = true,
+                state = "on",
+                error = "לא ניתן לבדוק אם NeuVoiceService רץ",
+                detail = "המסייע הקולי של BYD דולק. לכיבוי: /vr off",
+            )
+        }
+        val serviceRunning = parseNeuVoiceRunning(dumpText)
+        return decide(installed = true, packageEnabled = packageEnabled, serviceRunning = serviceRunning)
     }
 
     private fun tolerated(args: List<String>, out: String): Boolean {
         val t = out.lowercase()
-        if (args.contains("RECORD_AUDIO_HOTWORD") && (t.contains("unknown") || t.contains("error"))) return true
-        if (args.firstOrNull() == "am" && t.contains("not")) return true
+        // Already stopped is success for disable; Android reports "Service not stopped".
+        if (args.take(2) == listOf("am", "stopservice") &&
+            (t.contains("not stopped") || t.contains("not running") || t.contains("was not running"))
+        ) return true
         return false
     }
 
-    private fun runPm(args: List<String>): Pair<Int, String>? = try {
-        runner.run(args, 4_000)
+    private fun runPm(args: List<String>, timeoutMs: Long = 4_000): Pair<Int, String>? = try {
+        runner.run(args, timeoutMs)
     } catch (t: Throwable) {
         Log.w(TAG, "${args.joinToString(" ")}: ${t.message}")
         null

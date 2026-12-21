@@ -1,4 +1,8 @@
-# מצב הפרויקט (עודכן 2026-12-21, גרסה 0.25.2)
+# מצב הפרויקט (עודכן 2026-12-21, גרסה 0.25.3)
+
+## 0.25.3 · כיבוי מאומת של המסייע הקולי · טרם נבדק בהתקנה
+- **מסייע קולי:** `com.byd.vrassistant` הוא SYSTEM|PERSISTENT (uid 1000). `force-stop` ו-`appops RECORD_AUDIO` לא עוצרים אותו. כיבוי: `pm disable-user --user 0` ואז `am stopservice -n com.byd.vrassistant/.NeuVoiceService`. הדלקה: `pm enable` ואז `am start-foreground-service` לאותו שירות. הסטטוס כבוי רק כש-`NeuVoiceService` לא רץ; אם השירות עדיין רץ מדווחים שהוא דולק, גם אם דגל החבילה כבוי. בלי הסרה.
+- בלי שינוי במצלמה, בקווי ההנחיה וב-ReverseOverlay.
 
 ## 0.25.2 · הישרדות ACC-OFF ורשת, כיבוי אמיתי של המסייע הקולי · טרם נבדק ברכב
 - **WifiLock:** בכיבוי `applicationContext` של תהליך ה-shell היה null והנעילה לא נתפסה. עכשיו הקשר בטוח + `PermissionBypassContext`, ובלוג נכתב אם הנעילה באמת מוחזקת.
