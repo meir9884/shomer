@@ -87,6 +87,16 @@ test("OTA install stays available without a Park-only prompt", () => {
   assert.match(app, /otaInstall'\)\.disabled = busy \|\| !o\.newer/);
 });
 
+test("remote provider click paints immediately and does not wait to show Cloudflare", () => {
+  const html = readFileSync(new URL("../app/src/main/assets/web/index.html", import.meta.url), "utf8");
+  assert.match(html, /id="rMsg"/);
+  assert.match(html, /id="rProv"/);
+  assert.match(app, /paintProv\(b\.dataset\.p\)/);
+  assert.match(app, /remoteHold/);
+  assert.match(app, /sayRemote/);
+  assert.doesNotMatch(app, /setTimeout\(loadRemote, 1500\)/);
+});
+
 test("BYD voice assistant toggle and direct APK upload are wired", () => {
   const html = readFileSync(new URL("../app/src/main/assets/web/index.html", import.meta.url), "utf8");
   assert.match(html, /המסייע הקולי של BYD/);
