@@ -433,6 +433,19 @@
         <p class="sec">מקושר ✅ התראות על תנועה ליד הרכב יגיעו לטלגרם, עם תמונה.</p>
         <div class="btns"><button class="btn" id="tgTest" type="button">שליחת בדיקה</button><button class="btn" id="tgUnlink" type="button">ניתוק</button></div>
       </div>
+      <div id="tgAlerts">
+        <h3 style="margin-top:12px">רמת התראות</h3>
+        <p class="sec" id="tgAlertHint">ברירת מחדל: התקרבות + קריטי. עוברי אורח כבוי.</p>
+        <div class="seg" id="tgAlertPreset">
+          <button type="button" data-p="critical" aria-pressed="false">קריטי בלבד</button>
+          <button type="button" data-p="alert" aria-pressed="true">חשוב וקריטי (מומלץ)</button>
+          <button type="button" data-p="all" aria-pressed="false">הכל</button>
+        </div>
+        <label class="row"><span>כללי / עוברי אורח</span><input type="checkbox" class="sw" id="tgNotice"></label>
+        <label class="row"><span>התקרבות / חשוד</span><input type="checkbox" class="sw" id="tgAlert" checked></label>
+        <label class="row"><span>קריטי / פגיעה</span><input type="checkbox" class="sw" id="tgCritical" checked></label>
+        <p class="foot">אפשר גם מטלגרם: /alerts או /alerts critical|alert|all</p>
+      </div>
     </div>
 
     <div class="panel glass" id="views" hidden>

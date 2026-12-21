@@ -97,6 +97,21 @@ test("remote provider click paints immediately and does not wait to show Cloudfl
   assert.doesNotMatch(app, /setTimeout\(loadRemote, 1500\)/);
 });
 
+test("Telegram alert tiers default to approach + critical", () => {
+  const html = readFileSync(new URL("../app/src/main/assets/web/index.html", import.meta.url), "utf8");
+  assert.match(html, /כללי \/ עוברי אורח/);
+  assert.match(html, /התקרבות \/ חשוד/);
+  assert.match(html, /קריטי \/ פגיעה/);
+  assert.match(html, /ברירת מחדל: התקרבות \+ קריטי/);
+  assert.match(html, /id="tgNotice"/);
+  assert.match(html, /id="tgAlert"/);
+  assert.match(html, /id="tgCritical"/);
+  assert.match(html, /חשוב וקריטי \(מומלץ\)/);
+  assert.match(app, /function paintAlerts/);
+  assert.match(app, /\/api\/telegram/);
+  assert.match(app, /notifyNotice/);
+});
+
 test("BYD voice assistant toggle and direct APK upload are wired", () => {
   const html = readFileSync(new URL("../app/src/main/assets/web/index.html", import.meta.url), "utf8");
   assert.match(html, /המסייע הקולי של BYD/);

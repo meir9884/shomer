@@ -67,6 +67,7 @@ function render(s) {
   if (tg) {
     $('tgSetup').hidden = tg.configured; $('tgLink').hidden = !tg.configured || tg.linked; $('tgDone').hidden = !tg.linked;
     $('tgPairCode').textContent = tg.code ? '/start ' + tg.code : '';
+    paintAlerts(tg);
   }
   if (rec) {
     painting = true;
@@ -209,6 +210,22 @@ $('tgSave').addEventListener('click', async () => {
 });
 $('tgTest').addEventListener('click', async () => { const r = await api('/api/telegram/test', {}); hint(r.error || 'נשלח'); });
 $('tgUnlink').addEventListener('click', async () => { await api('/api/telegram', {unlink: true}); poll(); });
+function paintAlerts(tg, force) {
+  if (!$('tgAlerts')) return;
+  if (!force && document.activeElement && document.activeElement.closest && document.activeElement.closest('#tgAlerts')) return;
+  const notice = !!tg.notifyNotice, alert = tg.notifyAlert !== false, critical = tg.notifyCritical !== false;
+  $('tgNotice').checked = notice; $('tgAlert').checked = alert; $('tgCritical').checked = critical;
+  const preset = tg.alertPreset || (notice && alert && critical ? 'all' : !notice && alert && critical ? 'alert' : !notice && !alert && critical ? 'critical' : 'custom');
+  document.querySelectorAll('#tgAlertPreset button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.p === preset)));
+}
+async function saveAlerts(body) {
+  const r = await api('/api/telegram', body);
+  if (r.error) hint(r.error); else { paintAlerts(r, true); hint('רמת ההתראות נשמרה'); }
+}
+document.querySelectorAll('#tgAlertPreset button').forEach(b => b.addEventListener('click', () => saveAlerts({preset: b.dataset.p})));
+['tgNotice', 'tgAlert', 'tgCritical'].forEach(id => $(id).addEventListener('change', () => saveAlerts({
+  notifyNotice: $('tgNotice').checked, notifyAlert: $('tgAlert').checked, notifyCritical: $('tgCritical').checked
+})));
 $('stop').addEventListener('click', () => { $('confirm').hidden = false; });
 $('stopNo').addEventListener('click', () => { $('confirm').hidden = true; });
 $('confirm').addEventListener('click', e => { if (e.target === $('confirm')) $('confirm').hidden = true; });

@@ -588,7 +588,14 @@ class WebModule : Module {
                 val tg = core.telegram ?: return Response.error(409, "מודול הטלגרם לא פעיל")
                 val b = jsonBody(r)
                 if (b.optBoolean("unlink")) { tg.unlink(); return Response.json(tg.state.toString()) }
+                val alertsOnly = b.has("notifyNotice") || b.has("notifyAlert") || b.has("notifyCritical") ||
+                    b.has("preset") || b.has("alerts") || b.has("criticalDwellMs")
+                if (alertsOnly && b.optString("token").isEmpty()) {
+                    tg.setAlerts(b)
+                    return Response.json(tg.state.toString())
+                }
                 val code = tg.setToken(b.optString("token")) ?: return Response.error(400, "הטוקן לא תקין או שאין חיבור לאינטרנט")
+                if (alertsOnly) tg.setAlerts(b)
                 Response.json(tg.state.put("code", code).toString())
             }
 
