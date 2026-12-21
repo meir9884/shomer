@@ -224,16 +224,19 @@ class ParkedModule : Module {
     }
 
     /**
-     * Proximity needs Bluetooth: some BYD firmware turns the radio off at ACC-OFF. Only when a phone is selected,
-     * and only turning it on (never off). Same idea as OverDrive's parked Bluetooth keep-alive.
+     * Proximity needs Bluetooth: BYD turns the radio off at ACC-OFF (`bluetooth_on=0`).
+     * keepBluetoothParked (default on) brings it back even before a phone is saved, so the
+     * dashboard can still list paired phones. If that setting is off, we still restore the
+     * radio when a phone is selected. Only turning it on, never off.
      */
     private fun bluetoothTick() {
-        if (core.access?.conf?.watching != true) return
-        val bt = try { android.bluetooth.BluetoothAdapter.getDefaultAdapter() } catch (_: Throwable) { null } ?: return
-        if (bt.isEnabled) return
+        val access = core.access
+        val keep = access?.conf?.keepBluetoothParked ?: true
+        val watching = access?.conf?.watching == true
+        if (!keep && !watching) return
+        if (com.shomer.core.access.PhoneSignal.isOn()) return
         Log.i(TAG, "parked: Bluetooth was off, turning it on for proximity")
-        val ok = try { @Suppress("DEPRECATION") bt.enable() } catch (_: Throwable) { false }
-        if (!ok) ShellSettings.run("svc", "bluetooth", "enable")
+        com.shomer.core.access.PhoneSignal.enable()
     }
 
     /**

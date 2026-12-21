@@ -804,15 +804,103 @@ $('sSave').addEventListener('click', async () => {
   say(r.ok ? 'נשמר' : 'השמירה נכשלה');
 });
 let aTimer = 0, accessDirty = false, accessSaving = false, justSavedUntil = 0, accessReady = false;
-function selectedPhones() {
-  return [...document.querySelectorAll('#aPhones input[type=checkbox]:checked')].map(x => x.value);
-}
 function doorHe(v) { return v === true ? 'סגור' : v === false ? 'פתוח' : 'לא ידוע'; }
 function holdAccess() {
   return accessDirty || accessSaving || Date.now() < justSavedUntil;
 }
+function phoneStatusHe(p) {
+  if (!p.enabled) return 'כבוי';
+  const bits = [];
+  if (p.connected) bits.push('מחובר');
+  if (p.near) bits.push('קרוב');
+  else if (p.zone) bits.push(p.zone);
+  if (p.rssi != null) bits.push(p.rssi + ' dBm');
+  return bits.join(' · ') || 'לא מחובר';
+}
+function paintSavedPhones(j) {
+  const box = $('aSaved');
+  const list = j.savedPhones || [];
+  const sig = list.map(p => [p.mac, p.name, p.enabled].join(':')).join('|');
+  if (box.dataset.sig !== sig) {
+    box.dataset.sig = sig;
+    box.textContent = '';
+    if (!list.length) {
+      box.innerHTML = '<p class="sec">אין טלפונים שמורים</p>';
+      return;
+    }
+    list.forEach(p => {
+      const row = document.createElement('div');
+      row.className = 'phone-row';
+      row.dataset.mac = p.mac;
+      row.innerHTML = '<div class="meta"><b></b><small></small></div><input type="checkbox" class="sw"><button type="button" class="rm" aria-label="הסר">×</button>';
+      row.querySelector('b').textContent = p.name || p.mac;
+      const sw = row.querySelector('input');
+      sw.checked = !!p.enabled;
+      sw.dataset.mac = p.mac;
+      sw.addEventListener('change', async () => {
+        await postAccess({togglePhone: {mac: p.mac, enabled: sw.checked}});
+        loadAccess();
+      });
+      row.querySelector('.rm').addEventListener('click', async () => {
+        await postAccess({removePhone: p.mac});
+        loadAccess();
+      });
+      box.append(row);
+    });
+  }
+  list.forEach(p => {
+    const row = [...box.querySelectorAll('.phone-row')].find(r => r.dataset.mac === p.mac);
+    if (!row) return;
+    row.querySelector('small').textContent = (p.mac || '') + ' · ' + phoneStatusHe(p);
+    const sw = row.querySelector('input');
+    if (sw && document.activeElement !== sw) sw.checked = !!p.enabled;
+  });
+}
+function paintPairedSelect(j) {
+  const sel = $('aAddSel');
+  const saved = new Set((j.savedPhones || []).map(p => String(p.mac || '').toUpperCase()));
+  const paired = (j.pairedPhones || j.phones || []).filter(p => !saved.has(String(p.address || p.mac || '').toUpperCase()));
+  const hint = $('aPairedHint');
+  const keep = sel.value;
+  sel.textContent = '';
+  const empty = document.createElement('option');
+  empty.value = '';
+  empty.textContent = 'בחרו טלפון מצומד';
+  sel.append(empty);
+  paired.forEach(p => {
+    const o = document.createElement('option');
+    o.value = p.address || p.mac;
+    o.textContent = (p.name || o.value) + (p.connected ? ' · מחובר' : '');
+    sel.append(o);
+  });
+  if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+  if (j.bluetoothOn === false) {
+    hint.hidden = true;
+  } else if (!paired.length && !(j.savedPhones || []).length) {
+    hint.hidden = false;
+    hint.textContent = 'אין טלפונים מצומדים לרכב';
+  } else if (!paired.length) {
+    hint.hidden = false;
+    hint.textContent = 'כל הטלפונים המצומדים כבר שמורים';
+  } else hint.hidden = true;
+}
+function paintAccessLog(j) {
+  const ul = $('aLog');
+  const rows = j.events || [];
+  if (!rows.length) { ul.innerHTML = '<li class="muted">אין עדיין רשומות</li>'; return; }
+  ul.textContent = '';
+  rows.slice(0, 40).forEach(e => {
+    const li = document.createElement('li');
+    const when = e.at ? new Date(e.at).toLocaleString('he-IL', {hour:'2-digit', minute:'2-digit', day:'2-digit', month:'2-digit'}) : '';
+    const src = e.source === 'fob' || e.source === 'key_button' ? 'שלט' : e.source === 'handle' ? 'ידית' : 'טלפון';
+    li.innerHTML = '<span></span><span class="v"></span>';
+    li.querySelector('span').textContent = (EV[e.type] || e.type) + (e.ok === false ? ' · נכשל' : '');
+    li.querySelector('.v').textContent = [src, e.rssi != null ? e.rssi + ' dBm' : '', e.detail || '', when].filter(Boolean).join(' · ');
+    ul.append(li);
+  });
+}
 function paintAccessLive(j) {
-  const picked = (j.phonesSelected || []).length || !!j.phone;
+  const picked = (j.phonesSelected || []).length || !!j.phone || (j.savedPhones || []).some(p => p.enabled);
   $('aConn').textContent = !picked ? 'לא נבחר טלפון' : j.connected ? 'מחובר' : 'לא מחובר';
   $('aRssi').textContent = (j.rawRssi ?? '—') + ' / ' + (j.medianRssi ?? j.rssi ?? '—') + ' dBm';
   $('aZone').textContent = j.zone || '—';
@@ -821,39 +909,26 @@ function paintAccessLive(j) {
   $('aNow').textContent = (j.last ? j.last + ' · ' : '') + (j.phoneStatus || []).map(p => (p.address || '').slice(-5) + ' ' + (p.zone || '') + ' ' + (p.medianRssi ?? '—')).join(' · ');
   $('kNow').textContent = 'שלט: ' + (j.fob || '—') + (j.fobLast ? ' · ' + j.fobLast : '') + ' (פועל רק כשהרכב כבוי)';
   $('aSafeNow').textContent = j.safeZoneEnabled ? ('אזור בטוח פעיל · רדיוס ' + (j.safeZoneRadiusM || 100) + ' מ׳' + (j.inSafeZone ? ' · הרכב בפנים' : '')) : 'אזור בטוח כבוי';
+  $('aBtBanner').hidden = j.bluetoothOn !== false;
 }
 function paintAccessToggles(j) {
-  const box = $('aPhones');
-  const chosen = new Set((j.phonesSelected || (j.phone ? [j.phone] : [])).map(s => String(s).toUpperCase()));
-  box.querySelectorAll('input[type=checkbox]').forEach(x => { x.checked = chosen.has(x.value.toUpperCase()); });
   $('aLock').checked = !!j.autoLock; $('aUnlock').checked = !!j.autoUnlock;
+  $('aKeepBt').checked = j.keepBluetoothParked !== false;
   $('aNear').value = j.near; $('aAway').value = j.away; $('kLock').checked = !!j.keyLock; $('kUnlock').checked = !!j.keyUnlock;
   $('aSafe').checked = !!j.safeZoneEnabled; $('aSafeR').value = j.safeZoneRadiusM || 100;
   $('apMir').checked = !!j.approachMirrors; $('apFlash').checked = !!j.approachFlash; $('apTg').checked = j.approachTelegram !== false;
   $('lvMir').checked = !!j.leaveMirrors; $('lvWin').checked = !!j.leaveWindows; $('lvSen').checked = !!j.leaveSentry; $('lvTg').checked = j.leaveTelegram !== false;
 }
+async function postAccess(body) {
+  const r = await fetch('/api/access', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify(body)});
+  return r;
+}
 async function loadAccess() {
   try {
     const j = await (await fetch('/api/access')).json();
-    const box = $('aPhones');
-    const list = j.phones || [];
-    if (box.dataset.n != list.length) {
-      box.textContent = '';
-      if (!list.length) box.innerHTML = '<p class="sec">אין טלפונים מצומדים לרכב</p>';
-      list.forEach(p => {
-        const lab = document.createElement('label'); lab.className = 'row';
-        lab.innerHTML = '<span></span><input type="checkbox" class="sw">';
-        lab.querySelector('span').textContent = p.name + (p.connected ? ' · מחובר' : '');
-        lab.querySelector('input').value = p.address;
-        box.append(lab);
-      });
-      box.dataset.n = list.length;
-    } else {
-      [...box.querySelectorAll('label')].forEach((lab, i) => {
-        const p = list[i]; if (!p) return;
-        lab.querySelector('span').textContent = p.name + (p.connected ? ' · מחובר' : '');
-      });
-    }
+    paintSavedPhones(j);
+    paintPairedSelect(j);
+    paintAccessLog(j);
     if (!holdAccess()) paintAccessToggles(j);
     paintAccessLive(j);
     accessReady = true;
@@ -862,7 +937,7 @@ async function loadAccess() {
 async function saveAccess() {
   accessSaving = true;
   try {
-    const r = await fetch('/api/access', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify(accessBody())});
+    const r = await postAccess(accessBody());
     say(r.ok ? 'נשמר' : 'השמירה נכשלה');
     justSavedUntil = Date.now() + 2500;
     accessDirty = false;
@@ -871,14 +946,17 @@ async function saveAccess() {
 }
 $('accessBox').addEventListener('toggle', () => { clearInterval(aTimer); if ($('accessBox').open) { loadAccess(); aTimer = setInterval(loadAccess, 1000); } });
 $('accessBox').addEventListener('change', e => {
-  if (!accessReady || !e.target || e.target.tagName !== 'INPUT') return;
+  if (!accessReady || !e.target) return;
+  if (e.target.closest && (e.target.closest('#aSaved') || e.target.id === 'aAddSel')) return;
+  if (e.target.tagName !== 'INPUT') return;
   accessDirty = true;
   saveAccess();
 });
 function accessBody() {
   return {
     keyLock: $('kLock').checked, keyUnlock: $('kUnlock').checked,
-    phones: selectedPhones(), autoLock: $('aLock').checked, autoUnlock: $('aUnlock').checked,
+    autoLock: $('aLock').checked, autoUnlock: $('aUnlock').checked,
+    keepBluetoothParked: $('aKeepBt').checked,
     near: +$('aNear').value, away: +$('aAway').value,
     safeZoneEnabled: $('aSafe').checked, safeZoneRadiusM: +$('aSafeR').value || 100,
     approachMirrors: $('apMir').checked, approachFlash: $('apFlash').checked, approachTelegram: $('apTg').checked,
@@ -886,6 +964,21 @@ function accessBody() {
   };
 }
 $('aSave').addEventListener('click', async () => { await saveAccess(); loadAccess(); });
+$('aAddBtn').addEventListener('click', async () => {
+  const sel = $('aAddSel');
+  if (!sel.value) { say('בחרו טלפון מצומד'); return; }
+  const name = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].textContent.split(' · ')[0] : sel.value;
+  const r = await postAccess({addPhone: {mac: sel.value, name}});
+  say(r.ok ? 'הטלפון נוסף' : 'הוספה נכשלה');
+  loadAccess();
+});
+$('aRefreshPhones').addEventListener('click', () => loadAccess());
+$('aLogRefresh').addEventListener('click', () => loadAccess());
+$('aBtOn').addEventListener('click', async () => {
+  const r = await fetch('/api/access/bluetooth', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: '{}'});
+  say(r.ok ? 'מנסה להדליק בלוטות׳' : 'ההדלקה נכשלה');
+  loadAccess();
+});
 $('aCalNear').addEventListener('click', async () => {
   const r = await fetch('/api/access', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify({calibrate: 'near'})});
   const j = await r.json().catch(() => ({})); say(r.ok ? 'נשמר סף קרוב: ' + (j.near ?? '') : (j.error || 'אין אות')); loadAccess();

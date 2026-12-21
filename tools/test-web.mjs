@@ -74,6 +74,32 @@ test("access poll does not need document.activeElement to keep toggles", () => {
   assert.match(app, /accessBox'\)\.addEventListener\('change'/);
 });
 
+test("proximity card manages saved phones and does not treat Bluetooth-off as unpaired", () => {
+  const html = readFileSync(new URL("../app/src/main/assets/web/index.html", import.meta.url), "utf8");
+  assert.match(html, /נעילה ופתיחה לפי קרבת הטלפון והשלט/);
+  assert.match(html, /טלפונים שמורים/);
+  assert.match(html, /הוסף טלפון מצומד/);
+  assert.match(html, /הבלוטות׳ של הרכב כבוי כרגע/);
+  assert.match(html, /הדלק בלוטות׳/);
+  assert.match(html, /שמור בלוטות׳ דולק בחניה/);
+  assert.match(html, /יומן פתיחה ונעילה \(טלפון ושלט\)/);
+  assert.match(html, /id="aSaved"/);
+  assert.match(html, /id="aAddSel"/);
+  assert.match(html, /id="aBtOn"/);
+  assert.match(html, /id="aKeepBt"/);
+  assert.match(html, /id="aLog"/);
+  assert.match(app, /savedPhones/);
+  assert.match(app, /bluetoothOn/);
+  assert.match(app, /keepBluetoothParked/);
+  assert.match(app, /addPhone/);
+  assert.match(app, /removePhone/);
+  assert.match(app, /togglePhone/);
+  assert.match(app, /\/api\/access\/bluetooth/);
+  assert.doesNotMatch(app, /phones: selectedPhones\(\)/);
+  assert.match(app, /אין טלפונים שמורים/);
+  assert.match(app, /j\.bluetoothOn === false/);
+});
+
 test("dashboard no longer loads MapLibre from a CDN", () => {
   const html = readFileSync(new URL("../app/src/main/assets/web/index.html", import.meta.url), "utf8");
   assert.doesNotMatch(html, /maplibre|unpkg/);

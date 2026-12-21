@@ -163,6 +163,17 @@ details.adv summary{cursor:pointer;font-size:14px;font-weight:500;color:var(--ac
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0 4px}
 .grid2 .btn{height:44px}
 .phone-list .row{border-top:1px solid var(--line)}
+.phone-row{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding:8px 0}
+.phone-row .meta{flex:1}
+.phone-row .meta b{display:block;font-weight:500}
+.phone-row .meta small{color:var(--muted);font-size:12px}
+.phone-row .rm{border:0;background:none;color:#ffb4b4;font-size:20px;line-height:1;cursor:pointer;padding:4px 8px}
+.bt-banner{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0;padding:10px 12px;border-radius:12px;background:#fff6e8;color:#8a4b00}
+.bt-banner p{margin:0;font-weight:500}
+.bt-banner .btn{flex:none;height:40px}
+.add-phone{gap:8px;flex-wrap:wrap}
+.add-phone select{flex:1;max-width:none}
+.add-phone .btn{flex:none;height:40px}
 .live-access{margin:4px 0 8px}
 .chip[aria-pressed="true"]{background:var(--accent);color:#061018;border-color:var(--accent)}
 .ghost{height:40px;border:0;background:none;color:var(--muted);font:inherit;font-size:13px}

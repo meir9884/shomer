@@ -1,6 +1,5 @@
 package com.shomer.core.access
 
-import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.content.IntentFilter
 import com.shomer.core.Core
@@ -10,7 +9,6 @@ import com.shomer.core.vehicle.CarHal
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.util.Properties
 
 /**
  * Locks the car when the owner's phones walk away and unlocks when one comes back.
@@ -20,29 +18,14 @@ import java.util.Properties
  *   or not standing in P.
  * - Several phones: any near phone can unlock; walk-away lock needs every selected phone away.
  * - Tesla-style guards: open door/trunk blocks lock; GPS safe zone blocks automatic unlock.
+ * - Saved phones live in access.conf (name + enabled). Bluetooth being off does not hide or wipe them.
  */
 class AccessModule : Module {
     override val id = "access"
 
-    data class Conf(
-        val phones: List<String> = emptyList(),
-        val autoLock: Boolean = false, val autoUnlock: Boolean = false,
-        val near: Int = -12, val away: Int = -24,
-        val keyLock: Boolean = false, val keyUnlock: Boolean = false,
-        val safeZoneEnabled: Boolean = false,
-        val safeZoneLat: Double = 0.0, val safeZoneLon: Double = 0.0, val safeZoneRadiusM: Int = 100,
-        val approachMirrors: Boolean = false, val approachFlash: Boolean = false, val approachTelegram: Boolean = true,
-        val leaveMirrors: Boolean = false, val leaveWindows: Boolean = false, val leaveSentry: Boolean = false,
-        val leaveTelegram: Boolean = true,
-    ) {
-        val phone: String get() = phones.firstOrNull() ?: ""
-        val watching: Boolean get() = phones.isNotEmpty()
-        val acting: Boolean get() = watching && (autoLock || autoUnlock)
-    }
-
     private lateinit var core: Core
     private lateinit var file: File
-    @Volatile var conf = Conf()
+    @Volatile var conf = AccessConf.Conf()
         private set
     @Volatile private var running = false
     private var thread: Thread? = null
@@ -72,7 +55,7 @@ class AccessModule : Module {
     override fun start(core: Core) {
         this.core = core
         file = File(core.paths.state, "access.conf")
-        conf = load()
+        conf = AccessConf.load(file)
         fleet.sync(conf.phones, conf.near, conf.away)
         core.access = this
         running = true
@@ -129,6 +112,26 @@ class AccessModule : Module {
                 .put("zone", zoneHe(zone)).put("medianRssi", med ?: JSONObject.NULL)
                 .put("rawRssi", signals[addr]?.last ?: JSONObject.NULL))
         }
+        val btOn = PhoneSignal.isOn()
+        val lookup = PhoneSignal.bonded()
+        val paired = JSONArray()
+        for (d in lookup.devices) {
+            paired.put(JSONObject().put("address", d.address).put("mac", d.address)
+                .put("name", d.name).put("connected", d.connected))
+        }
+        val saved = JSONArray()
+        val status = fleet.status().associateBy { it.first }
+        for (p in c.saved) {
+            val st = status[p.mac]
+            val rssiNow = st?.third ?: signals[p.mac]?.last
+            saved.put(JSONObject()
+                .put("mac", p.mac).put("address", p.mac).put("name", p.name)
+                .put("enabled", p.enabled)
+                .put("connected", p.enabled && isConnected(p.mac))
+                .put("near", st?.second == Proximity.Zone.NEAR)
+                .put("rssi", rssiNow ?: JSONObject.NULL)
+                .put("zone", st?.let { zoneHe(it.second) } ?: "לא ידוע"))
+        }
         return JSONObject()
             .put("phone", c.phone).put("phonesSelected", JSONArray(c.phones))
             .put("autoLock", c.autoLock).put("autoUnlock", c.autoUnlock)
@@ -143,7 +146,12 @@ class AccessModule : Module {
             .put("safeZoneEnabled", c.safeZoneEnabled)
             .put("safeZoneLat", c.safeZoneLat).put("safeZoneLon", c.safeZoneLon)
             .put("safeZoneRadiusM", c.safeZoneRadiusM)
-            .put("phones", phones()).put("phoneStatus", phones)
+            .put("phones", paired).put("pairedPhones", paired).put("phoneStatus", phones)
+            .put("savedPhones", saved)
+            .put("bluetoothOn", btOn)
+            .put("pairedUnavailable", !btOn || lookup.failed)
+            .put("keepBluetoothParked", c.keepBluetoothParked)
+            .put("events", AccessConf.proximityEvents(core.activity))
             .put("keyLock", c.keyLock).put("keyUnlock", c.keyUnlock)
             .put("fob", fobState).put("fobLast", fobLast)
             .put("approachMirrors", c.approachMirrors).put("approachFlash", c.approachFlash)
@@ -371,52 +379,31 @@ class AccessModule : Module {
     private fun sleepUntilWoken(ms: Long) = synchronized(wake) { wake.wait(ms) }
     private fun now() = android.os.SystemClock.elapsedRealtime()
 
-    private fun isConnected(addr: String): Boolean = try {
-        val d = BluetoothAdapter.getDefaultAdapter()?.getRemoteDevice(addr)
-        d != null && (d.javaClass.getMethod("isConnected").invoke(d) as? Boolean == true)
-    } catch (_: Throwable) { false }
+    private fun isConnected(addr: String): Boolean = PhoneSignal.isConnected(addr)
 
     private fun closeSignals() {
         signals.values.forEach { try { it.close() } catch (_: Throwable) {} }
         signals.clear()
     }
 
-    /** Phones paired with the car, for the settings list. */
+    /** Phones paired with the car, for the settings list. Empty when Bluetooth is off. */
     fun phones(): JSONArray {
         val a = JSONArray()
-        try {
-            BluetoothAdapter.getDefaultAdapter()?.bondedDevices?.forEach { d ->
-                a.put(JSONObject().put("address", d.address).put("name", d.name ?: d.address).put("connected", isConnected(d.address)))
-            }
-        } catch (t: Throwable) { Log.w(TAG, "paired list: ${t.message}") }
+        for (d in PhoneSignal.bonded().devices) {
+            a.put(JSONObject().put("address", d.address).put("name", d.name).put("connected", d.connected))
+        }
         return a
     }
 
-    fun save(c: Conf) {
-        val mac = Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")
-        val phones = c.phones.map { it.uppercase() }.filter { mac.matches(it) }.distinct()
-        val near = c.near.coerceIn(-60, 10)
-        val clean = c.copy(
-            phones = phones, near = near, away = c.away.coerceIn(-100, near - 4),
-            safeZoneRadiusM = c.safeZoneRadiusM.coerceIn(20, 2_000),
-        )
+    fun enableBluetooth(): Boolean = PhoneSignal.enable()
+
+    fun save(c: AccessConf.Conf) {
+        val clean = AccessConf.sanitize(c)
         if (clean.phones != conf.phones) fleet.reset()
         conf = clean
         fleet.sync(clean.phones, clean.near, clean.away)
-        file.writeText(buildString {
-            append("phone=${clean.phone}\n")
-            append("phones=${clean.phones.joinToString(",")}\n")
-            append("auto_lock=${clean.autoLock}\nauto_unlock=${clean.autoUnlock}\n")
-            append("near=${clean.near}\naway=${clean.away}\n")
-            append("key_lock=${clean.keyLock}\nkey_unlock=${clean.keyUnlock}\n")
-            append("safe_zone=${clean.safeZoneEnabled}\n")
-            append("safe_lat=${clean.safeZoneLat}\nsafe_lon=${clean.safeZoneLon}\nsafe_radius=${clean.safeZoneRadiusM}\n")
-            append("approach_mirrors=${clean.approachMirrors}\napproach_flash=${clean.approachFlash}\n")
-            append("approach_telegram=${clean.approachTelegram}\n")
-            append("leave_mirrors=${clean.leaveMirrors}\nleave_windows=${clean.leaveWindows}\n")
-            append("leave_sentry=${clean.leaveSentry}\nleave_telegram=${clean.leaveTelegram}\n")
-        })
-        fobWorker.execute { fobApply() }
+        AccessConf.save(file, clean)
+        if (::fobRx.isInitialized) fobWorker.execute { fobApply() }
         synchronized(wake) { wake.notifyAll() }
     }
 
@@ -434,63 +421,9 @@ class AccessModule : Module {
         return true
     }
 
-    /** Dashboard POST: missing keys keep the current value. */
+    /** Dashboard POST: missing keys keep the current value. phones/phone never wipe saved phones. */
     fun apply(b: JSONObject) {
-        val c = conf
-        val phones = when {
-            b.has("phones") -> {
-                val a = b.optJSONArray("phones") ?: JSONArray()
-                (0 until a.length()).map { a.optString(it) }
-            }
-            b.has("phone") -> listOfNotNull(b.optString("phone").takeIf { it.isNotEmpty() })
-            else -> c.phones
-        }
-        save(c.copy(
-            phones = phones,
-            autoLock = b.optBoolean("autoLock", c.autoLock),
-            autoUnlock = b.optBoolean("autoUnlock", c.autoUnlock),
-            near = b.optInt("near", c.near), away = b.optInt("away", c.away),
-            keyLock = b.optBoolean("keyLock", c.keyLock), keyUnlock = b.optBoolean("keyUnlock", c.keyUnlock),
-            safeZoneEnabled = b.optBoolean("safeZoneEnabled", c.safeZoneEnabled),
-            safeZoneLat = b.optDouble("safeZoneLat", c.safeZoneLat),
-            safeZoneLon = b.optDouble("safeZoneLon", c.safeZoneLon),
-            safeZoneRadiusM = b.optInt("safeZoneRadiusM", c.safeZoneRadiusM),
-            approachMirrors = b.optBoolean("approachMirrors", c.approachMirrors),
-            approachFlash = b.optBoolean("approachFlash", c.approachFlash),
-            approachTelegram = b.optBoolean("approachTelegram", c.approachTelegram),
-            leaveMirrors = b.optBoolean("leaveMirrors", c.leaveMirrors),
-            leaveWindows = b.optBoolean("leaveWindows", c.leaveWindows),
-            leaveSentry = b.optBoolean("leaveSentry", c.leaveSentry),
-            leaveTelegram = b.optBoolean("leaveTelegram", c.leaveTelegram),
-        ))
-    }
-
-    private fun load(): Conf {
-        val p = Properties().apply { try { file.inputStream().use { load(it) } } catch (_: Throwable) {} }
-        val d = Conf()
-        val listed = p.getProperty("phones")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
-        val single = p.getProperty("phone") ?: ""
-        val phones = (listed.ifEmpty { listOfNotNull(single.takeIf { it.isNotEmpty() }) }).map { it.uppercase() }
-        return Conf(
-            phones = phones,
-            autoLock = p.getProperty("auto_lock")?.toBoolean() ?: d.autoLock,
-            autoUnlock = p.getProperty("auto_unlock")?.toBoolean() ?: d.autoUnlock,
-            near = p.getProperty("near")?.toIntOrNull() ?: d.near,
-            away = p.getProperty("away")?.toIntOrNull() ?: d.away,
-            keyLock = p.getProperty("key_lock")?.toBoolean() ?: false,
-            keyUnlock = p.getProperty("key_unlock")?.toBoolean() ?: false,
-            safeZoneEnabled = p.getProperty("safe_zone")?.toBoolean() ?: false,
-            safeZoneLat = p.getProperty("safe_lat")?.toDoubleOrNull() ?: 0.0,
-            safeZoneLon = p.getProperty("safe_lon")?.toDoubleOrNull() ?: 0.0,
-            safeZoneRadiusM = p.getProperty("safe_radius")?.toIntOrNull() ?: 100,
-            approachMirrors = p.getProperty("approach_mirrors")?.toBoolean() ?: false,
-            approachFlash = p.getProperty("approach_flash")?.toBoolean() ?: false,
-            approachTelegram = p.getProperty("approach_telegram")?.toBoolean() ?: true,
-            leaveMirrors = p.getProperty("leave_mirrors")?.toBoolean() ?: false,
-            leaveWindows = p.getProperty("leave_windows")?.toBoolean() ?: false,
-            leaveSentry = p.getProperty("leave_sentry")?.toBoolean() ?: false,
-            leaveTelegram = p.getProperty("leave_telegram")?.toBoolean() ?: true,
-        )
+        save(AccessConf.merge(conf, b))
     }
 
     companion object {

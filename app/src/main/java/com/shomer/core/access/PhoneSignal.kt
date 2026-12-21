@@ -1,10 +1,14 @@
 package com.shomer.core.access
 
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
 import android.os.ParcelUuid
 import com.shomer.core.Log
+import com.shomer.core.ShellSettings
+import java.io.File
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 import java.util.UUID
@@ -95,5 +99,152 @@ class PhoneSignal(private val address: String) : AutoCloseable {
         if (id >= 0) try { unregM?.invoke(gatt, id) } catch (_: Throwable) {}
     }
 
-    companion object { private const val TAG = "PhoneSignal" }
+    companion object {
+        private const val TAG = "PhoneSignal"
+
+        data class Bonded(val address: String, val name: String, val connected: Boolean)
+
+        data class BondedLookup(val devices: List<Bonded>, val failed: Boolean)
+
+        fun isOn(): Boolean = try {
+            val a = BluetoothAdapter.getDefaultAdapter()
+            if (a != null) a.isEnabled
+            else ShellSettings.getInt("global", "bluetooth_on", 0) == 1
+        } catch (_: Throwable) {
+            ShellSettings.getInt("global", "bluetooth_on", 0) == 1
+        }
+
+        /** Turn the radio on. Never turns it off. */
+        fun enable(): Boolean {
+            if (isOn()) return true
+            try {
+                @Suppress("DEPRECATION")
+                BluetoothAdapter.getDefaultAdapter()?.enable()
+            } catch (_: Throwable) {}
+            if (!isOn()) ShellSettings.run("svc", "bluetooth", "enable")
+            bondedCache = null
+            return isOn()
+        }
+
+        fun isConnected(addr: String): Boolean = try {
+            val d = BluetoothAdapter.getDefaultAdapter()?.getRemoteDevice(addr)
+            d != null && (d.javaClass.getMethod("isConnected").invoke(d) as? Boolean == true)
+        } catch (_: Throwable) { false }
+
+        /**
+         * Bonded phones. Android 10's adapter list is empty while Bluetooth is off, so we also
+         * ask IBluetooth and, if needed, the bluedroid config the stack already wrote.
+         */
+        @Volatile private var bondedCache: BondedLookup? = null
+        @Volatile private var bondedCacheAt = 0L
+
+        fun bonded(): BondedLookup {
+            val now = System.currentTimeMillis()
+            bondedCache?.let { if (now - bondedCacheAt < 3_000) return it }
+            val got = lookupBonded()
+            bondedCache = got
+            bondedCacheAt = now
+            return got
+        }
+
+        private fun lookupBonded(): BondedLookup {
+            val seen = LinkedHashMap<String, Bonded>()
+            var failed = false
+            try {
+                BluetoothAdapter.getDefaultAdapter()?.bondedDevices?.forEach { d ->
+                    put(seen, d.address, d.name, isConnected(d.address))
+                }
+            } catch (t: Throwable) {
+                failed = true
+                Log.w(TAG, "adapter bonded: ${t.message}")
+            }
+            if (seen.isEmpty()) {
+                try {
+                    fromService().forEach { put(seen, it.address, it.name, it.connected) }
+                } catch (t: Throwable) {
+                    failed = true
+                    Log.w(TAG, "service bonded: ${t.message}")
+                }
+            }
+            if (seen.isEmpty()) {
+                try {
+                    fromBtConfig().forEach { put(seen, it.address, it.name, false) }
+                } catch (t: Throwable) {
+                    failed = true
+                    Log.w(TAG, "bt_config bonded: ${t.message}")
+                }
+            }
+            return BondedLookup(seen.values.toList(), failed && seen.isEmpty())
+        }
+
+        internal fun parseBtConfig(text: String): List<Bonded> {
+            val out = ArrayList<Bonded>()
+            var mac: String? = null
+            var name: String? = null
+            fun flush() {
+                val m = AccessConf.mac(mac) ?: return
+                out += Bonded(m, name?.trim().orEmpty().ifEmpty { m }, false)
+            }
+            for (raw in text.lineSequence()) {
+                val line = raw.trim()
+                if (line.startsWith("[") && line.endsWith("]")) {
+                    flush()
+                    val head = line.substring(1, line.length - 1)
+                    mac = AccessConf.mac(head)
+                    name = null
+                    continue
+                }
+                if (mac != null && line.startsWith("Name", ignoreCase = true)) {
+                    name = line.substringAfter('=').trim()
+                }
+            }
+            flush()
+            return out.distinctBy { it.address }
+        }
+
+        private fun put(seen: LinkedHashMap<String, Bonded>, address: String?, name: String?, connected: Boolean) {
+            val mac = AccessConf.mac(address) ?: return
+            if (mac in seen) return
+            seen[mac] = Bonded(mac, name?.trim().orEmpty().ifEmpty { mac }, connected)
+        }
+
+        private fun fromService(): List<Bonded> {
+            val mb = Class.forName("android.os.ServiceManager")
+                .getMethod("getService", String::class.java).invoke(null, "bluetooth_manager") as? IBinder
+                ?: return emptyList()
+            val mgr = Class.forName("android.bluetooth.IBluetoothManager\$Stub")
+                .getMethod("asInterface", IBinder::class.java).invoke(null, mb) ?: return emptyList()
+            val bt = mgr.javaClass.methods.firstOrNull { it.name == "getBluetooth" && it.parameterTypes.isEmpty() }
+                ?.invoke(mgr) ?: return emptyList()
+            val raw = bt.javaClass.methods.firstOrNull { it.name == "getBondedDevices" && it.parameterTypes.isEmpty() }
+                ?.invoke(bt) ?: return emptyList()
+            val devices = when (raw) {
+                is Array<*> -> raw.toList()
+                is Collection<*> -> raw.toList()
+                else -> emptyList()
+            }
+            return devices.mapNotNull { d ->
+                val dev = d as? BluetoothDevice ?: return@mapNotNull null
+                val mac = AccessConf.mac(dev.address) ?: return@mapNotNull null
+                Bonded(mac, dev.name ?: mac, isConnected(mac))
+            }
+        }
+
+        private fun fromBtConfig(): List<Bonded> {
+            val paths = listOf(
+                "/data/misc/bluedroid/bt_config.conf",
+                "/data/misc/bluetooth/bt_config.conf",
+            )
+            for (path in paths) {
+                val f = File(path)
+                val text = try { if (f.canRead()) f.readText() else null } catch (_: Throwable) { null }
+                    ?: if (f.exists()) ShellSettings.run("cat", path) else null
+                if (!text.isNullOrBlank()) {
+                    val parsed = parseBtConfig(text)
+                    if (parsed.isNotEmpty()) return parsed
+                }
+            }
+            return emptyList()
+        }
+    }
 }
