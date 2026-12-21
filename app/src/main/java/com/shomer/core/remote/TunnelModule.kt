@@ -4,6 +4,7 @@ import com.shomer.core.Core
 import com.shomer.core.Log
 import com.shomer.core.Module
 import com.shomer.core.vehicle.CarContext
+import com.shomer.core.vehicle.Power
 import java.io.File
 import java.security.SecureRandom
 import java.util.Properties
@@ -34,6 +35,7 @@ class TunnelModule : Module {
         private set
     @Volatile var state = "כבוי"
         private set
+    @Volatile private var urlNullSince = 0L
 
     override fun start(core: Core) {
         this.core = core
@@ -117,6 +119,22 @@ class TunnelModule : Module {
         thread?.interrupt()
     }
 
+    /**
+     * Wake a sleeping reconnect wait. A healthy share is left running: ACC-OFF and radio
+     * restore must not bounce zrok while the public URL is still answering.
+     */
+    fun nudgeIfDown() {
+        if (!enabled) return
+        val missing = url == null
+        if (missing && urlNullSince == 0L) urlNullSince = System.currentTimeMillis()
+        val waited = if (missing && urlNullSince > 0L) System.currentTimeMillis() - urlNullSince else 0L
+        if (!missing && proc?.isAlive == true) return
+        if (missing || proc?.isAlive != true) {
+            Log.i(TAG, "nudge tunnel (url=${url != null} alive=${proc?.isAlive == true} missing=${waited}ms)")
+            thread?.interrupt()
+        }
+    }
+
     private fun nativeLib(name: String): File? = try {
         val dir = CarContext.get()?.packageManager?.getApplicationInfo("com.shomer.app", 0)?.nativeLibraryDir
         dir?.let { File(it, name) }?.takeIf { it.exists() }
@@ -154,13 +172,13 @@ class TunnelModule : Module {
         while (running) {
             try {
                 val p = props()
-                if (!enabled) { url = null; state = "כבוי"; Thread.sleep(3_600_000); continue }
+                if (!enabled) { url = null; urlNullSince = 0L; state = "כבוי"; Thread.sleep(3_600_000); continue }
                 pause = if (provider == RemoteConf.CLOUDFLARE) cloudflareSession(p, pause) else zrokSession(p, pause)
             } catch (_: InterruptedException) {
             } catch (t: Throwable) {
                 Log.w(TAG, "tunnel: ${RemoteConf.redact(t.message ?: "", props().getProperty("token"), props().getProperty("cf_token"))}")
                 state = "שגיאה: ${t.message?.take(40)}"
-                try { Thread.sleep(60_000) } catch (_: InterruptedException) {}
+                sleepBackoff(TunnelBackoff.capWait(60_000, parked(), online()))
             }
         }
     }
@@ -178,7 +196,7 @@ class TunnelModule : Module {
             if (rc != 0 && !out.contains("already", true)) {
                 Log.w(TAG, "zrok enable failed ($rc): ${RemoteConf.redact(out.take(200), token)}")
                 state = "הרישום ל-zrok נכשל: ${out.lines().lastOrNull { it.isNotBlank() }?.take(60) ?: rc}"
-                Thread.sleep(600_000); return pause
+                sleepBackoff(TunnelBackoff.capWait(600_000, parked(), online())); return pause
             }
             p.setProperty("enabled_env", "true"); save(p)
         }
@@ -191,7 +209,7 @@ class TunnelModule : Module {
             if (rc != 0) {
                 Log.w(TAG, "zrok create name failed ($rc): ${out.take(200)}")
                 state = "לא הצליח לשמור שם: ${out.lines().lastOrNull { it.isNotBlank() }?.take(60) ?: rc}"
-                Thread.sleep(300_000); return pause
+                sleepBackoff(TunnelBackoff.capWait(300_000, parked(), online())); return pause
             }
             nm = candidate
             p.setProperty("name", nm); save(p)
@@ -201,10 +219,11 @@ class TunnelModule : Module {
         val shareName = nm ?: return pause
         val sp = zrokBuilder("share", "public", "http://127.0.0.1:8081", "-n", "public:$shareName", "--headless", "--force-local").start()
         proc = sp
+        urlNullSince = System.currentTimeMillis()
         val started = System.currentTimeMillis()
         val tail = ArrayDeque<String>()
         fun publish(u: String) {
-            url = u; state = "מחובר"; announce(u, zrok = true)
+            url = u; urlNullSince = 0L; state = "מחובר"; announce(u, zrok = true)
         }
         val watcher = Thread {
             try {
@@ -224,6 +243,7 @@ class TunnelModule : Module {
         val rc = sp.waitFor()
         watcher.interrupt()
         proc = null; url = null
+        if (urlNullSince == 0L) urlNullSince = System.currentTimeMillis()
         if (!running || !enabled || provider != RemoteConf.ZROK) return pause
         val dump = RemoteConf.redact(tail.joinToString(" | ").take(400), token)
         val staleId = ZrokStaleShare.idFrom(dump)
@@ -236,8 +256,8 @@ class TunnelModule : Module {
         }
         Log.w(TAG, "zrok share exited ($rc): $dump")
         state = "נותק, מתחבר שוב…"
-        pause = if (System.currentTimeMillis() - started > 600_000) 10_000 else (pause * 2).coerceAtMost(600_000)
-        Thread.sleep(pause)
+        pause = TunnelBackoff.next(pause, System.currentTimeMillis() - started, parked(), online())
+        sleepBackoff(pause)
         return pause
     }
 
@@ -253,11 +273,12 @@ class TunnelModule : Module {
         state = "מתחבר…"
         val sp = cfBuilder(args).start()
         proc = sp
+        urlNullSince = System.currentTimeMillis()
         val started = System.currentTimeMillis()
         val tail = ArrayDeque<String>()
         val namedUrl = CloudflareUrl.normalizeNamed(p.getProperty("cf_url"))
         fun publish(u: String) {
-            url = u; state = "מחובר"; announce(u, zrok = false)
+            url = u; urlNullSince = 0L; state = "מחובר"; announce(u, zrok = false)
         }
         val watcher = Thread {
             try {
@@ -277,11 +298,12 @@ class TunnelModule : Module {
         val rc = sp.waitFor()
         watcher.interrupt()
         proc = null; url = null
+        if (urlNullSince == 0L) urlNullSince = System.currentTimeMillis()
         if (!running || !enabled || provider != RemoteConf.CLOUDFLARE) return pause
         Log.w(TAG, "cloudflared exited ($rc): ${tail.joinToString(" | ").take(400)}")
         state = "נותק, מתחבר שוב…"
-        pause = if (System.currentTimeMillis() - started > 600_000) 10_000 else (pause * 2).coerceAtMost(600_000)
-        Thread.sleep(pause)
+        pause = TunnelBackoff.next(pause, System.currentTimeMillis() - started, parked(), online())
+        sleepBackoff(pause)
         return pause
     }
 
@@ -303,6 +325,18 @@ class TunnelModule : Module {
         p.setProperty(key, u); save(p)
         Log.i(TAG, "remote address ready")
         core.notifier?.send("🌐 הכתובת לגישה מרחוק ל-Shomer:\n$u\n(כניסה עם הקוד + קוד שיישלח לכאן)")
+    }
+
+    private fun parked(): Boolean {
+        val p = core.vehicle.value.power
+        return p == Power.OFF || p == Power.ACCESSORY
+    }
+
+    /** Radios look usable: parked keep-alive counts as "trying to be online". */
+    private fun online(): Boolean = parked() || url != null
+
+    private fun sleepBackoff(ms: Long) {
+        try { Thread.sleep(ms) } catch (_: InterruptedException) {}
     }
 
     private fun stopProc() {

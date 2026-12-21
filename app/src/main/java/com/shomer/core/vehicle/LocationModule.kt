@@ -47,9 +47,12 @@ class LocationModule : Module {
     private val watchApp = object : Runnable {
         override fun run() {
             if (!listening) return
-            val fromFile = LocationIngest.restore(core.paths.state)
             val current = core.location.value
-            if (fromFile != null && (current == null || fromFile.at > current.at)) ingest(fromFile)
+            // Fresh /api/location fixes already live in memory: skip the last_fix file read.
+            if (!LocationIngest.skipDiskRead(current?.fresh() == true)) {
+                val fromFile = LocationIngest.restore(core.paths.state)
+                if (fromFile != null && (current == null || fromFile.at > current.at)) ingest(fromFile)
+            }
             if (core.location.value?.fresh() != true) maybeFallback()
             val at = core.location.value?.at ?: 0L
             if (System.currentTimeMillis() - at > 60_000L) {

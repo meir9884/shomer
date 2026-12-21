@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -41,16 +42,22 @@ class KeeperService : Service() {
     /** OverDrive-style fallback: if the callback is silent, read the last GPS fix. */
     private val poll = object : Runnable {
         override fun run() {
-            if (System.currentTimeMillis() - lastFixAt >= 3_000L) {
+            val wait = pollMs(screenOn())
+            if (System.currentTimeMillis() - lastFixAt >= wait) {
                 try {
                     lm?.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { postFix(it) }
                 } catch (t: Throwable) {
                     Log.w(TAG, "gps last: ${t.message}")
                 }
             }
-            main.postDelayed(this, 3_000L)
+            main.postDelayed(this, wait)
         }
     }
+
+    private fun screenOn(): Boolean = try {
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        pm.isInteractive
+    } catch (_: Throwable) { true }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -155,6 +162,11 @@ class KeeperService : Service() {
         private const val TAG = "ShomerKeeper"
         private const val CHANNEL = "keeper"
         private const val NOTE_ID = 8
+        const val POLL_DRIVE_MS = 3_000L
+        const val POLL_PARKED_MS = 30_000L
+
+        /** Screen off / parked: 30 s. Driving with the screen on: 3 s. */
+        fun pollMs(interactive: Boolean) = if (interactive) POLL_DRIVE_MS else POLL_PARKED_MS
 
         fun ensure(ctx: Context) {
             try {

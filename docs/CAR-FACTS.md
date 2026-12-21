@@ -15,3 +15,4 @@
 - **אתחול:** BYD מדלגת על שידורים לאפליקציות שאינן ב-`ssc_whitelist` (`ssc_skip receiver … com.shomer.app`). ברשימה הייתה רק `com.overdrive.app`. שידורי התעוררות: `BOOT_COMPLETED` (כולל `from_quickboot`), `com.byd.action.ACC_ON` / `IGN_ON`.
 - **GPS:** שבב הרכב נועל לוויינים, אבל בקשות מיקום מתהליך ה-shell (UID 2000) נדחות ב-appops. חבילת ההקשר `"android"` לא תואמת ל-UID 2000; החבילה הנכונה היא `com.android.shell`.
 - **zrok אחרי כיבוי פתאומי:** השם השמור עלול להישאר תפוס ע״י מזהה שיתוף ישן (`in use by share '…'`).
+- **ACC-OFF ב-DiLink 3:** ‏AOSP Doze/`deviceidle` לא מחזיק את התהליך. צריך את רשימות BYD (`accmodemanager`, `byd_datacached`/`bg_datacache`, `content://com.byd.appstartup/whitelist`, `ssc_whitelist`). אחרי כיבוי `PowerManager` במצב Asleep ו-`userActivity` מתעלמים ממנו — קודם `wakeUp`. `settings get global wifi_on` יכול להישאר 1 כשהרדיו או wlan0 כבויים.

@@ -31,6 +31,20 @@ object ParkedNet {
     }
 
     /**
+     * Real STA liveness. `settings get global wifi_on == 1` is not enough: BYD can leave the
+     * setting at 1 while the radio or wlan0 is down. [wifiState] is WifiManager.getWifiState()
+     * (2 = ENABLING, 3 = ENABLED). The interface must be operstate=up or hold an IPv4 route.
+     */
+    fun wifiReallyUp(wifiState: Int, operstate: String, ipv4: Boolean): Boolean {
+        val radio = wifiState == WIFI_STATE_ENABLED || wifiState == WIFI_STATE_ENABLING
+        if (!radio) return false
+        return operstate.trim() == "up" || ipv4
+    }
+
+    const val WIFI_STATE_ENABLING = 2
+    const val WIFI_STATE_ENABLED = 3
+
+    /**
      * [dataWanted] is true only when this parked stay already saw mobile data on.
      * A user who turned data off is left alone.
      */

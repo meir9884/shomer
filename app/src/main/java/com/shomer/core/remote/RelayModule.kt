@@ -13,6 +13,7 @@ import java.net.URI
 import java.net.URL
 import java.security.SecureRandom
 import java.util.Properties
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
@@ -32,6 +33,9 @@ class RelayModule : Module {
     @Volatile private var running = false
     @Volatile private var connected = false
     @Volatile private var out: OutputStream? = null
+    private val idle = Object()
+    private val watching = AtomicBoolean(false)
+    private var observer: android.os.FileObserver? = null
 
     override fun start(core: Core) {
         this.core = core
@@ -42,6 +46,8 @@ class RelayModule : Module {
     override fun stop() {
         running = false
         thread?.interrupt()
+        synchronized(idle) { idle.notifyAll() }
+        stopWatch()
         out?.let { try { it.close() } catch (_: Exception) {} }
         connected = false
         thread = null
@@ -67,7 +73,7 @@ class RelayModule : Module {
             try {
                 if (!configured()) {
                     connected = false
-                    Thread.sleep(30_000)
+                    waitForConfig()
                     continue
                 }
                 connectOnce()
@@ -81,6 +87,55 @@ class RelayModule : Module {
                 pause = (pause * 2).coerceAtMost(120_000)
             }
         }
+    }
+
+    /**
+     * No self-hosted relay URL: sleep until relay.properties or device.token appears.
+     * A 30 s poll woke the parked head unit for nothing.
+     */
+    private fun waitForConfig() {
+        startWatch()
+        synchronized(idle) {
+            while (running && !configured()) {
+                try { idle.wait(300_000) } catch (_: InterruptedException) {
+                    if (!running) return
+                }
+            }
+        }
+        stopWatch()
+    }
+
+    private fun startWatch() {
+        if (!watching.compareAndSet(false, true)) return
+        try {
+            val dir = core.paths.state
+            dir.mkdirs()
+            @Suppress("DEPRECATION")
+            observer = object : android.os.FileObserver(
+                dir.path,
+                android.os.FileObserver.CREATE or android.os.FileObserver.CLOSE_WRITE or android.os.FileObserver.MOVED_TO,
+            ) {
+                override fun onEvent(event: Int, path: String?) {
+                    if (path == "relay.properties" || path == "device.token") {
+                        synchronized(idle) { idle.notifyAll() }
+                    }
+                }
+            }.also { it.startWatching() }
+        } catch (t: Throwable) {
+            watching.set(false)
+            Log.w(TAG, "relay watch: ${t.message}")
+            // Fallback: one long wait, then re-check. Still far quieter than 30 s.
+            Thread({
+                try { Thread.sleep(300_000) } catch (_: InterruptedException) {}
+                synchronized(idle) { idle.notifyAll() }
+            }, "relay-idle").apply { isDaemon = true; start() }
+        }
+    }
+
+    private fun stopWatch() {
+        try { observer?.stopWatching() } catch (_: Throwable) {}
+        observer = null
+        watching.set(false)
     }
 
     private fun connectOnce() {

@@ -99,7 +99,8 @@ object CoreMain {
         }
 
         core.host.startAll(safeMode)
-        try { LocationGrant.apply() } catch (t: Throwable) { Log.w(TAG, "location grant: ${t.message}") }
+        try { LocationGrant.apply(force = true) } catch (t: Throwable) { Log.w(TAG, "location grant: ${t.message}") }
+        try { com.shomer.core.parked.BydWhitelist.apply() } catch (t: Throwable) { Log.w(TAG, "byd whitelist: ${t.message}") }
         Looper.loop()
     }
 
