@@ -1,5 +1,7 @@
 package com.shomer.core.parked
 
+import android.content.Context
+import android.net.wifi.WifiManager
 import com.shomer.core.Core
 import com.shomer.core.CrashRecovery
 import com.shomer.core.Log
@@ -7,11 +9,15 @@ import com.shomer.core.Module
 import com.shomer.core.ShellSettings
 import com.shomer.core.camera.BatteryKeeper
 import com.shomer.core.health.Level
+import com.shomer.core.remote.TunnelBackoff
 import com.shomer.core.security.OwnerFiles
+import com.shomer.core.vehicle.CarContext
 import com.shomer.core.vehicle.CarHal
 import com.shomer.core.vehicle.Power
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.net.URL
 import java.util.Properties
 
@@ -50,6 +56,7 @@ class ParkedModule : Module {
     @Volatile private var parkTick = 0L
     @Volatile private var railsOn = false
     @Volatile private var pokeOk = 0L
+    @Volatile private var urlNullSince = 0L
 
     override fun start(core: Core) {
         this.core = core
@@ -71,6 +78,7 @@ class ParkedModule : Module {
         unobserve?.invoke(); unobserve = null
         core.parked = null
         thread?.interrupt(); thread = null
+        handBack(restoreScreen = false)
         wake.release()
     }
 
@@ -108,6 +116,7 @@ class ParkedModule : Module {
             dataWanted = false
             wasParked = false
             parkTick = 0
+            urlNullSince = 0L
             wake.acquire()
             return
         }
@@ -127,24 +136,28 @@ class ParkedModule : Module {
 
         if (holding) {
             wake.acquire()
+            wake.acquireWifiLock()
             if (step.poke && wake.poke()) pokeOk++
+            if (step.poke) wake.setBacklight(false)
             if (step.isp) CarHal.ispVote()
-            if (step.mcu) { CarHal.mcuWake(); CarHal.parkedRails(true); railsOn = true }
+            if (step.cycle) keepAwakeCycle("8 min")
             sdTick()
             lastHold = "ער בחניה · ${parkTick * ParkHold.TICK_MS / 60_000} דק׳"
         } else {
             // Battery stop or user choice: hand everything back and let the car sleep normally.
-            if (railsOn) { CarHal.parkedRails(false); railsOn = false }
-            wake.release()
+            handBack(restoreScreen = false)
             lastHold = if (stop) "הרכב ישן: הגנת סוללה" else "הרכב ישן: כבוי בהגדרות"
             if (step.net) Log.i(TAG, "not holding the head unit (${if (stop) "battery" else "setting"})")
         }
 
+        if (step.radios) {
+            wifiTick(radiosOk)
+            cellTick(radiosOk)
+            nudgeTunnelIfNeeded(radioRestored = false)
+        }
         if (step.net) {
             writeBeat(true)
             if (holding) bluetoothTick()
-            wifiTick(radiosOk)
-            cellTick(radiosOk)
             probeTick(h.level)
         }
     }
@@ -176,25 +189,47 @@ class ParkedModule : Module {
         sdLastTry = parkTick
         sdBackoff = (sdBackoff * 2).coerceAtMost(ParkHold.MCU_EVERY.toLong())
         Log.i(TAG, "parked: SD card is gone, re-waking the controller and rails")
-        CarHal.mcuWake(); CarHal.parkedRails(true); railsOn = true
+        keepAwakeCycle("SD rail")
     }
 
-    /** ACC on: give the rails back to the car exactly as its own Sentry app does on exit. */
+    /** OverDrive's 8-min DiLink 3.0 AP keep-awake: MCU, rails, wakeUp, backlight stays dark. */
+    private fun keepAwakeCycle(why: String) {
+        try { CarHal.mcuWake() } catch (_: Throwable) {}
+        try { railsOn = CarHal.parkedRails(true) > 0 || railsOn } catch (_: Throwable) {}
+        wake.systemWakeUp()
+        wake.setBacklight(false)
+        Log.i(TAG, "parked keep-awake cycle ($why)")
+    }
+
+    /** ACC on: give the rails back and light the cabin display. */
     private fun onAccOn() {
-        if (railsOn) { try { CarHal.parkedRails(false) } catch (_: Throwable) {}; railsOn = false }
+        handBack(restoreScreen = ParkWake.restoreBacklightOnAccOn())
         lastHold = ""
+        urlNullSince = 0L
         Log.i(TAG, "ACC-ON after ${parkTick * ParkHold.TICK_MS / 60_000} min parked, sleep-timer pokes ok=$pokeOk")
         pokeOk = 0
     }
 
-    /** Immediate ACC-OFF path: wake the MCU, restore radios BYD just dropped, bounce the tunnel. */
+    private fun handBack(restoreScreen: Boolean) {
+        if (railsOn) { try { CarHal.parkedRails(false) } catch (_: Throwable) {}; railsOn = false }
+        wake.releaseWifiLock()
+        if (restoreScreen) {
+            try { wake.setBacklight(true) } catch (_: Throwable) {}
+        }
+    }
+
+    /** Immediate ACC-OFF path: wake the MCU, keep the AP alive, restore radios, then nudge the tunnel. */
     private fun onAccOff(radiosOk: Boolean, holding: Boolean) {
         Log.i(TAG, "ACC-OFF: ${if (holding) "holding the head unit awake" else "letting the car sleep"}")
         if (holding) {
             try { CarHal.mcuWake(); railsOn = CarHal.parkedRails(true) > 0 } catch (_: Throwable) {}
+            wake.systemWakeUp()
+            wake.setBacklight(false)
+            wake.acquireWifiLock()
+            try { BydWhitelist.apply() } catch (t: Throwable) { Log.w(TAG, "whitelist: ${t.message}") }
             // Wi-Fi never sleeps with the screen off (OverDrive applies the same setting).
             ShellSettings.run("settings", "put", "global", "wifi_sleep_policy", "2")
-            ShellSettings.run("dumpsys", "deviceidle", "whitelist", "+com.shomer.app")
+            ShellSettings.run("settings", "put", "global", "mobile_data_always_on", "1")
         }
         if (radiosOk) {
             if (conf.wifiKeepalive && !hotspotOn()) setWifi(true)
@@ -203,7 +238,11 @@ class ParkedModule : Module {
                 setMobileData(true)
             }
         }
-        try { core.remote?.restartShare() } catch (_: Throwable) {}
+        // Radios are mid-transition at ACC-OFF: wait, then nudge only if the share is down.
+        if (holding) {
+            try { Thread.sleep(ACC_OFF_SETTLE_MS) } catch (_: InterruptedException) {}
+            try { core.remote?.nudgeIfDown() } catch (_: Throwable) {}
+        }
     }
 
     private fun hardStop(volt: Double?, soc: Double?, minSoc: Int): Boolean {
@@ -220,6 +259,7 @@ class ParkedModule : Module {
                 setWifi(true)
                 lastWifi = "Wi-Fi הופעל מחדש"
                 Log.i(TAG, "parked wifi keepalive: enabling wifi")
+                nudgeTunnelIfNeeded(radioRestored = true)
             }
             ParkedNet.Wifi.NONE -> lastWifi = when {
                 !conf.wifiKeepalive -> "כבוי"
@@ -239,6 +279,7 @@ class ParkedModule : Module {
                 setMobileData(true)
                 lastCell = "נתונים סלולריים הוחזרו"
                 Log.i(TAG, "parked cellular keepalive: restoring data")
+                nudgeTunnelIfNeeded(radioRestored = true)
             }
             ParkedNet.Cell.NONE -> lastCell = when {
                 !conf.cellKeepalive -> "כבוי"
@@ -247,6 +288,19 @@ class ParkedModule : Module {
                 on -> "נתונים פעילים"
                 else -> "—"
             }
+        }
+    }
+
+    private fun nudgeTunnelIfNeeded(radioRestored: Boolean) {
+        val tun = core.remote ?: return
+        if (!tun.enabled) { urlNullSince = 0L; return }
+        val url = tun.url
+        val now = System.currentTimeMillis()
+        if (url != null) urlNullSince = 0L
+        else if (urlNullSince == 0L) urlNullSince = now
+        val missing = if (url == null && urlNullSince > 0L) now - urlNullSince else 0L
+        if (TunnelBackoff.shouldNudge(url, missing, radioRestored)) {
+            try { tun.nudgeIfDown() } catch (_: Throwable) {}
         }
     }
 
@@ -287,10 +341,27 @@ class ParkedModule : Module {
         } catch (_: Throwable) {}
     }
 
-    private fun wifiUp(): Boolean {
-        if (ShellSettings.getInt("global", "wifi_on", 0) == 1) return true
-        val state = try { File("/sys/class/net/wlan0/operstate").readText().trim() } catch (_: Throwable) { "" }
-        return state == "up"
+    /**
+     * Do not trust `wifi_on`. Require WifiManager ENABLED/ENABLING and a live wlan0
+     * (operstate up, or an IPv4 address on that interface).
+     */
+    internal fun wifiUp(): Boolean {
+        val state = wifiState()
+        val oper = try { File("/sys/class/net/wlan0/operstate").readText().trim() } catch (_: Throwable) { "" }
+        return ParkedNet.wifiReallyUp(state, oper, wlanIpv4())
+    }
+
+    private fun wifiState(): Int = try {
+        val ctx = CarContext.shell() ?: CarContext.get()
+        val wm = ctx?.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        wm?.wifiState ?: -1
+    } catch (_: Throwable) { -1 }
+
+    private fun wlanIpv4(): Boolean {
+        return try {
+            val ni = NetworkInterface.getByName("wlan0") ?: return false
+            ni.inetAddresses.toList().any { it is Inet4Address && !it.isLoopbackAddress }
+        } catch (_: Throwable) { false }
     }
 
     private fun hotspotOn(): Boolean {
@@ -316,5 +387,6 @@ class ParkedModule : Module {
         private const val TAG = "Parked"
         const val TICK_MS = 60_000L
         const val HARD_STOP = BatteryKeeper.HARD_STOP
+        const val ACC_OFF_SETTLE_MS = 3_000L
     }
 }

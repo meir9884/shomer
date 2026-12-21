@@ -5,6 +5,9 @@ package com.shomer.core.vehicle
  * identity is refused by appops, so the app is the source of truth for a live fix.
  */
 object LocationIngest {
+    /** Fresh in-memory /api/location fixes already won; skip the last_fix file read. */
+    fun skipDiskRead(freshMemoryFix: Boolean) = freshMemoryFix
+
     fun parse(
         lat: Double,
         lon: Double,
