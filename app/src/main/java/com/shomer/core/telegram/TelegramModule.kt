@@ -145,6 +145,7 @@ class TelegramModule : Module, Notifier {
             return "מוריד ומתקין עכשיו."
         }
         override fun otaNeedsConfirm(): Boolean = false
+        override fun vr(text: String) = com.shomer.core.vehicle.BydVoiceAssistant.applyCommand(text)
     }
 
     private lateinit var bot: TelegramBot

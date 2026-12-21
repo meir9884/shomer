@@ -30,6 +30,9 @@ async function upload(name,size) {
   assert.deepEqual(await upload('bad.zip',10),[]);
   assert.deepEqual(await upload('bad.apk',0),[]);
   assert.deepEqual(await upload('big.apk',100*1024*1024),[]);
+  assert.match(html, /id="otaApkUpload"/);
+  assert.match(js, /\/api\/ota\/upload/);
+  assert.match(js, /120\*1024\*1024/);
   assert.deepEqual(await upload('test.apk',262145),['begin','chunk','chunk','finish']);
   assert.deepEqual(calls[2],['chunk','262144',1]);
   cancel=true;

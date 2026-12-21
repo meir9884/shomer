@@ -111,6 +111,53 @@ class OtaManager : Module {
         }
     }
 
+    /**
+     * Phone uploaded a signed APK. Verify package + certificate, then install in any gear.
+     * Runs on the caller thread so the HTTP response can report a bad file immediately.
+     */
+    fun installUploaded(apk: File, source: String): JSONObject {
+        if (!busy.compareAndSet(false, true)) {
+            return snapshot().put("ok", false).put("error", "עדכון אחר כבר רץ")
+        }
+        return try {
+            refreshInstalled()
+            if (!installAllowed()) throw IllegalStateException("ההתקנה חסומה במצב זה")
+            if (!apk.isFile || !OtaUpload.sizeOk(apk.length())) throw IllegalStateException("גודל קובץ לא תקין")
+            set("verifying", 99, "בודק חתימה ושלמות")
+            val next = ApkInspect.archive(apk) ?: throw IllegalStateException("קובץ APK לא תקין או לא חתום")
+            val cur = ApkInspect.installed()
+            if (!OtaPolicy.certsOk(cur?.certs.orEmpty(), next.certs)) {
+                apk.delete()
+                throw IllegalStateException("חתימת החבילה לא תואמת את Shomer")
+            }
+            val current = if (currentCode > 0) currentCode else (cur?.versionCode ?: 0)
+            if (!OtaPolicy.versionOk(next.packageName, current, next.versionCode, force = false)) {
+                apk.delete()
+                throw IllegalStateException("נדרשת גרסה חדשה יותר של Shomer")
+            }
+            latest = OtaPolicy.Latest(
+                next.versionName.ifEmpty { next.versionCode.toString() },
+                next.versionCode,
+                OtaPolicy.sha256File(apk),
+                apk.name,
+                "",
+                "הועלה מהטלפון",
+            )
+            val ready = File(dir, "verified.apk")
+            if (ready.exists()) ready.delete()
+            if (!apk.renameTo(ready)) apk.copyTo(ready, overwrite = true)
+            verified = ready
+            persistQueue()
+            beginInstall(source)
+            snapshot().put("ok", true)
+        } catch (t: Throwable) {
+            fail(source, t)
+            snapshot().put("ok", false).put("error", message)
+        } finally {
+            busy.set(false)
+        }
+    }
+
     fun install(source: String, forceReinstall: Boolean = false) {
         force = forceReinstall
         if (!busy.compareAndSet(false, true)) return
@@ -271,7 +318,10 @@ class OtaManager : Module {
 
     private fun fail(source: String, t: Throwable) {
         val raw = t.message ?: t.javaClass.simpleName
-        val msg = OtaConf.redact(raw, conf.token()).take(120)
+        val mapped = if (!conf.hasToken() && (raw == "HTTP 404" || raw == "HTTP 401" || raw == "HTTP 403") &&
+            OtaHttp.githubHost(conf.feed())
+        ) OtaHttp.PRIVATE_REPO else raw
+        val msg = OtaConf.redact(mapped, conf.token()).take(160)
         set("failed", 0, msg)
         Log.w(TAG, "failed: $msg")
         log("failed", source, false, msg)
@@ -295,6 +345,6 @@ class OtaManager : Module {
 
     companion object {
         private const val TAG = "Ota"
-        const val CURRENT_CODE = 31
+        const val CURRENT_CODE = 32
     }
 }

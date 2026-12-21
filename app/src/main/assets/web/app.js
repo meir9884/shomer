@@ -37,6 +37,7 @@ async function boot() {
 function render(s) {
   $('sub').textContent = 'מחובר · גרסה ' + s.version;
   paintOta(s.ota);
+  paintVr(s.vrAssistant);
   paintHeader(s);
   paintHero(s);
   paintTelemetry(s);
@@ -1151,6 +1152,44 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
   };
 }
 
+let vrHoldUntil = 0;
+function paintVr(v) {
+  const sw = document.getElementById('vrOn');
+  const note = document.getElementById('vrNow');
+  if (!sw || !note) return;
+  if (!v) { note.textContent = 'כיבוי מפנה ליבת מעבד שלמה ל־CarPlay · הפיך בכל רגע'; return; }
+  if (Date.now() < vrHoldUntil) return;
+  if (document.activeElement !== sw) sw.checked = !!v.enabled;
+  sw.disabled = v.installed === false;
+  note.textContent = v.installed === false
+    ? 'המסייע הקולי של BYD לא מותקן ברכב הזה'
+    : (v.enabled ? 'דולק · כיבוי מפנה ליבת מעבד שלמה ל־CarPlay · הפיך בכל רגע'
+      : 'כבוי · אפשר להדליק שוב בכל רגע');
+}
+{
+  const sw = document.getElementById('vrOn');
+  if (sw) sw.onchange = async () => {
+    const want = sw.checked;
+    vrHoldUntil = Date.now() + 8000;
+    sw.disabled = true;
+    const note = document.getElementById('vrNow');
+    if (note) note.textContent = want ? 'מדליק את המסייע הקולי…' : 'מכבה את המסייע הקולי…';
+    const ui = (typeof window !== 'undefined' && window.shomerUI) || {};
+    const api = ui.api, hint = ui.hint || (() => {});
+    try {
+      const r = await api('/api/system/vr-assistant', {enabled: want});
+      vrHoldUntil = 0;
+      paintVr(r);
+      if (!r.ok) { sw.checked = !want; hint(r.error || 'השינוי לא אומת'); }
+    } catch (e) {
+      sw.checked = !want;
+      hint('אין חיבור לרכב');
+    } finally {
+      sw.disabled = false;
+    }
+  };
+}
+
 function paintOta(o) {
   const el = id => document.getElementById(id);
   if (!o || !el('otaNow')) return;
@@ -1209,5 +1248,44 @@ function paintOta(o) {
     const r = await api('/api/ota/conf', {clearToken:true});
     paintOta(r);
     hint(r.ok ? 'האסימון נמחק' : (r.error || 'לא נמחק'));
+  };
+  const picker = document.getElementById('otaApkFile');
+  const upload = document.getElementById('otaApkUpload');
+  const line = document.getElementById('otaApkStatus');
+  const progress = document.getElementById('otaApkProgress');
+  if (upload && picker) upload.onclick = () => {
+    const file = picker.files && picker.files[0];
+    if (!file || !/\.apk$/i.test(file.name) || !file.size || file.size > 120*1024*1024) {
+      if (line) line.textContent = 'יש לבחור קובץ APK עד 120 מגה';
+      return;
+    }
+    if (!confirm('להעלות ולהתקין את הקובץ עכשיו?')) return;
+    upload.disabled = picker.disabled = true;
+    if (progress) { progress.hidden = false; progress.value = 0; }
+    if (line) line.textContent = 'מעלה לרכב…';
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/ota/upload');
+    xhr.setRequestHeader('x-shomer-req', '1');
+    xhr.setRequestHeader('Content-Type', 'application/vnd.android.package-archive');
+    xhr.upload.onprogress = (ev) => {
+      if (!ev.lengthComputable) return;
+      const pct = Math.floor(ev.loaded * 100 / ev.total);
+      if (progress) progress.value = pct;
+      if (line) line.textContent = 'מעלה לרכב · ' + pct + '%';
+    };
+    xhr.onload = () => {
+      let data = {};
+      try { data = JSON.parse(xhr.responseText || '{}'); } catch (e) {}
+      if (xhr.status >= 200 && xhr.status < 300 && data.ok) {
+        if (line) line.textContent = data.message || 'הקובץ אומת וההתקנה התחילה';
+        paintOta(data);
+      } else if (line) line.textContent = data.error || data.message || 'ההעלאה נכשלה';
+      upload.disabled = picker.disabled = false;
+    };
+    xhr.onerror = () => {
+      if (line) line.textContent = 'אין חיבור לרכב';
+      upload.disabled = picker.disabled = false;
+    };
+    xhr.send(file);
   };
 }

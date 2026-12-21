@@ -46,7 +46,7 @@ object TelegramUi {
     enum class Action {
         MENU, STATUS, PHOTO, LOCATION, LOCK, UNLOCK_ASK, TRUNK_ASK, AC_MENU, SENTRY_MENU, SITE,
         POWER_ON_ASK, POWER_OFF_ASK, UPDATE,
-        FIND, SAVE, STOP, REMOTE_OFF, SENTRY_ON, SENTRY_OFF, AC_ON, AC_OFF, LINK, UNKNOWN
+        FIND, SAVE, STOP, REMOTE_OFF, SENTRY_ON, SENTRY_OFF, AC_ON, AC_OFF, LINK, VR, UNKNOWN
     }
 
     fun replyKeyboard(): JSONObject = JSONObject()
@@ -72,6 +72,7 @@ object TelegramUi {
         .put(cmd("power_off", "כיבוי הרכב"))
         .put(cmd("find", "איתור הרכב"))
         .put(cmd("update", "בדיקה והתקנה של עדכון"))
+        .put(cmd("vr", "המסייע הקולי של BYD"))
 
     fun myCommandsPayload(): String = myCommands().toString()
 
@@ -116,6 +117,7 @@ object TelegramUi {
             "/power_on" -> Action.POWER_ON_ASK
             "/power_off" -> Action.POWER_OFF_ASK
             "/update" -> Action.UPDATE
+            "/vr" -> Action.VR
             "/link" -> Action.LINK
             else -> Action.UNKNOWN
         }

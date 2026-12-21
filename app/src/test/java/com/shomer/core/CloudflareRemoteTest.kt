@@ -197,5 +197,6 @@ class CloudflareRemoteTest {
         override fun otaCheck() = ""
         override fun otaInstall() = ""
         override fun otaNeedsConfirm() = false
+        override fun vr(text: String) = ""
     }
 }

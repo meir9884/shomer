@@ -50,6 +50,10 @@ class WebModule : Module {
             java.io.File(core.paths.state, "webauthn.conf"),
         )
         live = com.shomer.core.stream.LiveHub(core).also { it.start() }
+        // One pm read at start; later /api/status polls use the 60 s cache.
+        Thread({
+            try { com.shomer.core.vehicle.BydVoiceAssistant.refresh() } catch (_: Throwable) {}
+        }, "vr-cache").apply { isDaemon = true; start() }
         val s = ServerSocket()
         s.reuseAddress = true
         s.bind(InetSocketAddress(PORT), 16)
@@ -94,8 +98,11 @@ class WebModule : Module {
         var hold = false
         try {
             c.soTimeout = 10_000
-            val req = Http.read(c.getInputStream(), if (tunnel) Auth.TUNNEL else c.inetAddress.hostAddress ?: "")
-            if (req.path == "/api/live" && req.header("upgrade")?.equals("websocket", true) == true) {
+            val remoteHost = if (tunnel) Auth.TUNNEL else c.inetAddress.hostAddress ?: ""
+            val inp = java.io.BufferedInputStream(c.getInputStream())
+            val parsed = Http.parse(inp, remoteHost)
+            if (parsed.path == "/api/live" && parsed.headers["upgrade"]?.equals("websocket", true) == true) {
+                val req = parsed.request()
                 if (!auth.allowed(req)) {
                     Http.write(c.getOutputStream(), Response.error(401, "נדרשת התחברות"))
                     return
@@ -112,7 +119,21 @@ class WebModule : Module {
                 return
             }
             val resp = try {
-                handle(req)
+                if (parsed.method == "POST" && parsed.path == "/api/ota/upload") {
+                    c.soTimeout = 120_000
+                    handleOtaUpload(parsed, inp)
+                } else {
+                    val limit = Http.bodyLimit(parsed.method, parsed.path)
+                    if (parsed.contentLength < 0 || parsed.contentLength > limit) throw Http.BadRequest("body too large")
+                    val body = ByteArray(parsed.contentLength)
+                    var off = 0
+                    while (off < parsed.contentLength) {
+                        val n = inp.read(body, off, parsed.contentLength - off)
+                        if (n < 0) throw Http.BadRequest("short body")
+                        off += n
+                    }
+                    handle(parsed.request(body))
+                }
             } catch (e: Http.BadRequest) {
                 Response.error(400, e.message ?: "bad request")
             } catch (t: Throwable) {
@@ -234,6 +255,22 @@ class WebModule : Module {
                     b.optBoolean("clearToken"),
                 )
                 Response.json(ota.snapshot().put("ok", true).toString())
+            }
+
+            r.path == "/api/system/vr-assistant" && r.method == "POST" -> {
+                val b = jsonBody(r)
+                if (!b.has("enabled")) return Response.error(400, "חסר enabled")
+                val result = com.shomer.core.vehicle.BydVoiceAssistant.setEnabled(b.optBoolean("enabled"))
+                try {
+                    core.activity.append(
+                        "vr_assistant",
+                        if (auth.isAppCall(r)) "app" else "dashboard",
+                        detail = if (result.enabled) "המסייע הקולי הודלק" else "המסייע הקולי כובה",
+                        ok = result.ok,
+                    )
+                } catch (_: Throwable) {}
+                if (result.ok) Response.json(result.json().toString())
+                else Response.json(result.json().toString(), status = 409)
             }
 
             r.path == "/api/status" -> Response.json(status(core).toString())
@@ -605,6 +642,29 @@ class WebModule : Module {
                 .put("charging", core.trips?.chargingNow == true) })
             .put("body", vehicle(core))
             .put("parked", core.parked?.let { JSONObject().put("hold", it.conf.hold).put("holdState", it.lastHold) })
+            .put("vrAssistant", com.shomer.core.vehicle.BydVoiceAssistant.snapshot().json())
+    }
+
+    /** Streams a browser APK to disk, then verifies and installs. Never buffers the file in RAM. */
+    private fun handleOtaUpload(parsed: Http.Parsed, inp: java.io.InputStream): Response {
+        val core = core ?: return Response.error(503, "לא מוכן")
+        val req = parsed.request()
+        if (req.method != "GET" && req.path != "/api/login" && req.path != "/api/pin" && !auth.browserWrite(req))
+            return Response.error(403, "בקשה לא תקינה")
+        if (!auth.allowed(req)) return Response.error(401, "נדרשת התחברות")
+        val ota = core.ota ?: return Response.error(409, "עדכון מרחוק לא פעיל")
+        val len = parsed.contentLength.toLong()
+        if (!com.shomer.core.ota.OtaUpload.sizeOk(len)) return Response.error(400, "גודל קובץ לא תקין")
+        val dest = java.io.File(core.paths.updates, "upload.apk")
+        return try {
+            com.shomer.core.ota.OtaUpload.streamTo(inp, dest, len)
+            val result = ota.installUploaded(dest, if (auth.isAppCall(req)) "app" else "dashboard")
+            if (result.optBoolean("ok")) Response.json(result.toString())
+            else Response.json(result.toString(), status = 409)
+        } catch (t: Throwable) {
+            dest.delete()
+            Response.error(400, t.message ?: "ההעלאה נכשלה")
+        }
     }
 
     /** Live body + telemetry. Missing HAL answers stay omitted — never placeholder numbers. */
@@ -653,7 +713,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.25.0"
+        const val VERSION = "0.25.1"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

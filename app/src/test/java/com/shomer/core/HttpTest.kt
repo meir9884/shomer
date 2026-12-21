@@ -20,6 +20,17 @@ class HttpTest {
         parse("POST / HTTP/1.1\r\nContent-Length: 999999\r\n\r\n")
     }
 
+    @Test fun otaUploadMayDeclareALargeBodyWithoutReadingItYet() {
+        val parsed = Http.parse(
+            ByteArrayInputStream("POST /api/ota/upload HTTP/1.1\r\nContent-Length: 60000000\r\n\r\n".toByteArray()),
+            "phone",
+        )
+        assertEquals("/api/ota/upload", parsed.path)
+        assertEquals(60_000_000, parsed.contentLength)
+        assertEquals(com.shomer.core.ota.OtaUpload.MAX_BYTES.toInt(), Http.bodyLimit("POST", "/api/ota/upload"))
+        assertEquals(Http.MAX_BODY, Http.bodyLimit("POST", "/api/status"))
+    }
+
     @Test(expected = Http.BadRequest::class) fun rejectsHugeHeader() {
         parse("GET / HTTP/1.1\r\nX: " + "a".repeat(Http.MAX_HEADER + 10) + "\r\n\r\n")
     }

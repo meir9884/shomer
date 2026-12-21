@@ -17,10 +17,10 @@ class CoreControl(private val ctx: Context) {
     private val prefs = ctx.getSharedPreferences("core", Context.MODE_PRIVATE)
 
     /** Talks to the running core. Short timeouts: the UI must never hang on it. */
-    fun call(path: String, body: JSONObject? = null): JSONObject? = try {
+    fun call(path: String, body: JSONObject? = null, timeoutMs: Int = 3000): JSONObject? = try {
         val c = URL("http://127.0.0.1:8080$path").openConnection() as HttpURLConnection
         c.connectTimeout = 1500
-        c.readTimeout = 3000
+        c.readTimeout = timeoutMs
         token()?.let { c.setRequestProperty("X-Shomer-Token", it) }
         if (body != null) {
             c.requestMethod = "POST"

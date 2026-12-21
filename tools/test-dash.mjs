@@ -35,5 +35,8 @@ test("live view keeps iPhone fallback and adds reconnect tools", () => {
   assert.match(live, /liveReconnect/);
   assert.match(live, /liveSnap/);
   assert.match(live, /\/api\/snapshot/);
-  assert.match(sw, /shomer-0\.25\.0/);
+  assert.match(sw, /shomer-0\.25\.1/);
+  assert.match(html, /id="vrOn"/);
+  assert.match(html, /id="otaApkUpload"/);
+  assert.match(app, /XMLHttpRequest/);
 });

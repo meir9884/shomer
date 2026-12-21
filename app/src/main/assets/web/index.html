@@ -359,6 +359,9 @@
       <label class="row"><span>Shomer נשאר ער (Sentry, קרבה, טלגרם, גישה מרחוק)</span><input type="checkbox" class="sw" id="pHold"></label>
       <p class="sec" id="pHoldNow">—</p>
       <p class="foot">כמו OverDrive: מחשב הרכב נשאר ער עם מסך כבוי. נעצר לבד כשהסוללה הגדולה יורדת לסף של Sentry או כשה-12V נמוך מדי.</p>
+      <h3 style="margin-top:12px">המסייע הקולי של BYD</h3>
+      <label class="row"><span>המסייע הקולי של BYD</span><input type="checkbox" class="sw" id="vrOn"></label>
+      <p class="sec" id="vrNow">כיבוי מפנה ליבת מעבד שלמה ל־CarPlay · הפיך בכל רגע</p>
       <h3 style="margin-top:12px">רשת בחניה</h3>
       <label class="row"><span>לשמור על Wi-Fi כשהרכב חונה</span><input type="checkbox" class="sw" id="pWifi"></label>
       <label class="row"><span>לשמור על נתונים סלולריים (רק אם כבר דלוקים)</span><input type="checkbox" class="sw" id="pCell"></label>
@@ -386,10 +389,16 @@
         <div class="grid2"><button class="btn" id="otaTokSave" type="button">שמירה</button><button class="btn" id="otaTokClear" type="button">מחיקת האסימון</button></div>
         <p class="sec" id="otaTokState">אין אסימון שמור</p>
       </details>
+      <h3 style="margin-top:12px">העלאת APK מהטלפון</h3>
+      <p class="sec">בחרו קובץ APK חתום של Shomer. הקובץ נשמר ברכב, נבדק, ומותקן מיד — גם בלי טוקן GitHub.</p>
+      <input type="file" id="otaApkFile" aria-label="קובץ APK להתקנה" accept=".apk,application/vnd.android.package-archive">
+      <progress id="otaApkProgress" max="100" value="0" hidden></progress>
+      <p class="sec" id="otaApkStatus" role="status"></p>
+      <button class="btn" type="button" id="otaApkUpload">העלאה והתקנה</button>
     </div>
 
     <details class="panel glass" id="updateCard">
-      <summary>עדכון Shomer · העלאת קובץ · <b dir="ltr">0.25.0</b></summary>
+      <summary>עדכון Shomer · העלאת קובץ · <b dir="ltr">0.25.1</b></summary>
       <p class="sec">בחרו קובץ APK שחולץ מההורדה של GitHub. השאירו את הדף פתוח. לבדיקת החתימה והמשך ההתקנה לחצו על ״התקנת קובץ שהועלה מהטלפון״ במסך הרכב. בלי טוקן GitHub.</p>
       <input type="file" id="apkFile" aria-label="קובץ עדכון" accept=".apk,application/vnd.android.package-archive">
       <progress id="apkProgress" max="100" value="0" hidden></progress>

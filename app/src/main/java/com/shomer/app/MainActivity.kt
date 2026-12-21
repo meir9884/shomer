@@ -35,6 +35,8 @@ class MainActivity : Activity() {
     private lateinit var mic: Switch
     private lateinit var sentry: Switch
     private lateinit var sentryState: TextView
+    private lateinit var vrAssistant: Switch
+    private lateinit var vrState: TextView
     private lateinit var viewRows: LinearLayout
     private lateinit var otaNow: TextView
     private lateinit var otaLatest: TextView
@@ -89,6 +91,8 @@ class MainActivity : Activity() {
         mic = findViewById(R.id.mic)
         sentry = findViewById(R.id.sentry)
         sentryState = findViewById(R.id.sentryState)
+        vrAssistant = findViewById(R.id.vrAssistant)
+        vrState = findViewById(R.id.vrState)
         viewRows = findViewById(R.id.views)
         addViewRow("reverse", R.string.v_reverse, listOf("on" to R.string.o_on, "off" to R.string.o_off))
         addViewRow("guides", R.string.v_guides, listOf("on" to R.string.o_on, "off" to R.string.o_off))
@@ -106,6 +110,31 @@ class MainActivity : Activity() {
 
         sentry.setOnCheckedChangeListener { _, on ->
             if (!painting) io.execute { control.call("/api/sentry", JSONObject().put("on", on)); main.post { refresh() } }
+        }
+        vrAssistant.setOnCheckedChangeListener { _, on ->
+            if (painting) return@setOnCheckedChangeListener
+            vrAssistant.isEnabled = false
+            vrState.text = if (on) "מדליק…" else "מכבה…"
+            io.execute {
+                val r = control.call("/api/system/vr-assistant", JSONObject().put("enabled", on), timeoutMs = 15_000)
+                main.post {
+                    vrAssistant.isEnabled = true
+                    if (r == null) {
+                        painting = true
+                        vrAssistant.isChecked = !on
+                        painting = false
+                        toast("אין חיבור לליבה")
+                    } else if (r.optBoolean("ok")) {
+                        paintVr(r)
+                    } else {
+                        painting = true
+                        vrAssistant.isChecked = r.optBoolean("enabled", !on)
+                        painting = false
+                        toast(r.optString("error").ifEmpty { "השינוי לא אומת" })
+                    }
+                    refresh()
+                }
+            }
         }
 
         localIp()?.let { hint.text = getString(R.string.dashboard_hint, it) }
@@ -218,7 +247,25 @@ class MainActivity : Activity() {
         }
         modules.text = sb
         paintOta(s.optJSONObject("ota"))
+        paintVr(s.optJSONObject("vrAssistant"))
         paintCards(s)
+    }
+
+    private fun paintVr(v: JSONObject?) {
+        painting = true
+        if (v == null) {
+            vrAssistant.isEnabled = false
+            vrState.text = "הליבה לא מדווחת על המסייע"
+        } else {
+            vrAssistant.isEnabled = v.optBoolean("installed", true)
+            vrAssistant.isChecked = v.optBoolean("enabled")
+            vrState.text = when {
+                !v.optBoolean("installed", true) -> "לא מותקן ברכב הזה"
+                v.optBoolean("enabled") -> "דולק · כיבוי מפנה מעבד ל־CarPlay"
+                else -> "כבוי · אפשר להדליק שוב בכל רגע"
+            }
+        }
+        painting = false
     }
 
     private fun paintCards(s: JSONObject) {

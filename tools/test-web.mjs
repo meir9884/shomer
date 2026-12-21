@@ -86,3 +86,16 @@ test("OTA install stays available without a Park-only prompt", () => {
   assert.doesNotMatch(app, /בודק את מצב החניה/);
   assert.match(app, /otaInstall'\)\.disabled = busy \|\| !o\.newer/);
 });
+
+test("BYD voice assistant toggle and direct APK upload are wired", () => {
+  const html = readFileSync(new URL("../app/src/main/assets/web/index.html", import.meta.url), "utf8");
+  assert.match(html, /המסייע הקולי של BYD/);
+  assert.match(html, /כיבוי מפנה ליבת מעבד שלמה ל־CarPlay/);
+  assert.match(html, /id="vrOn"/);
+  assert.match(html, /id="otaApkFile"/);
+  assert.match(html, /id="otaApkUpload"/);
+  assert.match(app, /\/api\/system\/vr-assistant/);
+  assert.match(app, /\/api\/ota\/upload/);
+  assert.match(app, /120\*1024\*1024/);
+  assert.match(app, /function paintVr/);
+});

@@ -6,6 +6,20 @@ import java.net.URL
 
 /** HTTPS fetch for the release feed. Redirects drop the token so it never leaves GitHub. */
 internal object OtaHttp {
+    const val PRIVATE_REPO =
+        "המאגר ב־GitHub פרטי — יש להזין טוקן GitHub בהגדרות העדכון, או להעלות קובץ APK ישירות מהטלפון"
+
+    fun githubHost(url: String): Boolean {
+        val host = try { java.net.URI(url).host?.lowercase() } catch (_: Exception) { null } ?: return false
+        return host == "github.com" || host == "api.github.com" || host.endsWith(".github.com")
+    }
+
+    /** Private GitHub repos answer 404 (or 401/403) when the car has no token. */
+    fun explain(code: Int, url: String, token: String): String {
+        if (token.isEmpty() && code in setOf(401, 403, 404) && githubHost(url)) return PRIVATE_REPO
+        return "HTTP $code"
+    }
+
     fun getText(url: String, token: String, timeoutMs: Int = 20_000): String {
         // Release-asset API URLs return metadata unless Accept is octet-stream.
         val json = !url.contains("/releases/assets/")
@@ -32,7 +46,7 @@ internal object OtaHttp {
                 conn.disconnect()
                 conn = open(next, tokenFor(next, token), timeoutMs, acceptJson = false)
             }
-            if (conn.responseCode !in 200..299) throw IllegalStateException("HTTP ${conn.responseCode}")
+            if (conn.responseCode !in 200..299) throw IllegalStateException(explain(conn.responseCode, conn.url.toString(), token))
             val total = conn.contentLengthLong
             if (total > maxBytes) throw IllegalStateException("הקובץ גדול מדי")
             var got = 0L
@@ -76,7 +90,7 @@ internal object OtaHttp {
                 conn.disconnect()
                 conn = open(next, tokenFor(next, token), timeoutMs, acceptJson)
             }
-            if (conn.responseCode !in 200..299) throw IllegalStateException("HTTP ${conn.responseCode}")
+            if (conn.responseCode !in 200..299) throw IllegalStateException(explain(conn.responseCode, conn.url.toString(), token))
             val out = java.io.ByteArrayOutputStream()
             conn.inputStream.use { ins ->
                 val buf = ByteArray(16 * 1024)
