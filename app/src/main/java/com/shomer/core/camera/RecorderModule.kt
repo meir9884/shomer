@@ -789,6 +789,9 @@ class RecorderModule : Module, RecorderControl {
     override val storageBase get() = storage?.let { st ->
         if (parked(core.vehicle.value)) st.parkedBase else st.base
     }
+    override val storageRoots get() = storage?.let { st ->
+        listOf(st.parkedBase, st.base).distinctBy { it.absolutePath }
+    } ?: emptyList()
 
     override fun setLiveTap(tap: com.shomer.core.stream.BitstreamTap?) {
         liveTap = tap
@@ -839,12 +842,13 @@ class RecorderModule : Module, RecorderControl {
         else -> "מתחיל…"
     }
 
-    override fun events(limit: Int): List<Triple<String, Long, String>> {
+    override fun events(limit: Int): List<RecEvent> {
         val st = storage ?: return emptyList()
-        val dir = if (parked(core.vehicle.value)) st.parkedEvents else st.events
-        return dir.listFiles { f -> f.name.endsWith(".mp4") }.orEmpty()
+        // Parked clips wait on internal storage until migrateParked(); list both so the badge is honest.
+        val dirs = listOf(st.parkedEvents, st.events).distinctBy { it.absolutePath }
+        return dirs.flatMap { dir -> dir.listFiles { f -> f.name.endsWith(".mp4") }.orEmpty().toList() }
             .sortedByDescending { it.lastModified() }.take(limit)
-            .map { Triple(it.name, it.lastModified(), "") }
+            .map { RecEvent(it.name, it.lastModified(), "", Storage.location(it.absolutePath)) }
     }
 
     override fun snapshot(done: (ByteArray?) -> Unit) {

@@ -97,6 +97,18 @@ test("remote provider click paints immediately and does not wait to show Cloudfl
   assert.doesNotMatch(app, /setTimeout\(loadRemote, 1500\)/);
 });
 
+test("recordings, events and photos show a Hebrew storage badge", () => {
+  const html = readFileSync(new URL("../app/src/main/assets/web/index.html", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../app/src/main/assets/web/app.css", import.meta.url), "utf8");
+  assert.match(app, /כרטיס SD/);
+  assert.match(app, /אחסון פנימי/);
+  assert.match(app, /function storeBadge/);
+  assert.match(app, /paintStore\(\$\('pStore'\)/);
+  assert.match(html, /id="pStore"/);
+  assert.match(css, /\.badge\.store\.sd/);
+  assert.match(css, /\.badge\.store\.in/);
+});
+
 test("BYD voice assistant toggle and direct APK upload are wired", () => {
   const html = readFileSync(new URL("../app/src/main/assets/web/index.html", import.meta.url), "utf8");
   assert.match(html, /המסייע הקולי של BYD/);
