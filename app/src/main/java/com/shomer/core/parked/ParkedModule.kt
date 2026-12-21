@@ -233,10 +233,13 @@ class ParkedModule : Module {
         val access = core.access
         val keep = access?.conf?.keepBluetoothParked ?: true
         val watching = access?.conf?.watching == true
-        if (!keep && !watching) return
-        if (com.shomer.core.access.PhoneSignal.isOn()) return
-        Log.i(TAG, "parked: Bluetooth was off, turning it on for proximity")
-        com.shomer.core.access.PhoneSignal.enable()
+        if ((keep || watching) && !com.shomer.core.access.PhoneSignal.isOn()) {
+            Log.i(TAG, "parked: Bluetooth was off, turning it on for proximity")
+            com.shomer.core.access.PhoneSignal.enable()
+        }
+        // Wake the sampler on the parked cadence so a phone that just linked is read at once,
+        // and a saved phone can be asked back onto HFP without waiting out a long sleep.
+        access?.poke()
     }
 
     /**

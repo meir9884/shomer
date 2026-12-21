@@ -111,6 +111,18 @@ class AccessConfTest {
         assertEquals("Work Phone", list[1].name)
     }
 
+    @Test fun thresholdWarningFlagsInvertedOrTightPairs() {
+        assertEquals(null, AccessConf.thresholdWarning(-12, -24))
+        val tight = AccessConf.thresholdWarning(-18, -20)
+        assertTrue(tight!!.contains("4"))
+        val flipped = AccessConf.thresholdWarning(-40, -10)
+        assertTrue(flipped!!.contains("גבוה"))
+        val saved = AccessConf.sanitize(AccessConf.Conf(near = -20, away = -18))
+        assertTrue(saved.near - saved.away >= AccessConf.MIN_GAP)
+        assertEquals(-20, saved.near)
+        assertEquals(-24, saved.away)
+    }
+
     private fun tmp(): File {
         val f = File.createTempFile("access", ".conf")
         f.deleteOnExit()

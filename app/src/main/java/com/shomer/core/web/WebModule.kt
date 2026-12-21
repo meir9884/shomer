@@ -465,12 +465,27 @@ class WebModule : Module {
                 Response.json(a.snapshot().put("ok", ok).toString())
             }
 
+            r.path == "/api/access/connect" && r.method == "POST" -> {
+                val a = core.access ?: return Response.error(409, "מודול הגישה לא פעיל")
+                val b = jsonBody(r)
+                accessConnect(a, b.optString("address").ifBlank { b.optString("mac") })
+            }
+
             r.path == "/api/access" && r.method == "POST" -> {
                 val a = core.access ?: return Response.error(409, "מודול הגישה לא פעיל")
                 val b = jsonBody(r)
+                if (b.optString("action") == "connect" || b.has("connect")) {
+                    val addr = b.optString("address").ifBlank { b.optString("mac") }.ifBlank { b.optString("connect") }
+                    return accessConnect(a, addr)
+                }
                 if (b.optBoolean("enableBluetooth") || b.optBoolean("bluetooth")) a.enableBluetooth()
+                var note: String? = null
                 when (b.optString("calibrate")) {
-                    "near", "away" -> if (!a.calibrate(b.optString("calibrate"))) return Response.error(409, "אין עדיין מדידת אות מהטלפון")
+                    "near", "away" -> {
+                        val res = a.calibrate(b.optString("calibrate"), b.optString("address").ifBlank { null })
+                        if (!res.ok) return Response.error(409, res.message)
+                        note = res.message
+                    }
                     else -> {}
                 }
                 if (b.optBoolean("safeZoneHere") && !a.setSafeZoneHere()) return Response.error(409, "אין מיקום ידוע של הרכב")
@@ -478,10 +493,14 @@ class WebModule : Module {
                     b.has("keyLock") || b.has("keyUnlock") || b.has("safeZoneEnabled") ||
                     b.has("addPhone") || b.has("removePhone") || b.has("togglePhone") || b.has("savedPhones") ||
                     b.has("keepBluetoothParked") || b.has("approachMirrors") || b.has("leaveMirrors")
-                if (touch) a.apply(b)
+                var warn: String? = null
+                if (touch) warn = a.apply(b)
                 else if (!b.has("calibrate") && !b.optBoolean("safeZoneHere") &&
-                    !b.optBoolean("enableBluetooth") && !b.optBoolean("bluetooth")) a.apply(b)
-                Response.json(a.snapshot().put("ok", true).toString())
+                    !b.optBoolean("enableBluetooth") && !b.optBoolean("bluetooth")) warn = a.apply(b)
+                val snap = a.snapshot().put("ok", true)
+                if (note != null) snap.put("message", note)
+                if (warn != null) snap.put("thresholdWarning", warn).put("message", warn)
+                Response.json(snap.toString())
             }
 
             r.path == "/api/activity" && r.method == "GET" -> {
@@ -743,6 +762,13 @@ class WebModule : Module {
 
     private fun jsonBody(r: Request) = try { JSONObject(r.bodyText) } catch (_: Exception) { JSONObject() }
 
+    private fun accessConnect(a: com.shomer.core.access.AccessModule, address: String): Response {
+        val res = a.connectPhone(address)
+        val body = a.snapshot().put("ok", res.ok).put("message", res.message)
+        if (!res.ok) body.put("error", res.message)
+        return Response.json(body.toString(), if (res.ok) 200 else 409)
+    }
+
     /** Public remote-access snapshot: provider and live state, never a token. */
     private fun remoteSnapshot(core: Core, t: com.shomer.core.remote.TunnelModule): JSONObject {
         val fallback = when (t.provider) {
@@ -779,7 +805,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.25.7"
+        const val VERSION = "0.25.8"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

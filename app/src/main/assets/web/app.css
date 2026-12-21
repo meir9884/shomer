@@ -168,6 +168,19 @@ details.adv summary{cursor:pointer;font-size:14px;font-weight:500;color:var(--ac
 .phone-row .meta b{display:block;font-weight:500}
 .phone-row .meta small{color:var(--muted);font-size:12px}
 .phone-row .rm{border:0;background:none;color:#ffb4b4;font-size:20px;line-height:1;cursor:pointer;padding:4px 8px}
+.phone-card{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0;background:rgba(255,255,255,.03)}
+.phone-card.focus{border-color:rgba(94,176,255,.7)}
+.phone-card .top{display:flex;align-items:flex-start;gap:8px}
+.phone-card .meta{flex:1}
+.phone-card .meta b{display:block;font-weight:600}
+.phone-card .meta small{color:var(--muted);font-size:12px;direction:ltr;unicode-bidi:isolate}
+.phone-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.phone-acts .btn{height:36px;padding:0 10px;font-size:13px}
+.phone-acts .btn[aria-pressed="false"]{opacity:.6}
+.rssi-chart{width:100%;height:150px;display:block;border-radius:12px;background:#101722;margin:6px 0 8px}
+.zone-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}
+#aThreshWarn{color:var(--warn)}
+.thresh input[type=range]{width:100%;margin:0 0 8px}
 .bt-banner{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0;padding:10px 12px;border-radius:12px;background:#fff6e8;color:#8a4b00}
 .bt-banner p{margin:0;font-weight:500}
 .bt-banner .btn{flex:none;height:40px}

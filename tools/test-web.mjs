@@ -74,6 +74,155 @@ test("access poll does not need document.activeElement to keep toggles", () => {
   assert.match(app, /accessBox'\)\.addEventListener\('change'/);
 });
 
+test("proximity poll does not rebuild a focused select or an unchanged phone list", () => {
+  const html = readFileSync(new URL("../app/src/main/assets/web/index.html", import.meta.url), "utf8");
+  assert.match(html, /id="aChart"/);
+  assert.match(html, /id="aPhones"/);
+  assert.match(html, /קבע קרוב/);
+  assert.match(html, /קבע רחוק/);
+  assert.match(html, /חבר עכשיו/);
+  assert.match(app, /document\.activeElement === sel/);
+  assert.match(app, /shouldRebuildList/);
+  assert.match(app, /rssiHistory/);
+  assert.match(app, /signalZone/);
+  assert.match(app, /\/api\/access\/connect/);
+  assert.match(app, /חבר עכשיו/);
+
+  function createNode(tag) {
+    const node = {
+      tagName: String(tag || "div").toUpperCase(),
+      id: "", className: "", type: "button", value: "", hidden: false, checked: false,
+      dataset: {}, children: [], wipes: 0, _text: "", style: {},
+      width: 320, height: 150, clientWidth: 320, clientHeight: 150,
+    };
+    node.classList = {
+      toggle(name, on) {
+        const parts = new Set(node.className.split(/\s+/).filter(Boolean));
+        if (on) parts.add(name); else parts.delete(name);
+        node.className = [...parts].join(" ");
+      },
+    };
+    Object.defineProperty(node, "textContent", {
+      get() { return node._text; },
+      set(v) {
+        if (v === "") node.wipes += 1;
+        node._text = v == null ? "" : String(v);
+        if (v === "") node.children = [];
+      },
+    });
+    node.setAttribute = (k, v) => { node[k] = String(v); };
+    node.getAttribute = (k) => node[k] ?? null;
+    node.addEventListener = () => {};
+    node.append = (...kids) => {
+      node.children.push(...kids);
+      if (node.tagName === "SELECT") node.options = node.children;
+    };
+    node.contains = (n) => n === node || node.children.some((c) => c === n || (c.contains && c.contains(n)));
+    node.querySelectorAll = (sel) => {
+      const out = [];
+      const walk = (n) => {
+        if (matchSel(n, sel)) out.push(n);
+        (n.children || []).forEach(walk);
+      };
+      node.children.forEach(walk);
+      return out;
+    };
+    node.querySelector = (sel) => node.querySelectorAll(sel)[0] || null;
+    node.closest = () => null;
+    node.getContext = () => ({
+      setTransform() {}, save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
+      clearRect() {}, setLineDash() {}, fillText() {},
+    });
+    if (node.tagName === "SELECT") node.options = [];
+    return node;
+  }
+  function matchSel(n, sel) {
+    const cls = (n.className || "").split(/\s+/);
+    if (sel === ".phone-card") return cls.includes("phone-card");
+    if (sel === ".pill") return cls.includes("pill");
+    if (sel === ".sub") return cls.includes("sub");
+    if (sel === '[data-act="keep"]') return n.dataset && n.dataset.act === "keep";
+    if (sel === "button") return n.tagName === "BUTTON";
+    return false;
+  }
+  const document = {
+    hidden: false,
+    activeElement: null,
+    getElementById: (id) => createNode(id === "aAddSel" ? "select" : "div"),
+    createElement: (tag) => createNode(tag),
+    querySelectorAll: () => [],
+    addEventListener() {},
+  };
+  const window = { devicePixelRatio: 1 };
+  const ctx = {
+    window, document, console,
+    fetch: async () => ({ ok: true, status: 200, json: async () => ({ entries: [] }) }),
+    setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {},
+    Date, Number, String, Math, Error, Map, Set, JSON, Object, Array,
+  };
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  const block = app.split("// ---------- Sentry settings & phone proximity ----------")[1]
+    .split("// ---------- Sentry schedule ----------")[0];
+  vm.runInContext(block, ctx);
+  const api = ctx.window.shomerAccess;
+  assert.equal(api.phoneListKey([{ mac: "AA", name: "מאיר", saved: false, rssi: null }]),
+    api.phoneListKey([{ mac: "AA", name: "מאיר", saved: false, rssi: -40, connected: true }]));
+  assert.equal(api.shouldRebuildList("k", "k", false), false);
+  assert.equal(api.shouldRebuildList("k", "k2", true), false);
+  assert.equal(api.shouldRebuildList(null, "", false), true);
+  assert.equal(api.phoneActions({ saved: false }).join("|"), "הוסף");
+  assert.equal(api.phoneActions({ saved: true, connected: false }).join("|"), "שמור|חבר עכשיו|הסר");
+  assert.equal(api.phoneActions({ saved: true, connected: true }).join("|"), "מחובר|חבר עכשיו|הסר");
+  assert.match(api.thresholdWarning(-18, -20), /4/);
+  assert.match(api.thresholdWarning(-30, -10), /גבוה/);
+  assert.equal(api.thresholdWarning(-12, -24), "");
+  assert.equal(api.signalZone(false, -5, -12, -24), "מנותק");
+  assert.equal(api.signalZone(true, -8, -12, -24), "קרוב");
+  assert.equal(api.signalZone(true, -18, -12, -24), "באמצע");
+  assert.equal(api.signalZone(true, -40, -12, -24), "רחוק");
+
+  const phone = { mac: "68:3B:09:01:78:57", name: "מאיר", saved: false, enabled: false, connected: false, rssi: null };
+  const box = createNode("div");
+  box.id = "aPhones";
+  api.paintPhoneList(box, [phone]);
+  const wipes = box.wipes;
+  api.paintPhoneList(box, [{ ...phone, connected: true, rssi: -55 }]);
+  assert.equal(box.wipes, wipes);
+  assert.match(box.querySelector(".sub").textContent, /-55 dBm/);
+  assert.equal(box.querySelector("button").textContent, "הוסף");
+
+  const savedBox = createNode("div");
+  savedBox.id = "aSaved";
+  api.paintPhoneList(savedBox, [{ ...phone, saved: true, enabled: true, connected: true, rssi: -12 }]);
+  const labels = savedBox.querySelectorAll("button").map((b) => b.textContent).join("|");
+  assert.equal(labels, "מחובר|חבר עכשיו|הסר");
+
+  const sel = createNode("select");
+  document.activeElement = sel;
+  api.paintPairedSelect(sel, [phone]);
+  assert.equal(sel.wipes, 0);
+  document.activeElement = null;
+  api.paintPairedSelect(sel, [phone]);
+  const wiped = sel.wipes;
+  api.paintPairedSelect(sel, [{ ...phone, connected: true }]);
+  assert.equal(sel.wipes, wiped);
+  assert.equal(sel.value, "");
+
+  const texts = [];
+  const canvas = createNode("canvas");
+  canvas.getContext = () => ({
+    setTransform() {}, save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
+    clearRect() {}, setLineDash() {},
+    fillText(t) { texts.push(String(t)); },
+  });
+  const drawn = api.paintRssiChart(canvas, [{ t: 0, raw: -40, med: -36 }, { t: 1000, raw: -20, med: -22 }], -12, -30);
+  assert.equal(drawn.drew, true);
+  assert.equal(drawn.points, 2);
+  assert.ok(texts.some((t) => t.startsWith("קרוב")));
+  assert.ok(texts.some((t) => t.startsWith("רחוק")));
+});
+
 test("proximity card manages saved phones and does not treat Bluetooth-off as unpaired", () => {
   const html = readFileSync(new URL("../app/src/main/assets/web/index.html", import.meta.url), "utf8");
   assert.match(html, /נעילה ופתיחה לפי קרבת הטלפון והשלט/);

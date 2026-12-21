@@ -808,85 +808,255 @@ function doorHe(v) { return v === true ? 'סגור' : v === false ? 'פתוח' :
 function holdAccess() {
   return accessDirty || accessSaving || Date.now() < justSavedUntil;
 }
-function phoneStatusHe(p) {
-  if (!p.enabled) return 'כבוי';
-  const bits = [];
-  if (p.connected) bits.push('מחובר');
-  if (p.near) bits.push('קרוב');
-  else if (p.zone) bits.push(p.zone);
-  if (p.rssi != null) bits.push(p.rssi + ' dBm');
-  return bits.join(' · ') || 'לא מחובר';
+function phoneListKey(list) {
+  return (list || []).map(p => [String(p.mac || '').toUpperCase(), p.name || '', p.saved ? 1 : 0].join('~')).join('|');
 }
-function paintSavedPhones(j) {
-  const box = $('aSaved');
-  const list = j.savedPhones || [];
-  const sig = list.map(p => [p.mac, p.name, p.enabled].join(':')).join('|');
-  if (box.dataset.sig !== sig) {
-    box.dataset.sig = sig;
+function shouldRebuildList(prevKey, nextKey, active) {
+  if (active) return false;
+  if (prevKey == null) return true;
+  return String(prevKey) !== String(nextKey);
+}
+function phoneActions(p) {
+  if (!p.saved) return ['הוסף'];
+  return [p.connected ? 'מחובר' : 'שמור', 'חבר עכשיו', 'הסר'];
+}
+function actOf(label) {
+  if (label === 'הוסף') return 'add';
+  if (label === 'הסר') return 'remove';
+  if (label === 'חבר עכשיו') return 'connect';
+  return 'keep';
+}
+function thresholdWarning(near, away) {
+  near = +near; away = +away;
+  if (!Number.isFinite(near) || !Number.isFinite(away)) return 'הזינו מספרים לסף קרוב ולסף רחוק';
+  if (near <= away) return 'סף קרוב חייב להיות גבוה מסף רחוק. אות חזק יותר הוא מספר פחות שלילי.';
+  if (near - away < 4) return 'הסף קרוב והסף רחוק קרובים מדי (פחות מ־4 dB). הרחיקו ביניהם.';
+  return '';
+}
+function signalZone(connected, median, near, away) {
+  if (!connected) return 'מנותק';
+  if (median == null || median === '') return 'באמצע';
+  const m = +median;
+  if (m >= +near) return 'קרוב';
+  if (m <= +away) return 'רחוק';
+  return 'באמצע';
+}
+function listFocused(box) {
+  const a = document.activeElement;
+  if (!a || !box) return false;
+  if (a === box) return true;
+  if (a.tagName === 'SELECT' || a.tagName === 'INPUT') {
+    return !!(box.contains && box.contains(a));
+  }
+  return !!(box.contains && box.contains(a));
+}
+function fillCard(row, p) {
+  const badge = row.querySelector('.pill');
+  if (badge) {
+    badge.textContent = p.connected ? 'מחובר' : 'מנותק';
+    badge.className = 'pill ' + (p.connected ? 'ok' : 'warn');
+  }
+  const sub = row.querySelector('.sub');
+  if (sub) {
+    const db = p.rssi != null ? p.rssi : p.median;
+    sub.textContent = (p.mac || '') + (p.connected && db != null ? ' · ' + db + ' dBm' : '');
+  }
+  const keep = row.querySelector('[data-act="keep"]');
+  if (keep) {
+    keep.textContent = p.connected ? 'מחובר' : 'שמור';
+    keep.setAttribute('aria-pressed', p.enabled ? 'true' : 'false');
+  }
+  if (row.classList) row.classList.toggle('focus', !!p.focus);
+}
+function phoneCard(p) {
+  const row = document.createElement('div');
+  row.className = 'phone-card' + (p.focus ? ' focus' : '');
+  row.dataset.mac = p.mac;
+  row.dataset.name = p.name || p.mac;
+  const top = document.createElement('div');
+  top.className = 'top';
+  const meta = document.createElement('div');
+  meta.className = 'meta';
+  const name = document.createElement('b');
+  name.textContent = p.name || p.mac;
+  const sub = document.createElement('small');
+  sub.className = 'sub';
+  meta.append(name, sub);
+  const badge = document.createElement('span');
+  badge.className = 'pill';
+  top.append(meta, badge);
+  const acts = document.createElement('div');
+  acts.className = 'phone-acts';
+  phoneActions(p).forEach(label => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn';
+    b.textContent = label;
+    b.dataset.act = actOf(label);
+    acts.append(b);
+  });
+  row.append(top, acts);
+  fillCard(row, p);
+  return row;
+}
+function paintPhoneList(box, phones, emptyText) {
+  if (!box) return;
+  const key = phoneListKey(phones) + '~' + (emptyText || '');
+  const active = listFocused(box);
+  const prev = box.dataset.ready ? box.dataset.key : null;
+  if (shouldRebuildList(prev, key, active)) {
+    box.dataset.ready = '1';
+    box.dataset.key = key;
     box.textContent = '';
-    if (!list.length) {
-      box.innerHTML = '<p class="sec">אין טלפונים שמורים</p>';
-      return;
-    }
-    list.forEach(p => {
-      const row = document.createElement('div');
-      row.className = 'phone-row';
-      row.dataset.mac = p.mac;
-      row.innerHTML = '<div class="meta"><b></b><small></small></div><input type="checkbox" class="sw"><button type="button" class="rm" aria-label="הסר">×</button>';
-      row.querySelector('b').textContent = p.name || p.mac;
-      const sw = row.querySelector('input');
-      sw.checked = !!p.enabled;
-      sw.dataset.mac = p.mac;
-      sw.addEventListener('change', async () => {
-        await postAccess({togglePhone: {mac: p.mac, enabled: sw.checked}});
-        loadAccess();
-      });
-      row.querySelector('.rm').addEventListener('click', async () => {
-        await postAccess({removePhone: p.mac});
-        loadAccess();
-      });
-      box.append(row);
+    if (!phones.length) {
+      const p = document.createElement('p');
+      p.className = 'sec';
+      p.textContent = emptyText || (box.id === 'aSaved' ? 'אין טלפונים שמורים' : 'אין טלפונים מצומדים');
+      box.append(p);
+    } else phones.forEach(p => box.append(phoneCard(p)));
+  } else {
+    phones.forEach(p => {
+      const row = [...box.querySelectorAll('.phone-card')].find(r => r.dataset.mac === p.mac);
+      if (row) fillCard(row, p);
     });
   }
-  list.forEach(p => {
-    const row = [...box.querySelectorAll('.phone-row')].find(r => r.dataset.mac === p.mac);
-    if (!row) return;
-    row.querySelector('small').textContent = (p.mac || '') + ' · ' + phoneStatusHe(p);
-    const sw = row.querySelector('input');
-    if (sw && document.activeElement !== sw) sw.checked = !!p.enabled;
-  });
 }
-function paintPairedSelect(j) {
-  const sel = $('aAddSel');
-  const saved = new Set((j.savedPhones || []).map(p => String(p.mac || '').toUpperCase()));
-  const paired = (j.pairedPhones || j.phones || []).filter(p => !saved.has(String(p.address || p.mac || '').toUpperCase()));
-  const hint = $('aPairedHint');
+function optionLabel(p) {
+  return (p.name || p.mac || p.address || '') + (p.connected ? ' · מחובר' : '');
+}
+function paintPairedSelect(sel, paired) {
+  if (!sel) return false;
+  if (document.activeElement === sel) return false;
+  const rows = paired || [];
+  const key = rows.map(p => String(p.mac || p.address || '').toUpperCase()).join('|');
+  if (sel.dataset.key === key && sel.options && sel.options.length === rows.length + 1) {
+    rows.forEach(p => {
+      const mac = String(p.mac || p.address || '').toUpperCase();
+      const o = [...sel.options].find(x => String(x.value).toUpperCase() === mac);
+      if (o) o.textContent = optionLabel(p);
+    });
+    return false;
+  }
   const keep = sel.value;
   sel.textContent = '';
   const empty = document.createElement('option');
   empty.value = '';
   empty.textContent = 'בחרו טלפון מצומד';
   sel.append(empty);
-  paired.forEach(p => {
+  rows.forEach(p => {
     const o = document.createElement('option');
-    o.value = p.address || p.mac;
-    o.textContent = (p.name || o.value) + (p.connected ? ' · מחובר' : '');
+    o.value = p.mac || p.address;
+    o.textContent = optionLabel(p);
     sel.append(o);
   });
+  sel.dataset.key = key;
   if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
-  if (j.bluetoothOn === false) {
-    hint.hidden = true;
-  } else if (!paired.length && !(j.savedPhones || []).length) {
-    hint.hidden = false;
-    hint.textContent = 'אין טלפונים מצומדים לרכב';
-  } else if (!paired.length) {
-    hint.hidden = false;
-    hint.textContent = 'כל הטלפונים המצומדים כבר שמורים';
-  } else hint.hidden = true;
+  return true;
 }
+function paintRssiChart(canvas, history, near, away) {
+  if (!canvas || !canvas.getContext) return {drew: false};
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return {drew: false};
+  const dpr = (window.devicePixelRatio || 1);
+  const w = canvas.clientWidth || canvas.width || 320;
+  const h = canvas.clientHeight || canvas.height || 150;
+  const pw = Math.max(1, Math.round(w * dpr));
+  const ph = Math.max(1, Math.round(h * dpr));
+  if (canvas.width !== pw) canvas.width = pw;
+  if (canvas.height !== ph) canvas.height = ph;
+  if (ctx.setTransform) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const samples = history || [];
+  const pad = {l: 8, r: 8, t: 16, b: 16};
+  const nums = [];
+  samples.forEach(s => { if (s && s.raw != null) nums.push(+s.raw); if (s && s.med != null) nums.push(+s.med); });
+  nums.push(+near, +away);
+  let yMax = Math.max.apply(null, nums);
+  let yMin = Math.min.apply(null, nums);
+  if (!(yMax > yMin)) { yMax += 4; yMin -= 4; }
+  yMax += 3; yMin -= 3;
+  const innerH = Math.max(1, h - pad.t - pad.b);
+  const innerW = Math.max(1, w - pad.l - pad.r);
+  const yOf = v => pad.t + (yMax - v) / (yMax - yMin) * innerH;
+  const tEnd = samples.length ? +samples[samples.length - 1].t : 0;
+  const span = 90000;
+  const xAt = t => pad.l + ((+t - (tEnd - span)) / span) * innerW;
+  function hline(v, color, label) {
+    const y = yOf(v);
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(pad.l, y);
+    ctx.lineTo(w - pad.r, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = color;
+    ctx.font = '11px Heebo, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(label + ' ' + v, pad.l + 4, Math.max(11, y - 3));
+    ctx.restore();
+  }
+  function stroke(key, color, width) {
+    ctx.beginPath();
+    ctx.lineWidth = width;
+    ctx.strokeStyle = color;
+    ctx.setLineDash([]);
+    let on = false;
+    samples.forEach(s => {
+      if (!s || s[key] == null) { on = false; return; }
+      const x = xAt(s.t), y = yOf(+s[key]);
+      if (!on) { ctx.moveTo(x, y); on = true; }
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  }
+  stroke('raw', 'rgba(147,160,181,.9)', 1.25);
+  stroke('med', '#5eb0ff', 2);
+  hline(+near, '#3dd68c', 'קרוב');
+  hline(+away, '#f5b942', 'רחוק');
+  return {drew: true, points: samples.length, near: +near, away: +away};
+}
+function mergedPaired(j) {
+  const saved = new Map((j.savedPhones || []).map(p => [String(p.mac || '').toUpperCase(), p]));
+  const focus = String(j.focus || '').toUpperCase();
+  return (j.pairedPhones || j.phones || []).map(p => {
+    const mac = String(p.address || p.mac || '').toUpperCase();
+    const s = saved.get(mac);
+    const rssi = p.rssi != null ? p.rssi : (s && s.rssi != null ? s.rssi : null);
+    return {
+      mac, name: (s && s.name) || p.name || mac,
+      saved: !!s, enabled: s ? !!s.enabled : false,
+      connected: !!(p.connected || (s && s.connected)),
+      rssi, median: p.medianRssi != null ? p.medianRssi : (s && s.medianRssi),
+      focus: mac === focus,
+    };
+  }).filter(p => p.mac);
+}
+function savedOnly(j) {
+  const paired = new Set((j.pairedPhones || j.phones || []).map(p => String(p.address || p.mac || '').toUpperCase()));
+  const focus = String(j.focus || '').toUpperCase();
+  return (j.savedPhones || []).filter(p => !paired.has(String(p.mac || '').toUpperCase())).map(p => ({
+    mac: String(p.mac || '').toUpperCase(),
+    name: p.name || p.mac,
+    saved: true,
+    enabled: !!p.enabled,
+    connected: !!p.connected,
+    rssi: p.rssi,
+    median: p.medianRssi,
+    focus: String(p.mac || '').toUpperCase() === focus,
+  }));
+}
+window.shomerAccess = {
+  phoneListKey, shouldRebuildList, phoneActions, thresholdWarning, signalZone, paintRssiChart, paintPhoneList, paintPairedSelect,
+};
 function paintAccessLog(j) {
   const ul = $('aLog');
   const rows = j.events || [];
+  const sig = rows.map(e => [e.at, e.type, e.ok, e.detail, e.rssi].join(':')).join('|');
+  if (ul.dataset.sig === sig) return;
+  ul.dataset.sig = sig;
   if (!rows.length) { ul.innerHTML = '<li class="muted">אין עדיין רשומות</li>'; return; }
   ul.textContent = '';
   rows.slice(0, 40).forEach(e => {
@@ -899,23 +1069,45 @@ function paintAccessLog(j) {
     ul.append(li);
   });
 }
+function setIdle(el, value) {
+  if (!el || document.activeElement === el) return;
+  if (String(el.value) !== String(value)) el.value = value;
+}
 function paintAccessLive(j) {
-  const picked = (j.phonesSelected || []).length || !!j.phone || (j.savedPhones || []).some(p => p.enabled);
+  const pairedOn = (j.pairedPhones || j.phones || []).some(p => p.connected);
+  const picked = (j.phonesSelected || []).length || !!j.phone || (j.savedPhones || []).some(p => p.enabled) || pairedOn || !!j.focus;
   $('aConn').textContent = !picked ? 'לא נבחר טלפון' : j.connected ? 'מחובר' : 'לא מחובר';
   $('aRssi').textContent = (j.rawRssi ?? '—') + ' / ' + (j.medianRssi ?? j.rssi ?? '—') + ' dBm';
-  $('aZone').textContent = j.zone || '—';
+  const z = j.signalZone || signalZone(!!j.connected, j.medianRssi, j.near, j.away);
+  $('aZone').textContent = z;
+  const badge = $('aSignalZone');
+  if (badge) {
+    badge.textContent = z;
+    badge.className = z === 'קרוב' ? 'pill ok' : z === 'רחוק' ? 'pill warn' : 'pill';
+  }
   $('aDoors').textContent = 'דלתות ' + doorHe(j.doorsClosed) + ' · תא מטען ' + doorHe(j.trunkClosed);
   $('aCar').textContent = (j.carPower ? 'דולק' : 'כבוי') + (j.inSafeZone ? ' · באזור הבטוח' : '');
   $('aNow').textContent = (j.last ? j.last + ' · ' : '') + (j.phoneStatus || []).map(p => (p.address || '').slice(-5) + ' ' + (p.zone || '') + ' ' + (p.medianRssi ?? '—')).join(' · ');
+  if ($('aConnectMsg')) $('aConnectMsg').textContent = j.connectMessage || '';
   $('kNow').textContent = 'שלט: ' + (j.fob || '—') + (j.fobLast ? ' · ' + j.fobLast : '') + ' (פועל רק כשהרכב כבוי)';
   $('aSafeNow').textContent = j.safeZoneEnabled ? ('אזור בטוח פעיל · רדיוס ' + (j.safeZoneRadiusM || 100) + ' מ׳' + (j.inSafeZone ? ' · הרכב בפנים' : '')) : 'אזור בטוח כבוי';
   $('aBtBanner').hidden = j.bluetoothOn !== false;
 }
+function paintThresholdWarn() {
+  const el = $('aThreshWarn');
+  if (!el || !$('aNear') || !$('aAway')) return;
+  const w = thresholdWarning($('aNear').value, $('aAway').value);
+  el.hidden = !w;
+  el.textContent = w || '';
+}
 function paintAccessToggles(j) {
   $('aLock').checked = !!j.autoLock; $('aUnlock').checked = !!j.autoUnlock;
   $('aKeepBt').checked = j.keepBluetoothParked !== false;
-  $('aNear').value = j.near; $('aAway').value = j.away; $('kLock').checked = !!j.keyLock; $('kUnlock').checked = !!j.keyUnlock;
-  $('aSafe').checked = !!j.safeZoneEnabled; $('aSafeR').value = j.safeZoneRadiusM || 100;
+  setIdle($('aNear'), j.near); setIdle($('aAway'), j.away);
+  if ($('aNearVal') && document.activeElement !== $('aNear')) $('aNearVal').textContent = $('aNear').value;
+  if ($('aAwayVal') && document.activeElement !== $('aAway')) $('aAwayVal').textContent = $('aAway').value;
+  $('kLock').checked = !!j.keyLock; $('kUnlock').checked = !!j.keyUnlock;
+  $('aSafe').checked = !!j.safeZoneEnabled; setIdle($('aSafeR'), j.safeZoneRadiusM || 100);
   $('apMir').checked = !!j.approachMirrors; $('apFlash').checked = !!j.approachFlash; $('apTg').checked = j.approachTelegram !== false;
   $('lvMir').checked = !!j.leaveMirrors; $('lvWin').checked = !!j.leaveWindows; $('lvSen').checked = !!j.leaveSentry; $('lvTg').checked = j.leaveTelegram !== false;
 }
@@ -926,19 +1118,35 @@ async function postAccess(body) {
 async function loadAccess() {
   try {
     const j = await (await fetch('/api/access')).json();
-    paintSavedPhones(j);
-    paintPairedSelect(j);
+    const paired = mergedPaired(j);
+    paintPhoneList($('aPhones'), paired);
+    paintPhoneList($('aSaved'), savedOnly(j), (j.savedPhones || []).length ? 'הטלפונים השמורים מופיעים ברשימה למעלה' : 'אין טלפונים שמורים');
+    const hint = $('aPairedHint');
+    const unsaved = paired.filter(p => !p.saved);
+    if (j.bluetoothOn === false) {
+      hint.hidden = true;
+    } else if (!paired.length && !(j.savedPhones || []).length) {
+      hint.hidden = false;
+      hint.textContent = 'אין טלפונים מצומדים לרכב';
+    } else if (!unsaved.length && (paired.length || (j.savedPhones || []).length)) {
+      hint.hidden = false;
+      hint.textContent = 'כל הטלפונים המצומדים כבר שמורים';
+    } else hint.hidden = true;
+    paintPairedSelect($('aAddSel'), unsaved);
     paintAccessLog(j);
     if (!holdAccess()) paintAccessToggles(j);
+    paintThresholdWarn();
     paintAccessLive(j);
+    paintRssiChart($('aChart'), j.rssiHistory || [], +$('aNear').value, +$('aAway').value);
     accessReady = true;
-  } catch (e) { $('aNow').textContent = 'לא זמין'; }
+  } catch (e) { if ($('aNow')) $('aNow').textContent = 'לא זמין'; }
 }
 async function saveAccess() {
   accessSaving = true;
   try {
     const r = await postAccess(accessBody());
-    say(r.ok ? 'נשמר' : 'השמירה נכשלה');
+    const j = await r.json().catch(() => ({}));
+    say(j.thresholdWarning || (r.ok ? 'נשמר' : (j.error || 'השמירה נכשלה')));
     justSavedUntil = Date.now() + 2500;
     accessDirty = false;
   } catch (e) { say('השמירה נכשלה'); }
@@ -947,11 +1155,57 @@ async function saveAccess() {
 $('accessBox').addEventListener('toggle', () => { clearInterval(aTimer); if ($('accessBox').open) { loadAccess(); aTimer = setInterval(loadAccess, 1000); } });
 $('accessBox').addEventListener('change', e => {
   if (!accessReady || !e.target) return;
-  if (e.target.closest && (e.target.closest('#aSaved') || e.target.id === 'aAddSel')) return;
+  if (e.target.id === 'aNear' || e.target.id === 'aAway' || e.target.id === 'aAddSel') return;
+  if (e.target.closest && (e.target.closest('#aSaved') || e.target.closest('#aPhones') || e.target.closest('.thresh'))) return;
   if (e.target.tagName !== 'INPUT') return;
   accessDirty = true;
   saveAccess();
 });
+async function onPhoneClick(e) {
+  const btn = e.target.closest && e.target.closest('button');
+  if (!btn || !btn.dataset || !btn.dataset.act) return;
+  const row = btn.closest('.phone-card');
+  const mac = row && row.dataset.mac;
+  if (!mac) return;
+  const name = row.dataset.name || mac;
+  if (btn.dataset.act === 'add') {
+    const r = await postAccess({addPhone: {mac, name}});
+    say(r.ok ? 'הטלפון נוסף' : 'הוספה נכשלה');
+  } else if (btn.dataset.act === 'remove') {
+    const r = await postAccess({removePhone: mac});
+    say(r.ok ? 'הטלפון הוסר' : 'ההסרה נכשלה');
+  } else if (btn.dataset.act === 'keep') {
+    const on = btn.getAttribute('aria-pressed') !== 'true';
+    await postAccess({togglePhone: {mac, enabled: on}});
+  } else if (btn.dataset.act === 'connect') {
+    const r = await fetch('/api/access/connect', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify({address: mac})});
+    const j = await r.json().catch(() => ({}));
+    say(j.message || j.error || (r.ok ? 'נשלחה בקשת חיבור' : 'החיבור נכשל'));
+  }
+  loadAccess();
+}
+$('aPhones').addEventListener('click', onPhoneClick);
+$('aSaved').addEventListener('click', onPhoneClick);
+function bindThresh(inputId, minusId, plusId, valId) {
+  const input = $(inputId);
+  const show = () => {
+    const val = $(valId);
+    if (val) val.textContent = input.value;
+    paintThresholdWarn();
+  };
+  const step = d => {
+    input.value = String(Math.max(-90, Math.min(0, (+input.value || 0) + d)));
+    show();
+    accessDirty = true;
+    saveAccess();
+  };
+  $(minusId).addEventListener('click', () => step(-1));
+  $(plusId).addEventListener('click', () => step(1));
+  input.addEventListener('input', () => { accessDirty = true; show(); });
+  input.addEventListener('change', () => saveAccess());
+}
+bindThresh('aNear', 'aNearMinus', 'aNearPlus', 'aNearVal');
+bindThresh('aAway', 'aAwayMinus', 'aAwayPlus', 'aAwayVal');
 function accessBody() {
   return {
     keyLock: $('kLock').checked, keyUnlock: $('kUnlock').checked,
@@ -981,11 +1235,11 @@ $('aBtOn').addEventListener('click', async () => {
 });
 $('aCalNear').addEventListener('click', async () => {
   const r = await fetch('/api/access', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify({calibrate: 'near'})});
-  const j = await r.json().catch(() => ({})); say(r.ok ? 'נשמר סף קרוב: ' + (j.near ?? '') : (j.error || 'אין אות')); loadAccess();
+  const j = await r.json().catch(() => ({})); say(r.ok ? (j.message || ('נשמר סף קרוב: ' + (j.near ?? ''))) : (j.error || j.message || 'אין אות')); loadAccess();
 });
 $('aCalAway').addEventListener('click', async () => {
   const r = await fetch('/api/access', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify({calibrate: 'away'})});
-  const j = await r.json().catch(() => ({})); say(r.ok ? 'נשמר סף רחוק: ' + (j.away ?? '') : (j.error || 'אין אות')); loadAccess();
+  const j = await r.json().catch(() => ({})); say(r.ok ? (j.message || ('נשמר סף רחוק: ' + (j.away ?? ''))) : (j.error || j.message || 'אין אות')); loadAccess();
 });
 $('aSafeHere').addEventListener('click', async () => {
   const r = await fetch('/api/access', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify({safeZoneHere: true})});

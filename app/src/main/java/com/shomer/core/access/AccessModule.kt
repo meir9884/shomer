@@ -1,7 +1,9 @@
 package com.shomer.core.access
 
 import android.bluetooth.BluetoothDevice
+import android.content.Context
 import android.content.IntentFilter
+import com.shomer.core.vehicle.Gear
 import com.shomer.core.Core
 import com.shomer.core.Log
 import com.shomer.core.Module
@@ -9,6 +11,9 @@ import com.shomer.core.vehicle.CarHal
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+
+/** Result of a dashboard action (connect, calibrate) that the UI shows in Hebrew. */
+data class AccessReply(val ok: Boolean, val message: String)
 
 /**
  * Locks the car when the owner's phones walk away and unlocks when one comes back.
@@ -51,6 +56,19 @@ class AccessModule : Module {
         private set
     @Volatile var rawRssi: Int? = null
         private set
+    @Volatile private var focusMac: String? = null
+    @Volatile private var focusMed: Int? = null
+    @Volatile private var focusConnected = false
+    @Volatile private var requestedFocus: String? = null
+    @Volatile var connectMessage: String = ""
+        private set
+    @Volatile private var live: Map<String, Live> = emptyMap()
+    private val trace = RssiTrace()
+    private val preview = Proximity()
+    private val reconnect = PhoneReconnect()
+    private val hfp = HfpHeadset(::btContext)
+
+    private data class Live(val connected: Boolean, val raw: Int?, val med: Int?)
 
     override fun start(core: Core) {
         this.core = core
@@ -89,7 +107,11 @@ class AccessModule : Module {
         receiver?.close(); receiver = null
         thread?.interrupt(); thread = null
         closeSignals()
+        hfp.close()
     }
+
+    /** Parked tick and Bluetooth broadcasts wake the sampler so RSSI starts as soon as a phone links. */
+    fun poke() = synchronized(wake) { wake.notifyAll() }
 
     override fun detail() = when {
         !conf.watching && (conf.keyLock || conf.keyUnlock) -> "שלט: ${fobRx.reason}"
@@ -110,35 +132,50 @@ class AccessModule : Module {
         for ((addr, zone, med) in fleet.status()) {
             phones.put(JSONObject().put("address", addr).put("connected", isConnected(addr))
                 .put("zone", zoneHe(zone)).put("medianRssi", med ?: JSONObject.NULL)
-                .put("rawRssi", signals[addr]?.last ?: JSONObject.NULL))
+                .put("rawRssi", live[addr]?.raw ?: JSONObject.NULL))
         }
         val btOn = PhoneSignal.isOn()
         val lookup = PhoneSignal.bonded()
         val paired = JSONArray()
         for (d in lookup.devices) {
+            val lv = live[d.address]
+            val conn = d.connected || lv?.connected == true
             paired.put(JSONObject().put("address", d.address).put("mac", d.address)
-                .put("name", d.name).put("connected", d.connected))
+                .put("name", d.name).put("connected", conn)
+                .put("rssi", lv?.raw ?: JSONObject.NULL)
+                .put("medianRssi", lv?.med ?: JSONObject.NULL))
         }
         val saved = JSONArray()
         val status = fleet.status().associateBy { it.first }
         for (p in c.saved) {
             val st = status[p.mac]
-            val rssiNow = st?.third ?: signals[p.mac]?.last
+            val lv = live[p.mac]
+            val rssiNow = lv?.raw ?: st?.third
+            val conn = lv?.connected == true || isConnected(p.mac)
             saved.put(JSONObject()
                 .put("mac", p.mac).put("address", p.mac).put("name", p.name)
                 .put("enabled", p.enabled)
-                .put("connected", p.enabled && isConnected(p.mac))
+                .put("connected", conn)
                 .put("near", st?.second == Proximity.Zone.NEAR)
                 .put("rssi", rssiNow ?: JSONObject.NULL)
+                .put("medianRssi", (lv?.med ?: st?.third) ?: JSONObject.NULL)
                 .put("zone", st?.let { zoneHe(it.second) } ?: "לא ידוע"))
         }
+        val shownMed = focusMed ?: rssi
+        val shownRaw = rawRssi
         return JSONObject()
             .put("phone", c.phone).put("phonesSelected", JSONArray(c.phones))
             .put("autoLock", c.autoLock).put("autoUnlock", c.autoUnlock)
             .put("near", c.near).put("away", c.away)
-            .put("connected", connected).put("rssi", rssi)
-            .put("rawRssi", rawRssi ?: JSONObject.NULL).put("medianRssi", rssi ?: JSONObject.NULL)
-            .put("zone", zoneHe()).put("last", lastAction)
+            .put("connected", connected || focusConnected).put("rssi", shownMed ?: JSONObject.NULL)
+            .put("rawRssi", shownRaw ?: JSONObject.NULL).put("medianRssi", shownMed ?: JSONObject.NULL)
+            .put("zone", zoneHe())
+            .put("signalZone", SignalZone.of(focusConnected, focusMed, c.near, c.away))
+            .put("focus", focusMac ?: JSONObject.NULL)
+            .put("rssiHistory", trace.toJson())
+            .put("connectMessage", connectMessage)
+            .put("thresholdWarning", AccessConf.thresholdWarning(c.near, c.away) ?: JSONObject.NULL)
+            .put("last", lastAction)
             .put("carPower", v.power.on).put("gear", v.gear.label).put("speed", v.speedKmh)
             .put("doorsClosed", doors?.not() ?: JSONObject.NULL)
             .put("trunkClosed", trunk?.not() ?: JSONObject.NULL)
@@ -167,44 +204,133 @@ class AccessModule : Module {
     private fun loop() {
         while (running) {
             try {
-                val c = conf
-                if (!c.watching) {
-                    connected = false; rawRssi = null
-                    closeSignals()
-                    sleepUntilWoken(60_000)
-                    continue
-                }
-                var anyConn = false
-                var lastRaw: Int? = null
-                var event = Proximity.Event.NONE
-                val t = now()
-                for (addr in c.phones) {
-                    val conn = isConnected(addr)
-                    if (conn) anyConn = true
-                    val rssi = if (conn) {
-                        val s = signals.getOrPut(addr) { PhoneSignal(addr) }
-                        s.read().also { if (it != null) lastRaw = it }
-                    } else {
-                        signals.remove(addr)?.close()
-                        null
-                    }
-                    val e = fleet.observe(addr, t, rssi)
-                    if (e != Proximity.Event.NONE) event = e
-                }
-                connected = anyConn
-                rawRssi = lastRaw
-                val carOn = core.vehicle.value.power.on
-                if (carOn) exitSeen = false
-                else if (!exitSeen && CarHal.anyDoorOpen() == true) { exitSeen = true; Log.i(TAG, "door opened after switch-off: walk-away lock armed") }
-                if (!carOn) {
-                    if (event != Proximity.Event.NONE) handle(event)
-                    retryPendingLock()
-                }
-                if (!anyConn && fleet.zone != Proximity.Zone.NEAR && !carOn) sleepUntilWoken(if (c.acting) 5_000 else 2_000)
-                else Thread.sleep(1_000)
+                val sleep = tick()
+                if (sleep <= 1_000L) Thread.sleep(sleep) else sleepUntilWoken(sleep)
             } catch (_: InterruptedException) {
             } catch (t: Throwable) { Log.w(TAG, "loop: ${t.message}"); try { Thread.sleep(5_000) } catch (_: InterruptedException) {} }
         }
+    }
+
+    /**
+     * One sample. Saved phones feed the lock decision. Any connected paired phone is also
+     * read, even before it is saved, so the chart has a signal as soon as the link is up.
+     * Returns how long to wait before the next sample.
+     */
+    private fun tick(): Long {
+        val c = conf
+        val t = now()
+        val wall = System.currentTimeMillis()
+        val v = core.vehicle.value
+        val bonded = try { PhoneSignal.bonded().devices } catch (_: Throwable) { emptyList() }
+        val paired = bonded.mapNotNull { AccessConf.mac(it.address) }.toSet()
+        val connectedNow = LinkedHashSet<String>()
+        for (d in bonded) if (d.connected) AccessConf.mac(d.address)?.let { connectedNow += it }
+        for (p in c.saved) if (isConnected(p.mac)) connectedNow += p.mac
+        try { hfp.connectedAddresses().forEach { connectedNow += it } } catch (_: Throwable) {}
+
+        val allow = PhoneReconnect.autoAllowed(v.power.on, v.gear == Gear.P, v.speedKmh)
+        if (c.phones.isNotEmpty()) {
+            val d = reconnect.decide(t, c.phones, connectedNow, allow, explicit = null)
+            when (d.action) {
+                PhoneReconnect.Action.ATTEMPT -> {
+                    val addr = d.address
+                    if (addr != null) {
+                        val ok = try { hfp.connect(addr) } catch (e: Throwable) {
+                            Log.w(TAG, "reconnect: ${e.message}"); false
+                        }
+                        val wait = reconnect.noteAttempt(t)
+                        Log.i(TAG, "hfp reconnect $addr -> $ok (next ${wait}ms)")
+                        if (ok) requestedFocus = addr
+                    }
+                }
+                PhoneReconnect.Action.ALREADY -> reconnect.noteConnected()
+                else -> {}
+            }
+        }
+
+        val rssiNow = HashMap<String, Int?>()
+        for (addr in connectedNow) rssiNow[addr] = readRssi(addr)
+        for (k in signals.keys.filter { it.uppercase() !in connectedNow }) signals.remove(k)?.close()
+
+        var anySaved = false
+        var event = Proximity.Event.NONE
+        for (addr in c.phones) {
+            val on = addr in connectedNow
+            if (on) anySaved = true
+            val e = fleet.observe(addr, t, if (on) rssiNow[addr] else null)
+            if (e != Proximity.Event.NONE) event = e
+        }
+        connected = anySaved
+
+        val focus = pickFocus(c, connectedNow, paired)
+        if (focus != focusMac) {
+            focusMac = focus
+            trace.clear()
+            preview.reset()
+        }
+        val focusOn = focus != null && focus in connectedNow
+        val savedFocus = focus != null && c.phones.any { it == focus }
+        if (focus != null && !savedFocus) {
+            preview.near = c.near
+            preview.away = c.away
+            preview.observe(t, if (focusOn) rssiNow[focus] else null)
+        }
+        val med = when {
+            focus == null || !focusOn -> null
+            savedFocus -> fleet.status().firstOrNull { it.first == focus }?.third
+            else -> preview.median
+        }
+        val raw = if (focus != null && focus in connectedNow) rssiNow[focus] else null
+        focusMed = med
+        focusConnected = focusOn
+        rawRssi = raw
+        if (focus != null) trace.add(wall, raw, med)
+
+        val next = HashMap<String, Live>()
+        for (addr in connectedNow) {
+            val m = when {
+                addr == focus && savedFocus -> med
+                addr == focus -> preview.median
+                else -> null
+            }
+            next[addr] = Live(true, rssiNow[addr], m)
+        }
+        for (p in c.saved) if (p.mac !in next) next[p.mac] = Live(false, null, null)
+        live = next
+
+        val carOn = v.power.on
+        if (carOn) exitSeen = false
+        else if (!exitSeen && CarHal.anyDoorOpen() == true) {
+            exitSeen = true
+            Log.i(TAG, "door opened after switch-off: walk-away lock armed")
+        }
+        if (!carOn && c.watching) {
+            if (event != Proximity.Event.NONE) handle(event)
+            retryPendingLock()
+        }
+        val needFast = focusOn || anySaved || (allow && c.phones.isNotEmpty())
+        return when {
+            needFast || (c.watching && carOn) -> 1_000L
+            c.watching && !carOn && c.acting -> 5_000L
+            c.watching || PhoneSignal.isOn() -> 2_000L
+            else -> 15_000L
+        }
+    }
+
+    private fun pickFocus(c: AccessConf.Conf, connectedNow: Set<String>, paired: Set<String>): String? {
+        val want = requestedFocus
+        if (want != null && (want in connectedNow || want in paired || c.saved.any { it.mac == want })) return want
+        c.phones.firstOrNull { it in connectedNow }?.let { return it }
+        connectedNow.firstOrNull()?.let { return it }
+        return c.phones.firstOrNull()
+    }
+
+    private fun readRssi(addr: String): Int? = try {
+        val key = AccessConf.mac(addr) ?: return null
+        signals.getOrPut(key) { PhoneSignal(key) }.read()
+    } catch (t: Throwable) {
+        Log.w(TAG, "rssi: ${t.message}")
+        null
     }
 
     private fun handle(e: Proximity.Event) {
@@ -407,12 +533,87 @@ class AccessModule : Module {
         synchronized(wake) { wake.notifyAll() }
     }
 
-    /** Capture the current median into near or away. */
-    fun calibrate(which: String): Boolean {
-        val m = fleet.median ?: return false
+    /**
+     * Store the live median of the connected saved phone, or of a paired phone the dashboard
+     * named. A disconnected phone gets a Hebrew reason instead of a silent failure.
+     */
+    fun calibrate(which: String, address: String? = null): AccessReply {
+        val mac = AccessConf.mac(address) ?: requestedFocus ?: focusMac ?: conf.phones.firstOrNull()
+            ?: conf.saved.firstOrNull()?.mac
+        if (mac == null) return AccessReply(false, Calibration.DISCONNECTED)
+        requestedFocus = mac
+        val on = isConnected(mac) || live[mac]?.connected == true
+        val med = medianFor(mac, on)
+        val why = Calibration.reject(on, med)
+        if (why != null || med == null) return AccessReply(false, why ?: Calibration.NO_SIGNAL)
         val c = conf
-        save(if (which == "away") c.copy(away = m) else c.copy(near = m))
-        return true
+        val next = if (which == "away") c.copy(away = med) else c.copy(near = med)
+        val warn = AccessConf.thresholdWarning(next.near, next.away)
+        save(next)
+        val stored = if (which == "away") conf.away else conf.near
+        val label = if (which == "away") "רחוק" else "קרוב"
+        val msg = "נשמר סף $label: $stored dBm"
+        return AccessReply(true, if (warn != null) "$msg. $warn" else msg)
+    }
+
+    private fun medianFor(mac: String, on: Boolean): Int? {
+        if (!on) return null
+        if (conf.phones.any { it == mac }) return fleet.status().firstOrNull { it.first == mac }?.third ?: focusMed
+        if (focusMac == mac) return preview.median ?: focusMed ?: live[mac]?.med ?: live[mac]?.raw
+        return live[mac]?.med ?: live[mac]?.raw
+    }
+
+    /**
+     * Hands-free reconnect for one paired or saved phone. Never disconnects a different phone
+     * that is already on the link.
+     */
+    fun connectPhone(address: String): AccessReply {
+        val mac = AccessConf.mac(address) ?: return AccessReply(false, "כתובת הבלוטות׳ לא תקינה")
+        if (!PhoneSignal.isOn()) {
+            PhoneSignal.enable()
+            if (!PhoneSignal.isOn()) {
+                val msg = "הבלוטות׳ של הרכב כבוי. לחצו על «הדלק בלוטות׳»"
+                connectMessage = msg
+                return AccessReply(false, msg)
+            }
+        }
+        val known = try {
+            PhoneSignal.bonded().devices.mapNotNull { AccessConf.mac(it.address) }.toSet()
+        } catch (_: Throwable) { emptySet() }
+        if (known.isNotEmpty() && mac !in known && conf.saved.none { it.mac == mac }) {
+            val msg = "הטלפון לא מצומד לרכב"
+            connectMessage = msg
+            return AccessReply(false, msg)
+        }
+        requestedFocus = mac
+        val connectedNow = LinkedHashSet<String>()
+        try {
+            PhoneSignal.bonded().devices.filter { it.connected }
+                .forEach { AccessConf.mac(it.address)?.let { m -> connectedNow += m } }
+        } catch (_: Throwable) {}
+        if (isConnected(mac)) connectedNow += mac
+        try { hfp.connectedAddresses().forEach { connectedNow += it } } catch (_: Throwable) {}
+        val d = reconnect.decide(now(), emptyList(), connectedNow, parkedOrOff = true, explicit = mac)
+        val reply = when (d.action) {
+            PhoneReconnect.Action.ALREADY -> {
+                reconnect.noteConnected()
+                AccessReply(true, "הטלפון כבר מחובר")
+            }
+            PhoneReconnect.Action.OTHER_PHONE -> AccessReply(false, "טלפון אחר כבר מחובר. לא מנתקים אותו")
+            PhoneReconnect.Action.ATTEMPT -> {
+                val ok = try { hfp.connect(mac) } catch (t: Throwable) {
+                    Log.w(TAG, "connect now: ${t.message}"); false
+                }
+                reconnect.noteAttempt(now())
+                if (ok) AccessReply(true, "נשלחה בקשת חיבור. האות יופיע כשהטלפון יתחבר")
+                else AccessReply(false, "החיבור נכשל. ודאו שהטלפון קרוב והבלוטות׳ בטלפון דלוק")
+            }
+            PhoneReconnect.Action.BAD_ADDRESS -> AccessReply(false, "כתובת הבלוטות׳ לא תקינה")
+            else -> AccessReply(false, "לא ניתן לחבר עכשיו")
+        }
+        connectMessage = reply.message
+        poke()
+        return reply
     }
 
     fun setSafeZoneHere(): Boolean {
@@ -421,10 +622,25 @@ class AccessModule : Module {
         return true
     }
 
-    /** Dashboard POST: missing keys keep the current value. phones/phone never wipe saved phones. */
-    fun apply(b: JSONObject) {
+    /**
+     * Dashboard POST: missing keys keep the current value. phones/phone never wipe saved phones.
+     * Returns a Hebrew warning when the posted near/away pair was inverted or closer than 4 dB
+     * (the stored pair is still separated so a blip cannot lock the car).
+     */
+    fun apply(b: JSONObject): String? {
+        val warn = if (b.has("near") || b.has("away")) {
+            val n = if (b.has("near")) b.optInt("near") else conf.near
+            val a = if (b.has("away")) b.optInt("away") else conf.away
+            AccessConf.thresholdWarning(n, a)
+        } else null
         save(AccessConf.merge(conf, b))
+        return warn
     }
+
+    private fun btContext(): Context? = try {
+        if (android.os.Looper.getMainLooper() == null) null
+        else com.shomer.core.vehicle.CarContext.shell() ?: com.shomer.core.vehicle.CarContext.get(3)
+    } catch (_: Throwable) { null }
 
     companion object {
         private const val TAG = "Access"

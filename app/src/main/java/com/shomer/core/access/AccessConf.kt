@@ -13,7 +13,19 @@ import java.util.Properties
  */
 object AccessConf {
     const val MAX_PHONES = 8
+    /** Near and away must stay at least this far apart or a doorway blip locks the car. */
+    const val MIN_GAP = 4
     val MAC = Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")
+
+    /**
+     * RSSI: a stronger signal is a greater number (−12 is nearer than −24).
+     * Returns a Hebrew warning when the pair is inverted or closer than [MIN_GAP].
+     */
+    fun thresholdWarning(near: Int, away: Int): String? = when {
+        near <= away -> "סף קרוב חייב להיות גבוה מסף רחוק. אות חזק יותר הוא מספר פחות שלילי."
+        near - away < MIN_GAP -> "הסף קרוב והסף רחוק קרובים מדי (פחות מ־4 dB). הרחיקו ביניהם."
+        else -> null
+    }
 
     data class SavedPhone(
         val mac: String,
@@ -104,7 +116,7 @@ object AccessConf {
             SavedPhone(m, p.name.trim().ifEmpty { m }.take(40), p.enabled)
         }.distinctBy { it.mac }.take(MAX_PHONES)
         return c.copy(
-            saved = saved, near = near, away = c.away.coerceIn(-100, near - 4),
+            saved = saved, near = near, away = c.away.coerceIn(-100, near - MIN_GAP),
             safeZoneRadiusM = c.safeZoneRadiusM.coerceIn(20, 2_000),
         )
     }
