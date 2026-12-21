@@ -180,6 +180,13 @@ object CarHal {
     /** Power level from bodywork: 0 off, 1 accessory, 2/3 on. Null when the HAL does not answer. */
     fun powerLevel(): Int? = getInt(BODY, "getPowerLevel")
 
+    /**
+     * Side-window open percent, 0–100. Areas 1–4 are LF/RF/LR/RR.
+     * Out-of-range rails (e.g. 65535) are unknown, never a real position.
+     */
+    fun windowOpenPercent(area: Int): Int? =
+        getInt(BODY, "getWindowOpenPercent", area)?.takeIf { it in 0..100 }
+
     fun lock(): Boolean {
         ensureAwake()
         if (!key(KEY_LOCK)) return false

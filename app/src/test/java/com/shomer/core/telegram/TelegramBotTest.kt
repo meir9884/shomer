@@ -49,6 +49,8 @@ class TelegramBotTest {
         assertEquals(TelegramUi.Action.UPDATE, TelegramUi.route("/update"))
         assertEquals(TelegramUi.Action.VR, TelegramUi.route("/vr"))
         assertEquals(TelegramUi.Action.VR, TelegramUi.route("/vr off"))
+        assertEquals(TelegramUi.Action.ALERTS, TelegramUi.route("/alerts"))
+        assertEquals(TelegramUi.Action.ALERTS, TelegramUi.route("/alerts critical"))
         assertEquals(TelegramUi.Action.UPDATE, TelegramUi.route(TelegramUi.BTN_UPDATE))
         assertEquals(TelegramUi.Action.MENU, TelegramUi.route("/menu"))
         assertEquals(TelegramUi.Action.MENU, TelegramUi.route("/start"))
@@ -71,7 +73,7 @@ class TelegramBotTest {
         val arr = JSONArray(TelegramUi.myCommandsPayload())
         val names = (0 until arr.length()).map { arr.getJSONObject(it).getString("command") }
         assertEquals(
-            listOf("menu", "status", "photo", "location", "lock", "unlock", "sentry", "link", "power_on", "power_off", "find", "update", "vr"),
+            listOf("menu", "status", "photo", "location", "lock", "unlock", "sentry", "link", "power_on", "power_off", "find", "update", "vr", "alerts"),
             names,
         )
         for (i in 0 until arr.length()) {
@@ -210,6 +212,13 @@ class TelegramBotTest {
         assertEquals("vr-ok", env.sink.texts.last().text)
     }
 
+    @Test fun alertsCommandAsksTheCar() {
+        val env = Env()
+        env.bot.onMessage(OWNER, "/alerts critical")
+        assertEquals("/alerts critical", env.car.lastAlerts)
+        assertEquals("alerts-ok", env.sink.texts.last().text)
+    }
+
     @Test fun unlinkedChatIgnoresUntilCorrectCode() {
         val env = Env(owner = 0L, code = "654321")
         env.bot.onMessage(OWNER, "/start 000000")
@@ -284,8 +293,10 @@ class TelegramBotTest {
         override fun otaInstall(): String { updates++; return "מוריד ומתקין" }
         override fun otaNeedsConfirm() = false
         override fun vr(text: String): String { lastVr = text; return "vr-ok" }
+        override fun alerts(text: String): String { lastAlerts = text; return "alerts-ok" }
         var updates = 0
         var lastVr = ""
+        var lastAlerts = ""
     }
 
     companion object {

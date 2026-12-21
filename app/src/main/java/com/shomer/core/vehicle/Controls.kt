@@ -23,6 +23,8 @@ class Controls(private val core: Core) {
     private val devices = java.util.concurrent.ConcurrentHashMap<String, Any>()
     @Volatile private var lastPowerOnAt = 0L
     @Volatile private var lastFindAt = 0L
+    /** True when this climate request just powered the car on; HVAC may ignore the first write. */
+    @Volatile private var lastClimateWoke = false
 
     private fun device(cls: String): Any? = devices[cls] ?: run {
         try {
@@ -78,7 +80,11 @@ class Controls(private val core: Core) {
         }
     }
 
-    /** OverDrive-style: if AC is asked while the car is off, wake and power on first (parked only). */
+    /**
+     * If AC is asked while the car is off, wake the controller and power on first.
+     * Sequence: power-off (9), brief pause, power-on (1), wait up to 15 s for ON, then 2 s for HVAC.
+     * A plugged-in Seal U that ignores local power-on is reported as not woken, never as success.
+     */
     private fun wakeVehicleIfOff(): Result? {
         if (livePower() == Power.ON) return null
         val sample = core.readPowerCheck()
@@ -86,26 +92,48 @@ class Controls(private val core: Core) {
         if (sample!!.power == Power.OFF) {
             CarHal.ensureAwake()
             val now = System.currentTimeMillis()
-            if (!CarHal.powerOn(true, lastPowerOnAt, now)) return Result(false, "הרכב לא קיבל את פקודת ההדלקה")
+            if (!CarHal.powerOn(true, lastPowerOnAt, now)) return Result(false, ClimateWake.DID_NOT_WAKE)
             lastPowerOnAt = now
-            val deadline = android.os.SystemClock.elapsedRealtime() + PowerRemote.VERIFY_MS
+            val deadline = android.os.SystemClock.elapsedRealtime() + ClimateWake.TIMEOUT_MS
             val seen = ArrayList<Int>()
             while (android.os.SystemClock.elapsedRealtime() < deadline) {
                 CarHal.powerLevel()?.let { seen += it }
-                if (PowerRemote.confirmed(seen, true)) return null
-                try { Thread.sleep(250) } catch (_: InterruptedException) { break }
+                if (PowerRemote.confirmed(seen, true)) {
+                    lastClimateWoke = true
+                    settleAfterWake()
+                    return null
+                }
+                try { Thread.sleep(ClimateWake.POLL_MS) } catch (_: InterruptedException) { break }
             }
-            if (livePower() != Power.ON) return Result(false, PowerRemote.UNCONFIRMED_ON)
+            if (livePower() != Power.ON) return Result(false, ClimateWake.DID_NOT_WAKE)
+            lastClimateWoke = true
+            settleAfterWake()
+            return null
         }
         return requireCarOn()
     }
 
+    private fun settleAfterWake() {
+        try { Thread.sleep(ClimateWake.SETTLE_MS) } catch (_: InterruptedException) {}
+    }
+
     private fun acAlreadyOn() = code(call(AC, "getAcStartState")) == 1
+
+    /** Closed-loop 15% vent. Never sends 5 to the side windows; reports honestly if nothing moved. */
+    private fun ventSideWindows(): Result = WindowVent.run(
+        read = { area -> CarHal.windowOpenPercent(area) },
+        write = { lf, rf, lr, rr -> code(call(BODY, "setAllWindowState", lf, rf, lr, rr)) },
+        sleep = { ms -> try { Thread.sleep(ms) } catch (_: InterruptedException) {} },
+        now = { android.os.SystemClock.elapsedRealtime() },
+        carOff = livePower() == Power.OFF || !core.vehicle.value.power.on,
+        mapWrite = { c, what -> ok(c, what) },
+    )
 
     /** Runs one action. [value] is the action's number (temperature, level, side…) where it has one. */
     fun run(action: String, value: Int = 0): Result {
         if (!action.startsWith("ac_")) return execute(action, value)
         if (!climateBusy.compareAndSet(false, true)) return Result(false, "פעולת מיזוג כבר מתבצעת")
+        lastClimateWoke = false
         return try {
             if (action != "ac_preset") execute(action, value)
             else {
@@ -145,14 +173,30 @@ class Controls(private val core: Core) {
                 }
                 "ac_temp" -> {
                     if (value !in 17..33) return Result(false, "טמפרטורה בין 17 ל-33")
+                    wakeVehicleIfOff()?.let { return it }
                     val unit = code(call(AC, "getTemperatureUnit")).takeIf { it != -99 } ?: 1
-                    val set = ok(call(AC, "setAcTemperature", 0, value, 0, unit), "הטמפרטורה כוונה ל-$value°")
-                    if (!set.ok) set else confirmTemp(value, set.message)
+                    val write = { ok(call(AC, "setAcTemperature", 0, value, 0, unit), "הטמפרטורה כוונה ל-$value°") }
+                    if (lastClimateWoke) {
+                        ClimateWake.writeUntilLanded(write, { climate().optInt("setpoint", -1) == value },
+                            { ms -> try { Thread.sleep(ms) } catch (_: InterruptedException) {} },
+                            "הפקודה נשלחה אבל הטמפרטורה לא השתנתה")
+                    } else {
+                        val set = write()
+                        if (!set.ok) set else confirmTemp(value, set.message)
+                    }
                 }
                 "ac_fan" -> {
                     if (value !in 1..7) return Result(false, "מהירות 1 עד 7")
-                    val set = ok(call(AC, "setAcWindLevel", 0, value), "מהירות מאוורר $value")
-                    if (!set.ok) set else confirmFan(value, set.message)
+                    wakeVehicleIfOff()?.let { return it }
+                    val write = { ok(call(AC, "setAcWindLevel", 0, value), "מהירות מאוורר $value") }
+                    if (lastClimateWoke) {
+                        ClimateWake.writeUntilLanded(write, { climate().optInt("fan", -1) == value },
+                            { ms -> try { Thread.sleep(ms) } catch (_: InterruptedException) {} },
+                            "הפקודה נשלחה אבל מהירות המאוורר לא השתנתה")
+                    } else {
+                        val set = write()
+                        if (!set.ok) set else confirmFan(value, set.message)
+                    }
                 }
                 "seat_heat_driver", "seat_heat_passenger" -> {
                     if (value !in 0..2) return Result(false, "רמה 0 עד 2")
@@ -169,11 +213,11 @@ class Controls(private val core: Core) {
                     val r = call(SETTING, "setSteeringWheelHeatingState", if (value == 1) 2 else 1)
                     ok(r, if (value == 1) "חימום ההגה הופעל" else "חימום ההגה כובה")
                 }
-                // setAllWindowState(lf, rf, lr, rr): 1 open, 2 close, 3 stop, 5 vent (a small gap).
+                // setAllWindowState(lf, rf, lr, rr): 1 open, 2 close, 3 stop. 5 is sunroof breath only.
                 "windows_open" -> ok(call(BODY, "setAllWindowState", 1, 1, 1, 1), "החלונות נפתחים")
                 "windows_close" -> ok(call(BODY, "setAllWindowState", 2, 2, 2, 2), "החלונות נסגרים")
                 "windows_stop" -> ok(call(BODY, "setAllWindowState", 3, 3, 3, 3), "החלונות נעצרו")
-                "windows_vent" -> ok(call(BODY, "setAllWindowState", 5, 5, 5, 5), "החלונות נפתחים לאוורור")
+                "windows_vent" -> ventSideWindows()
                 "mirrors_fold" -> ok(call(BODY, "setMirrorFoldState", 1), "המראות מתקפלות")
                 "mirrors_unfold" -> ok(call(BODY, "setMirrorFoldState", 0), "המראות נפתחות")
                 "tailgate_open" -> {

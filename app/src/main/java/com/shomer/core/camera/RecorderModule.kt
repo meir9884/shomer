@@ -16,6 +16,10 @@ import com.shomer.core.Log
 import com.shomer.core.Module
 import com.shomer.core.health.Health
 import com.shomer.core.health.Level
+import com.shomer.core.telegram.AlertPrefs
+import com.shomer.core.telegram.NotificationGate
+import com.shomer.core.telegram.Severity
+import com.shomer.core.telegram.SeverityClassifier
 import com.shomer.core.vehicle.Gear
 import com.shomer.core.vehicle.Turn
 import com.shomer.core.vehicle.VehicleState
@@ -207,6 +211,10 @@ class RecorderModule : Module, RecorderControl {
     @Volatile private var eventUntil = 0L
     @Volatile private var eventCam = ""
     private var lastAlertAt = 0L
+    /** Highest sentry tier seen in the open event; starts at NOTICE and never falls. */
+    private var eventPeak = Severity.NOTICE
+    private var eventMotionAt = 0L
+    private var eventSent: Severity? = null
     private var lastProbeAt = 0L
     private var motion: Motion? = null
     private var motionReader: ImageReader? = null
@@ -265,6 +273,7 @@ class RecorderModule : Module, RecorderControl {
         } else if (v.power.on) {
             if (parkedSince != 0L) storage?.let { st -> Thread({ try { st.migrateParked() } catch (_: Throwable) {} }, "migrate-events").start() }
             parkedSince = 0L; cameraLost = false; eventUntil = 0L; batteryStop = null
+            eventPeak = Severity.NOTICE; eventMotionAt = 0L; eventSent = null
         }
         if (sentryWanted(v)) keeper.start() else keeper.stop()
         h?.removeCallbacks(scheduleTick)
@@ -309,20 +318,23 @@ class RecorderModule : Module, RecorderControl {
         Log.i(TAG, "sentry: watching for motion")
     }
 
-    /** A knock on the car while parked: always an event, always an alert (module thread). */
+    /** A knock on the car while parked: always an event; Telegram only if CRITICAL is enabled. */
     private fun onBump(g: Float) {
         val s = session ?: return
         if (!parked(core.vehicle.value)) return
         eventUntil = SystemClock.elapsedRealtime() + config.eventSeconds * 1000L
         eventCam = "מכה"
+        eventPeak = Severity.max(eventPeak, SeverityClassifier.impact())
         applyHold(s)
         core.emit("impact")
         Log.i(TAG, "sentry: bump ${"%.1f".format(g)} m/s²")
         val now = SystemClock.elapsedRealtime()
         val when_ = SimpleDateFormat("HH:mm", Locale.US).format(Date())
-        if (now - lastAlertAt > IMPACT_ALERT_GAP_MS) {
+        // Keep the existing 60 s parked-impact cooldown; the tier switch is extra.
+        if (now - lastAlertAt > IMPACT_ALERT_GAP_MS && allowsTelegram(Severity.CRITICAL)) {
             lastAlertAt = now
-            snapshot { jpg -> core.notifier?.send("💥 מכה ברכב · $when_ · עוצמה ${"%.1f".format(g)}", jpg) }
+            eventSent = Severity.CRITICAL
+            snapshot { jpg -> core.notifier?.send("💥 מכה ברכב · $when_ · עוצמה ${"%.1f".format(g)}", jpg, Severity.CRITICAL) }
         }
     }
 
@@ -343,17 +355,43 @@ class RecorderModule : Module, RecorderControl {
         val now = SystemClock.elapsedRealtime()
         val name = Motion.TILE_NAMES[tile]
         val fresh = !inEvent()
-        eventUntil = now + config.eventSeconds * 1000L
-        if (!fresh) return
-        eventCam = name
-        applyHold(s)
-        core.emit("sentry_event")
-        Log.i(TAG, "sentry event: motion at the $name camera (${"%.1f".format(share * 100)}%)")
-        if (now - lastAlertAt > ALERT_GAP_MS) {
-            lastAlertAt = now
-            val when_ = SimpleDateFormat("HH:mm", Locale.US).format(Date())
-            snapshot { jpg -> core.notifier?.send("🚨 תנועה ליד הרכב · מצלמה $name · $when_", jpg) }
+        if (fresh) {
+            eventPeak = Severity.NOTICE
+            eventMotionAt = now
+            eventSent = null
         }
+        eventUntil = now + config.eventSeconds * 1000L
+        val dwell = core.telegram?.alerts?.criticalDwellMs ?: AlertPrefs().criticalDwellMs
+        eventPeak = Severity.max(eventPeak, SeverityClassifier.motion(share, now - eventMotionAt, dwell))
+        if (fresh) {
+            eventCam = name
+            applyHold(s)
+            core.emit("sentry_event")
+            Log.i(TAG, "sentry event: motion at the $name camera (${"%.1f".format(share * 100)}%) · ${eventPeak}")
+        }
+        maybeTelegramMotion(name, now)
+    }
+
+    /** Send when the open event first reaches a Telegram tier the owner asked for, or rises past the last send. */
+    private fun maybeTelegramMotion(name: String, now: Long) {
+        if (!allowsTelegram(eventPeak)) return
+        val sent = eventSent
+        if (sent != null && sent.ordinal >= eventPeak.ordinal) return
+        if (sent == null && now - lastAlertAt <= ALERT_GAP_MS) return
+        lastAlertAt = now
+        eventSent = eventPeak
+        val when_ = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+        val text = when (eventPeak) {
+            Severity.CRITICAL -> "🚨 קירבה מיידית ליד הרכב · מצלמה $name · $when_"
+            Severity.ALERT -> "🚨 התקרבות לרכב · מצלמה $name · $when_"
+            Severity.NOTICE -> "תנועה ליד הרכב · מצלמה $name · $when_"
+        }
+        snapshot { jpg -> core.notifier?.send(text, jpg, eventPeak) }
+    }
+
+    private fun allowsTelegram(severity: Severity): Boolean {
+        val prefs = core.telegram?.alerts ?: AlertPrefs()
+        return NotificationGate.shouldTelegram(severity, prefs)
     }
 
     private fun decide() {
@@ -789,6 +827,9 @@ class RecorderModule : Module, RecorderControl {
     override val storageBase get() = storage?.let { st ->
         if (parked(core.vehicle.value)) st.parkedBase else st.base
     }
+    override val storageRoots get() = storage?.let { st ->
+        listOf(st.parkedBase, st.base).distinctBy { it.absolutePath }
+    } ?: emptyList()
 
     override fun setLiveTap(tap: com.shomer.core.stream.BitstreamTap?) {
         liveTap = tap
@@ -839,12 +880,13 @@ class RecorderModule : Module, RecorderControl {
         else -> "מתחיל…"
     }
 
-    override fun events(limit: Int): List<Triple<String, Long, String>> {
+    override fun events(limit: Int): List<RecEvent> {
         val st = storage ?: return emptyList()
-        val dir = if (parked(core.vehicle.value)) st.parkedEvents else st.events
-        return dir.listFiles { f -> f.name.endsWith(".mp4") }.orEmpty()
+        // Parked clips wait on internal storage until migrateParked(); list both so the badge is honest.
+        val dirs = listOf(st.parkedEvents, st.events).distinctBy { it.absolutePath }
+        return dirs.flatMap { dir -> dir.listFiles { f -> f.name.endsWith(".mp4") }.orEmpty().toList() }
             .sortedByDescending { it.lastModified() }.take(limit)
-            .map { Triple(it.name, it.lastModified(), "") }
+            .map { RecEvent(it.name, it.lastModified(), "", Storage.location(it.absolutePath)) }
     }
 
     override fun snapshot(done: (ByteArray?) -> Unit) {

@@ -11,6 +11,7 @@ import com.shomer.core.PermissionBypassContext
 import com.shomer.core.ShellSettings
 import com.shomer.core.camera.BatteryKeeper
 import com.shomer.core.health.Level
+import com.shomer.core.telegram.SeverityClassifier
 import com.shomer.core.remote.TunnelBackoff
 import com.shomer.core.security.OwnerFiles
 import com.shomer.core.vehicle.CarContext
@@ -626,11 +627,12 @@ class ParkedModule : Module {
         }
         val text = "🚨 $what ברכב נעול בחניה"
         val rec = core.recorder
+        val sev = SeverityClassifier.lockedOpen()
         if (rec == null) {
-            try { core.notifier?.send(text) } catch (_: Throwable) {}
+            try { core.notifier?.send(text, null, sev) } catch (_: Throwable) {}
         } else {
             rec.snapshot { jpg ->
-                try { core.notifier?.send(text, jpg) } catch (_: Throwable) {}
+                try { core.notifier?.send(text, jpg, sev) } catch (_: Throwable) {}
             }
         }
     }

@@ -333,7 +333,10 @@
       </details>
       <div class="row col">
         <button class="btn" id="snap" type="button">תמונה עכשיו מכל המצלמות</button>
-        <img id="snapImg" alt="תמונה מהמצלמות" hidden>
+        <div class="snapbox" id="snapBox" hidden>
+          <i class="badge store" id="snapStore">תמונה חיה</i>
+          <img id="snapImg" alt="תמונה מהמצלמות">
+        </div>
       </div>
       <h3 style="margin-top:6px">אירועים אחרונים</h3>
       <ul class="list" id="events"><li class="muted">אין עדיין אירועים</li></ul>
@@ -447,6 +450,19 @@
         <p class="sec">מקושר ✅ התראות על תנועה ליד הרכב יגיעו לטלגרם, עם תמונה.</p>
         <div class="btns"><button class="btn" id="tgTest" type="button">שליחת בדיקה</button><button class="btn" id="tgUnlink" type="button">ניתוק</button></div>
       </div>
+      <div id="tgAlerts">
+        <h3 style="margin-top:12px">רמת התראות</h3>
+        <p class="sec" id="tgAlertHint">ברירת מחדל: התקרבות + קריטי. עוברי אורח כבוי.</p>
+        <div class="seg" id="tgAlertPreset">
+          <button type="button" data-p="critical" aria-pressed="false">קריטי בלבד</button>
+          <button type="button" data-p="alert" aria-pressed="true">חשוב וקריטי (מומלץ)</button>
+          <button type="button" data-p="all" aria-pressed="false">הכל</button>
+        </div>
+        <label class="row"><span>כללי / עוברי אורח</span><input type="checkbox" class="sw" id="tgNotice"></label>
+        <label class="row"><span>התקרבות / חשוד</span><input type="checkbox" class="sw" id="tgAlert" checked></label>
+        <label class="row"><span>קריטי / פגיעה</span><input type="checkbox" class="sw" id="tgCritical" checked></label>
+        <p class="foot">אפשר גם מטלגרם: /alerts או /alerts critical|alert|all</p>
+      </div>
     </div>
 
     <div class="panel glass" id="views" hidden>
@@ -514,8 +530,10 @@
   <div class="pbar">
     <button class="icon-btn glass" id="pClose" type="button" aria-label="סגירה">✕</button>
     <div class="ptitle" id="pTitle"></div>
+    <i class="badge store" id="pStore" hidden></i>
   </div>
   <canvas id="pCanvas"></canvas>
+  <img id="pPhoto" alt="תמונה" hidden>
   <video id="pVideo" playsinline muted preload="metadata" crossorigin="anonymous"></video>
   <div class="pctl glass">
     <div class="seg" id="pCam">

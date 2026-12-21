@@ -123,6 +123,33 @@ test("remote provider click paints immediately and does not wait to show Cloudfl
   assert.doesNotMatch(app, /setTimeout\(loadRemote, 1500\)/);
 });
 
+test("Telegram alert tiers default to approach + critical", () => {
+  const html = readFileSync(new URL("../app/src/main/assets/web/index.html", import.meta.url), "utf8");
+  assert.match(html, /כללי \/ עוברי אורח/);
+  assert.match(html, /התקרבות \/ חשוד/);
+  assert.match(html, /קריטי \/ פגיעה/);
+  assert.match(html, /ברירת מחדל: התקרבות \+ קריטי/);
+  assert.match(html, /id="tgNotice"/);
+  assert.match(html, /id="tgAlert"/);
+  assert.match(html, /id="tgCritical"/);
+  assert.match(html, /חשוב וקריטי \(מומלץ\)/);
+  assert.match(app, /function paintAlerts/);
+  assert.match(app, /\/api\/telegram/);
+  assert.match(app, /notifyNotice/);
+});
+
+test("recordings, events and photos show a Hebrew storage badge", () => {
+  const html = readFileSync(new URL("../app/src/main/assets/web/index.html", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../app/src/main/assets/web/app.css", import.meta.url), "utf8");
+  assert.match(app, /כרטיס SD/);
+  assert.match(app, /אחסון פנימי/);
+  assert.match(app, /function storeBadge/);
+  assert.match(app, /paintStore\(\$\('pStore'\)/);
+  assert.match(html, /id="pStore"/);
+  assert.match(css, /\.badge\.store\.sd/);
+  assert.match(css, /\.badge\.store\.in/);
+});
+
 test("BYD voice assistant toggle and direct APK upload are wired", () => {
   const html = readFileSync(new URL("../app/src/main/assets/web/index.html", import.meta.url), "utf8");
   assert.match(html, /המסייע הקולי של BYD/);

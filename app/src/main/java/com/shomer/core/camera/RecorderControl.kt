@@ -26,13 +26,20 @@ interface RecorderControl {
     fun setSentrySchedule(text: String)
     /** One-line Sentry state for the screens ("פעיל", "כבוי", "אירוע: …"). */
     val sentryState: String
-    /** Latest events, newest first: (file name, time ms, camera name). */
-    fun events(limit: Int = 20): List<Triple<String, Long, String>>
+    /** Latest events, newest first. [RecEvent.storage] is `"sd"` or `"internal"` from the file path. */
+    fun events(limit: Int = 20): List<RecEvent>
     /** A picture of all four cameras now (JPEG), or null; the callback runs on another thread. */
     fun snapshot(done: (ByteArray?) -> Unit)
 
     /** Shomer's folder on the card (rec/, saved/, events/), or null while unknown. */
     val storageBase: java.io.File?
+
+    /**
+     * Every folder the library should list: internal parked files and the card (when they differ).
+     * Defaults to [storageBase] so a stub recorder stays a one-liner.
+     */
+    val storageRoots: List<java.io.File>
+        get() = listOfNotNull(storageBase)
 
     /** Live view: copy already-encoded frames only while a phone is watching. Null to stop. */
     fun setLiveTap(tap: com.shomer.core.stream.BitstreamTap?)
@@ -43,3 +50,6 @@ interface RecorderControl {
      */
     fun migrateParkedIfReady(): Int
 }
+
+/** One Sentry clip as the dashboard lists it. [storage] is derived from the file path. */
+data class RecEvent(val name: String, val t: Long, val cam: String, val storage: String)

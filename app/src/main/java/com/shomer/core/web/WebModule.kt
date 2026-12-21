@@ -556,34 +556,50 @@ class WebModule : Module {
             }
 
             r.path == "/api/library" -> {
-                val base = core.recorder?.storageBase ?: return Response.error(409, "אין גישה להקלטות עכשיו")
-                Response.json(Library(base).list().toString())
+                val lib = libraryOf(core) ?: return Response.error(409, "אין גישה להקלטות עכשיו")
+                Response.json(lib.list().toString())
+            }
+
+            r.path == "/api/photos" -> {
+                val lib = libraryOf(core) ?: return Response.error(409, "אין גישה להקלטות עכשיו")
+                Response.json(JSONObject().put("photos", lib.photos()).toString())
+            }
+
+            r.path == "/api/photo" -> {
+                val lib = libraryOf(core) ?: return Response.error(409, "אין גישה להקלטות עכשיו")
+                val id = r.query["f"] ?: ""
+                val f = lib.photo(id, r.query["s"]) ?: return Response.error(404, "לא נמצא")
+                if (sdHeldWhileParked(core, f)) return Response.error(409, "כרטיס ה-SD לא זמין בחניה")
+                Response(200, "image/jpeg", f.readBytes(), mapOf("Cache-Control" to "no-store"))
             }
 
             r.path == "/api/video" || r.path == "/api/videodata" -> {
-                val base = core.recorder?.storageBase ?: return Response.error(409, "אין גישה להקלטות עכשיו")
+                val lib = libraryOf(core) ?: return Response.error(409, "אין גישה להקלטות עכשיו")
                 val id = r.query["f"] ?: ""
+                val storage = r.query["s"]
                 if (r.path == "/api/videodata") {
-                    val f = Library(base).file(id, ".jsonl") ?: return Response.error(404, "אין נתונים")
+                    val f = lib.file(id, ".jsonl", storage) ?: return Response.error(404, "אין נתונים")
                     if (sdHeldWhileParked(core, f)) return Response.error(409, "כרטיס ה-SD לא זמין בחניה")
                     return Response(200, "application/x-ndjson", f.readBytes().let { if (it.size > 2_000_000) it.copyOf(2_000_000) else it })
                 }
-                val f = Library(base).file(id) ?: return Response.error(404, "לא נמצא")
+                val f = lib.file(id, storage = storage) ?: return Response.error(404, "לא נמצא")
                 if (sdHeldWhileParked(core, f)) return Response.error(409, "כרטיס ה-SD לא זמין בחניה")
                 Videos.response(f, id, r.header("range"), Videos.wantsDownload(r.query))
             }
 
             (r.path == "/api/library/keep" || r.path == "/api/library/delete") && r.method == "POST" -> {
-                val base = core.recorder?.storageBase ?: return Response.error(409, "אין גישה להקלטות עכשיו")
-                val id = jsonBody(r).optString("f")
-                val ok = if (r.path.endsWith("keep")) Library(base).keep(id) else Library(base).delete(id)
+                val lib = libraryOf(core) ?: return Response.error(409, "אין גישה להקלטות עכשיו")
+                val body = jsonBody(r)
+                val id = body.optString("f")
+                val storage = body.optString("s").takeIf { it == "sd" || it == "internal" }
+                val ok = if (r.path.endsWith("keep")) lib.keep(id, storage) else lib.delete(id, storage)
                 if (ok) Response.json("{\"ok\":true}") else Response.error(400, "לא הצליח")
             }
 
             r.path == "/api/events" -> {
                 val arr = JSONArray()
-                core.recorder?.events(30)?.forEach { (name, t, cam) ->
-                    arr.put(JSONObject().put("name", name).put("t", t).put("cam", cam))
+                core.recorder?.events(30)?.forEach { e ->
+                    arr.put(JSONObject().put("name", e.name).put("t", e.t).put("cam", e.cam).put("storage", e.storage))
                 }
                 Response.json(JSONObject().put("events", arr).toString())
             }
@@ -600,7 +616,14 @@ class WebModule : Module {
                 val tg = core.telegram ?: return Response.error(409, "מודול הטלגרם לא פעיל")
                 val b = jsonBody(r)
                 if (b.optBoolean("unlink")) { tg.unlink(); return Response.json(tg.state.toString()) }
+                val alertsOnly = b.has("notifyNotice") || b.has("notifyAlert") || b.has("notifyCritical") ||
+                    b.has("preset") || b.has("alerts") || b.has("criticalDwellMs")
+                if (alertsOnly && b.optString("token").isEmpty()) {
+                    tg.setAlerts(b)
+                    return Response.json(tg.state.toString())
+                }
                 val code = tg.setToken(b.optString("token")) ?: return Response.error(400, "הטוקן לא תקין או שאין חיבור לאינטרנט")
+                if (alertsOnly) tg.setAlerts(b)
                 Response.json(tg.state.put("code", code).toString())
             }
 
@@ -733,6 +756,12 @@ class WebModule : Module {
             .put("state", t.state)
             .put("url", t.url ?: fallback).put("live", t.url != null)
             .put("telegram", core.notifier?.ready == true)
+    }
+
+    /** Internal parked files plus the card, so a clip waiting to migrate still appears. */
+    private fun libraryOf(core: Core): Library? {
+        val roots = core.recorder?.storageRoots?.takeIf { it.isNotEmpty() } ?: return null
+        return Library(roots)
     }
 
     /** Video downloads hold a RandomAccessFile; never keep that FD on the SD card while parked. */
