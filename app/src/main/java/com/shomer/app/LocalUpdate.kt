@@ -3,11 +3,10 @@ package com.shomer.app
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
-import android.content.pm.PackageInfo
-import android.content.pm.PackageManager
 import android.view.View
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import com.shomer.core.ota.ApkInspect
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -41,9 +40,6 @@ internal class LocalUpdate(private val screen: Activity, private val control: Co
         }, "check-update").start()
     }
 
-    private fun signers(info: PackageInfo) =
-        info.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet().orEmpty()
-
     private fun prepare(): Pair<File, String> {
         check(coreReady()) { "נדרשת ליבה פעילה" }
         val token = checkNotNull(control.currentToken()) { "אין חיבור לליבה" }
@@ -69,11 +65,16 @@ internal class LocalUpdate(private val screen: Activity, private val control: Co
                     }
                 }
             }
-            val flags = PackageManager.GET_SIGNING_CERTIFICATES
+            // Android 10 collects certificates inside getPackageArchiveInfo only when GET_SIGNATURES
+            // is set. archiveInfo passes that together with GET_SIGNING_CERTIFICATES, and signerChars
+            // still reads the legacy signatures array when signingInfo is null.
+            val flags = ApkInspect.flags()
             val current = pm.getPackageInfo(screen.packageName, flags)
-            val next = checkNotNull(pm.getPackageArchiveInfo(file.path, flags)) { "קובץ APK לא תקין" }
+            val next = checkNotNull(ApkInspect.archiveInfo(pm, file.path)) { "קובץ APK לא תקין" }
             check(UpdatePolicy.accepts(next.packageName, current.longVersionCode, next.longVersionCode,
-                signers(current), signers(next))) { "נדרשת גרסה חדשה יותר של Shomer עם אותה חתימה" }
+                ApkInspect.signerChars(current), ApkInspect.signerChars(next))) {
+                "נדרשת גרסה חדשה יותר של Shomer עם אותה חתימה"
+            }
             val dir = File(screen.cacheDir, "verified").apply { mkdirs() }
             val target = File(dir, next.longVersionCode.toString() + ".apk")
             check(file.renameTo(target)) { "לא ניתן לשמור את העדכון" }
