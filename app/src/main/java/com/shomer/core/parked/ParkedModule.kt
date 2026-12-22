@@ -233,8 +233,12 @@ class ParkedModule : Module {
         val access = core.access
         val keep = access?.conf?.keepBluetoothParked ?: true
         val watching = access?.conf?.watching == true
-        if ((keep || watching) && !com.shomer.core.access.PhoneSignal.isOn() && quietAllows(lastBtFixElapsed)) {
-            lastBtFixElapsed = parkedElapsedMs()
+        // Like OverDrive's shared keep-alive: whenever BYD has switched the radio off while parked, switch
+        // it back on (they check at 1 Hz; we at most every 30 s). Without it the phone cannot connect and
+        // proximity unlock is impossible (Meir, 22.12). The 0.25.8 ten-minute throttle broke exactly that.
+        val e = parkedElapsedMs()
+        if ((keep || watching) && !com.shomer.core.access.PhoneSignal.isOn() && (lastBtFixElapsed < 0 || e - lastBtFixElapsed >= 30_000L)) {
+            lastBtFixElapsed = e
             Log.i(TAG, "parked: Bluetooth was off, turning it on for proximity")
             com.shomer.core.access.PhoneSignal.enable()
         }

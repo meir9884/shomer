@@ -59,7 +59,8 @@ object AccessConf {
     }
 
     fun load(file: File): Conf {
-        val p = Properties().apply { try { file.inputStream().use { load(it) } } catch (_: Throwable) {} }
+        // The file is written as UTF-8; Properties.load(InputStream) reads Latin-1 and turned "מאיר" into "×.." (mojibake) .
+        val p = Properties().apply { try { file.reader(Charsets.UTF_8).use { load(it) } } catch (_: Throwable) {} }
         val d = Conf()
         val saved = loadSaved(p)
         return Conf(
@@ -187,7 +188,7 @@ object AccessConf {
             val out = ArrayList<SavedPhone>(n)
             for (i in 0 until n) {
                 val m = mac(p.getProperty("saved_${i}_mac")) ?: continue
-                val name = (p.getProperty("saved_${i}_name") ?: m).ifEmpty { m }
+                val name = unmangle(p.getProperty("saved_${i}_name") ?: m).ifEmpty { m }
                 val on = p.getProperty("saved_${i}_on")?.toBoolean() ?: true
                 out += SavedPhone(m, name, on)
             }
@@ -246,6 +247,18 @@ object AccessConf {
         is JSONObject -> mac(raw.optString("mac").ifEmpty { raw.optString("address") })
         is String -> mac(raw)
         else -> mac(raw?.toString())
+    }
+
+    /** Undo UTF-8-read-as-Latin-1 (possibly several rounds) left by older versions. */
+    internal fun unmangle(s: String): String {
+        var cur = s
+        repeat(4) {
+            if (cur.isEmpty() || cur.any { it.code > 0xFF } || cur.none { it.code in 0x80..0xFF }) return cur
+            val next = String(cur.toByteArray(Charsets.ISO_8859_1), Charsets.UTF_8)
+            if ('\uFFFD' in next) return cur
+            cur = next
+        }
+        return cur
     }
 
     private fun escape(s: String) = s.replace("\\", "\\\\").replace("\n", " ").replace("\r", " ")

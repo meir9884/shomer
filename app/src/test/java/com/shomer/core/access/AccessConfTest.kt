@@ -123,6 +123,17 @@ class AccessConfTest {
         assertEquals(-24, saved.away)
     }
 
+    @Test fun hebrewPhoneNameSurvivesSaveAndLoad() {
+        val f = tmp()
+        AccessConf.save(f, AccessConf.Conf(saved = listOf(AccessConf.SavedPhone("68:3B:09:01:78:57", "מאיר", true))))
+        assertEquals("מאיר", AccessConf.load(f).saved.single().name)
+        val once = String("מאיר".toByteArray(Charsets.UTF_8), Charsets.ISO_8859_1)
+        val twice = String(once.toByteArray(Charsets.UTF_8), Charsets.ISO_8859_1)
+        assertEquals("מאיר", AccessConf.unmangle(once))
+        assertEquals("מאיר", AccessConf.unmangle(twice))
+        assertEquals("Pixel 8", AccessConf.unmangle("Pixel 8"))
+    }
+
     private fun tmp(): File {
         val f = File.createTempFile("access", ".conf")
         f.deleteOnExit()
