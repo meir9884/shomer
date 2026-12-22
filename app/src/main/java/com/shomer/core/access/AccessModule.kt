@@ -382,7 +382,10 @@ class AccessModule : Module {
         if (wantUnlock && inSafeZone()) {
             log("blocked_safe_zone", source, fleet.median, "באזור הבטוח לא פותחים אוטומטית")
             lastAction = "הפתיחה נחסמה: הרכב באזור הבטוח"
-        } else if (wantUnlock && CarHal.driverDoor() != 1) {
+        } else if (wantUnlock) {
+            // Always send: on 22.12 12:54 the door read "unlocked" right after our confirmed lock, the
+            // unlock was skipped and Meir reported it did not open. A second unlock frame is harmless.
+            if (CarHal.driverDoor() == 1) Log.i(TAG, "door already reads unlocked; unlocking anyway")
             cool.mark(kind, t)
             val ok = CarHal.unlock()
             lastAction = if (ok) (if (source == "fob") "נפתח כשהמפתח התקרב" else "נפתח כשהתקרבת") else "ניסיון פתיחה נכשל"
