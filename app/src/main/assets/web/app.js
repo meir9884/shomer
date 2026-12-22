@@ -79,7 +79,7 @@ function render(s) {
     painting = false;
   }
   const up = s.uptimeS, hh = Math.floor(up / 3600), mm = Math.floor(up % 3600 / 60);
-  $('foot').textContent = 'פועל ' + (hh ? hh + ' שע׳ ' : '') + mm + ' דק׳';
+  $('foot').textContent = 'Shomer ' + s.version + ' · פועל ' + (hh ? hh + ' שע׳ ' : '') + mm + ' דק׳';
 }
 
 function paintHeader(s) {
@@ -104,14 +104,24 @@ function paintHero(s) {
   if ($('lockBadge')) $('lockBadge').textContent = b.locked === true ? 'נעול' : b.locked === false ? 'לא נעול' : 'נעילה לא ידועה';
   if ($('hvPill')) {
     const charging = !!(s.car && s.car.charging);
-    $('hvPill').hidden = !charging && b.soc == null && !(s.car && s.car.soc != null);
-    $('hvPill').textContent = charging ? 'בטעינה' : 'HV';
+    $('hvPill').hidden = !charging;
+    $('hvPill').textContent = '⚡ בטעינה';
   }
   const hero = $('hero');
   if (hero) {
     hero.classList.toggle('cool', c.acOn === true && (c.setpoint || 22) <= 21);
     hero.classList.toggle('heat', c.acOn === true && (c.setpoint || 22) >= 24);
   }
+  const car = s.car || {};
+  if ($('heroSoc')) $('heroSoc').textContent = car.soc != null ? Math.round(car.soc) : '—';
+  if ($('heroRange')) {
+    const r = [];
+    if (car.evRange >= 0) r.push(car.evRange + ' ק״מ חשמלי');
+    if (car.fuel >= 0) r.push('דלק ' + car.fuel + '%');
+    if (car.charging) r.unshift('בטעינה');
+    $('heroRange').textContent = r.join(' · ') || 'סוללה';
+  }
+  if (hero) hero.classList.toggle('charging', !!car.charging);
   if ($('heroState')) {
     const bits = [];
     if (b.fl || b.fr || b.rl || b.rr) bits.push('דלת פתוחה');
@@ -123,13 +133,12 @@ function paintTelemetry(s) {
   const c = s.car || {}, grid = $('telGrid');
   if (!grid) return;
   const cells = [];
-  if (c.soc != null) cells.push(['סוללה', Math.round(c.soc) + '%']);
-  if (c.evRange >= 0) cells.push(['טווח חשמלי', c.evRange + ' ק״מ']);
-  if (c.fuel >= 0) cells.push(['דלק', c.fuel + '%']);
+  // Battery, range and fuel live in the hero; the grid keeps the rest.
   if (c.volt12 != null) cells.push(['12V', Number(c.volt12).toFixed(1) + 'V']);
   if (c.odo != null) cells.push(['מד אוץ', Math.round(c.odo).toLocaleString('he-IL') + ' ק״מ']);
   if (c.charging) cells.push(['טעינה', 'פעילה']);
-  if (c.tyres && c.tyres.some(x => x > 0)) cells.push(['צמיגים', c.tyres.map(x => x > 0 ? x : '—').join(' · ')]);
+  const ty = (c.tyres || []).filter(x => x > 0);
+  if (ty.length) { const lo = Math.min(...ty), hi = Math.max(...ty); cells.push(['צמיגים', lo === hi ? lo + ' kPa' : lo + '–' + hi + ' kPa']); }
   grid.textContent = '';
   cells.forEach(([k, v]) => {
     const d = document.createElement('div');
@@ -492,9 +501,9 @@ function paintQuickLive(passed) {
   if (j && j.acOn === true) ac = 'מזגן פועל' + (j.setpoint ? ' · ' + j.setpoint + '°' : '') + (j.fan != null ? ' · מאוורר ' + j.fan : '');
   else if (j && j.acOn === false) ac = 'מזגן כבוי';
   $('quickLive').textContent = power + ' · ' + lock + ' · ' + ac;
-  document.querySelectorAll('#car [data-a="ac_on"]').forEach(b => b.classList.toggle('on', !!(j && j.acOn === true)));
-  document.querySelectorAll('#car [data-a="lock"]').forEach(b => b.classList.toggle('on', !!(j && j.locked === true)));
-  document.querySelectorAll('#car [data-a="power_on"]').forEach(b => b.classList.toggle('on', !!(v && v.on === true)));
+  document.querySelectorAll('#app .ctl [data-a="ac_on"]').forEach(b => b.classList.toggle('on', !!(j && j.acOn === true)));
+  document.querySelectorAll('#app .ctl [data-a="lock"]').forEach(b => b.classList.toggle('on', !!(j && j.locked === true)));
+  document.querySelectorAll('#app .ctl [data-a="power_on"]').forEach(b => b.classList.toggle('on', !!(v && v.on === true)));
 }
 window.paintQuickLive = paintQuickLive;
 function paintSeats(j) {
@@ -533,7 +542,7 @@ async function climate() {
     paintQuickLive();
   }
 }
-const climateButtons = '#prep button,#fanLevels button,#tPlus,#tMinus,#climRefresh,#car [data-a^="ac_"]';
+const climateButtons = '#prep button,#fanLevels button,#tPlus,#tMinus,#climRefresh,#app .ctl [data-a^="ac_"]';
 async function issue(action, value, button) {
   const ac = action.startsWith('ac_');
   const status = $('prepFeedback');
@@ -570,11 +579,11 @@ async function issue(action, value, button) {
 $('climRefresh').onclick = climate;
 $('prep').querySelectorAll('button').forEach(b => b.onclick = () => issue('ac_preset', +b.dataset.mode, b));
 $('fanLevels').querySelectorAll('button').forEach(b => b.onclick = () => issue('ac_fan', +b.textContent, b));
-document.querySelectorAll('#car [data-a]').forEach(b => b.addEventListener('click', () => {
+document.querySelectorAll('#app .ctl [data-a]').forEach(b => b.addEventListener('click', () => {
   if (b.dataset.confirm && !confirm(b.dataset.confirm)) return;
   const key = b.dataset.a;
   const group = key === 'lock' || key === 'unlock' ? ['lock','unlock'] : [key];
-  const buttons = Array.from(document.querySelectorAll('#car [data-a]')).filter(x => group.includes(x.dataset.a));
+  const buttons = Array.from(document.querySelectorAll('#app .ctl [data-a]')).filter(x => group.includes(x.dataset.a));
   const line = $('quickResult');
   line.hidden = false;
   line.textContent = 'ממתין לרכב…';

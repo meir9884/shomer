@@ -27,7 +27,7 @@ test("hero, telemetry and optimistic controls are wired", () => {
   assert.match(app, /holdClimate/);
   assert.match(app, /\/api\/ota\/install/);
   assert.match(css, /safe-area-inset-bottom/);
-  assert.match(css, /--bg:#07090d/);
+  assert.match(css, /--bg:#0[0-9a-f]{5}/);
 });
 
 test("live view keeps iPhone fallback and adds reconnect tools", () => {
