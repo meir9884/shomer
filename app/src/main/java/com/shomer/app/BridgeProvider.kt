@@ -51,6 +51,14 @@ class BridgeProvider : ContentProvider() {
                 Bundle()
             }
             "audioStop" -> { ctx.stopService(Intent(ctx, AudioBridgeService::class.java)); Bundle() }
+            // The shell core's enable() is ignored on this firmware while parked; the app's is honoured.
+            "bluetoothOn" -> Bundle().apply {
+                val ok = try {
+                    @Suppress("DEPRECATION", "MissingPermission")
+                    android.bluetooth.BluetoothAdapter.getDefaultAdapter()?.let { it.isEnabled || it.enable() } ?: false
+                } catch (t: Throwable) { false }
+                putBoolean("ok", ok)
+            }
             else -> null
         }
     }

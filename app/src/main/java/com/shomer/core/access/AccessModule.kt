@@ -75,6 +75,10 @@ class AccessModule : Module {
     override fun start(core: Core) {
         this.core = core
         file = File(core.paths.state, "access.conf")
+        PhoneSignal.viaApp = {
+            val token = try { core.paths.tokenFile.readText().trim() } catch (_: Throwable) { "" }
+            com.shomer.core.AppBridge.call("bluetoothOn", token)?.getBoolean("ok") == true
+        }
         conf = AccessConf.load(file)
         fleet.sync(conf.phones, conf.near, conf.away)
         core.access = this

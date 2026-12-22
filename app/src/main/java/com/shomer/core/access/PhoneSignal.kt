@@ -114,9 +114,17 @@ class PhoneSignal(private val address: String) : AutoCloseable {
             ShellSettings.getInt("global", "bluetooth_on", 0) == 1
         }
 
+        /**
+         * Asks the Shomer app to switch the radio on (set by AccessModule with the core's token).
+         * On this firmware enable() and `svc bluetooth enable` from the shell core return without
+         * changing anything while parked (OverDrive found the same and dispatches to its app).
+         */
+        @Volatile var viaApp: (() -> Boolean)? = null
+
         /** Turn the radio on. Never turns it off. */
         fun enable(): Boolean {
             if (isOn()) return true
+            try { if (viaApp?.invoke() == true) { bondedCache = null; return true } } catch (_: Throwable) {}
             try {
                 @Suppress("DEPRECATION")
                 BluetoothAdapter.getDefaultAdapter()?.enable()
