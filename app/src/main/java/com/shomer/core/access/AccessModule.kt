@@ -31,6 +31,8 @@ class AccessModule : Module {
     private lateinit var core: Core
     private lateinit var file: File
     @Volatile var conf = AccessConf.Conf()
+    private var lastRadioTry = -1L
+    private var radioBackAt = 0L
         private set
     @Volatile private var running = false
     private var thread: Thread? = null
@@ -254,11 +256,26 @@ class AccessModule : Module {
         for (addr in connectedNow) rssiNow[addr] = readRssi(addr)
         for (k in signals.keys.filter { it.uppercase() !in connectedNow }) signals.remove(k)?.close()
 
+        // BYD switches the radio off at ACC-OFF. Switch it straight back on (OverDrive re-checks every
+        // second) so the phone can re-link for the walk-away lock and the unlock on return. While the
+        // radio is off or just came back, a silent phone means "no radio", not "walked away".
+        val radioOn = PhoneSignal.isOn()
+        if (!radioOn) {
+            radioBackAt = -1L
+            if (!v.power.on && (c.keepBluetoothParked || c.watching) && (lastRadioTry < 0 || t - lastRadioTry >= RADIO_RETRY_MS)) {
+                lastRadioTry = t
+                Log.i(TAG, "car switched Bluetooth off: turning it back on")
+                PhoneSignal.enable()
+            }
+        } else if (radioBackAt < 0) radioBackAt = t
+        val radioSettling = !radioOn || t - radioBackAt < RADIO_GRACE_MS
+
         var anySaved = false
         var event = Proximity.Event.NONE
         for (addr in c.phones) {
             val on = addr in connectedNow
             if (on) anySaved = true
+            if (!on && radioSettling) continue
             val e = fleet.observe(addr, t, if (on) rssiNow[addr] else null)
             if (e != Proximity.Event.NONE) event = e
         }
@@ -315,6 +332,7 @@ class AccessModule : Module {
         // Bluetooth broadcasts / parked tick wake us early anyway (poke()).
         val needFast = focusOn || anySaved
         return when {
+            !radioOn && !carOn && (c.keepBluetoothParked || c.watching) -> 1_000L
             needFast || (c.watching && carOn) -> 1_000L
             c.watching && !carOn -> if (c.acting) 5_000L else 3_000L
             carOn && PhoneSignal.isOn() -> 2_000L
@@ -669,5 +687,9 @@ class AccessModule : Module {
     companion object {
         private const val TAG = "Access"
         const val COOLDOWN_MS = 30_000L
+        /** Radio off while parked: try to switch it back on this often. */
+        const val RADIO_RETRY_MS = 3_000L
+        /** After the radio comes back, give the phone this long to re-link before silence means "away". */
+        const val RADIO_GRACE_MS = 20_000L
     }
 }
