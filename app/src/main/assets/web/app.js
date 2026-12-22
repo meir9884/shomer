@@ -185,6 +185,7 @@ $('saveClip').addEventListener('click', async () => {
   hint(r.message || r.error || 'לא הצליח');
 });
 function paintQuality(rec) {
+  paintRecNow(rec);
   if (rec.fps == null) return;
   let match = false;
   $('qPreset').querySelectorAll('button').forEach(b => {
@@ -205,6 +206,48 @@ $('qSeg').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   await api('/api/recorder/quality', {segment: +b.dataset.s}); poll();
 });
+function paintRecNow(rec) {
+  const f = rec && rec.recording;
+  const on = typeof f === 'string' && f.length > 3;
+  $('recTag').hidden = !on;
+  $('recNow').classList.toggle('on', on);
+  if (!on) { $('recNowTxt').textContent = 'לא מקליט כרגע'; return; }
+  const where = f.startsWith('sd:') ? 'כרטיס SD' : 'זיכרון פנימי';
+  const name = f.slice(3), m = name.match(/^(\d\d)(\d\d)(\d\d)/);
+  $('recNowTxt').textContent = 'מקליט עכשיו · ' + where + (m ? ' · קובץ מ-' + m[1] + ':' + m[2] : '');
+}
+window.paintRecNow = paintRecNow;
+const gb = x => x >= 100 ? Math.round(x) : x.toFixed(1);
+async function loadStorage() {
+  const j = await api('/api/recorder/storage', {});
+  if (j.totalGb == null) { $('stTxt').textContent = 'המידע על האחסון לא זמין כרגע'; return; }
+  const total = j.totalGb || 1, free = j.freeGb, rec = j.recGb, other = Math.max(0, total - free - rec);
+  $('stUsed').style.width = (rec / total * 100) + '%';
+  $('stOther').style.width = (other / total * 100) + '%';
+  $('stTxt').textContent = (j.where === 'sd' ? 'כרטיס SD' : 'זיכרון פנימי (אין כרטיס)') + ' · הקלטות ' + gb(rec) + 'GB · פנוי ' + gb(free) + ' מתוך ' + gb(total) + 'GB';
+  $('stWait').hidden = !j.parkedWaiting;
+  $('stWait').textContent = j.parkedWaiting + ' אירועי חניה ממתינים בזיכרון הפנימי ויעברו לכרטיס בנסיעה הבאה';
+  $('stMax').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.g === j.maxGb)));
+  $('stDays').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.d === j.keepDays)));
+}
+window.loadStorage = loadStorage;
+$('stMax').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  await api('/api/recorder/storage', {maxGb: +b.dataset.g}); loadStorage(); hint('נשמר');
+});
+$('stDays').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  await api('/api/recorder/storage', {keepDays: +b.dataset.d}); loadStorage(); hint('נשמר');
+});
+async function checkProx() {
+  try {
+    const j = await (await fetch('/api/access')).json();
+    const none = (j.autoLock || j.autoUnlock) && !(j.savedPhones || []).length;
+    $('proxWarn').hidden = !none;
+  } catch (e) {}
+}
+checkProx(); setInterval(checkProx, 60000);
+$('proxGo').onclick = () => { const b = $('accessBox'); if (b) { b.open = true; b.scrollIntoView({behavior: 'smooth', block: 'start'}); } };
 $('mic').addEventListener('change', async e => { if (!painting) { await api('/api/recorder/audio', {on: e.target.checked}); poll(); } });
 document.querySelectorAll('[data-v]').forEach(el => el.addEventListener('change', async () => {
   if (painting) return;
@@ -291,6 +334,7 @@ function tab(name) {
   if (name === 'lib') loadLib();
   if (name === 'live') live();
   if (name === 'trips') window.loadTrips && window.loadTrips();
+  if (name === 'settings') window.loadStorage && window.loadStorage();
   window.scrollTo(0, 0);
 }
 document.querySelectorAll('#tabs button, #dock button').forEach(b => b.addEventListener('click', () => tab(b.dataset.tab)));

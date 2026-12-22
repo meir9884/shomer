@@ -228,6 +228,8 @@ class AccessModule : Module {
         for (p in c.saved) if (isConnected(p.mac)) connectedNow += p.mac
         try { hfp.connectedAddresses().forEach { connectedNow += it } } catch (_: Throwable) {}
 
+        autoPick(c, v.power.on, bonded, connectedNow)
+
         val allow = PhoneReconnect.autoAllowed(v.power.on, v.gear == Gear.P, v.speedKmh)
         if (c.phones.isNotEmpty()) {
             val d = reconnect.decide(t, c.phones, connectedNow, allow, explicit = null)
@@ -525,6 +527,25 @@ class AccessModule : Module {
     }
 
     fun enableBluetooth(): Boolean = PhoneSignal.enable()
+
+    /**
+     * Auto lock / unlock is on but no phone was ever chosen: the logic had nothing to watch and silently
+     * did nothing (Meir, 22.12). While the car is on, the paired phone connected to it is the driver's —
+     * save it once. The marker keeps a deliberate "no phones" choice from being undone.
+     */
+    private fun autoPick(c: AccessConf.Conf, carOn: Boolean, bonded: List<PhoneSignal.Companion.Bonded>, connected: Set<String>) {
+        if (c.saved.isNotEmpty() || !(c.autoLock || c.autoUnlock) || !carOn) return
+        val marker = File(core.paths.state, "access.autopicked")
+        if (marker.exists()) return
+        val here = bonded.filter { AccessConf.mac(it.address) in connected }
+        if (here.size != 1) return
+        val d = here[0]
+        val mac = AccessConf.mac(d.address) ?: return
+        save(c.copy(saved = listOf(AccessConf.SavedPhone(mac, d.name, true))))
+        try { marker.writeText(mac) } catch (_: Throwable) {}
+        Log.i(TAG, "auto-picked the connected phone ${d.name} for proximity")
+        log("phone_auto", "system", null, "נבחר אוטומטית לנעילה לפי קרבה: ${d.name}")
+    }
 
     fun save(c: AccessConf.Conf) {
         val clean = AccessConf.sanitize(c)

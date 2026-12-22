@@ -40,6 +40,10 @@ data class RecorderConfig(
     val sentrySchedule: String = "",
     /** How long an event records after the last motion. */
     val eventSeconds: Int = 10,
+    /** Driving recordings may use at most this much of the card (GB); 0 = keep filling up to the free-space floor. */
+    val maxGb: Int = 0,
+    /** Driving recordings older than this many days are deleted; 0 = no age limit. Saved clips and events are never touched. */
+    val keepDays: Int = 0,
     val overlayX: Int = 820,
     val overlayY: Int = 84,
     val overlayW: Int = 1100,
@@ -64,6 +68,8 @@ data class RecorderConfig(
             appendLine("pre_seconds=$preSeconds")
             appendLine("sentry_schedule=$sentrySchedule")
             appendLine("event_seconds=$eventSeconds")
+            appendLine("max_gb=$maxGb")
+            appendLine("keep_days=$keepDays")
             appendLine("overlay_x=$overlayX")
             appendLine("overlay_y=$overlayY")
             appendLine("overlay_w=$overlayW")
@@ -93,6 +99,8 @@ data class RecorderConfig(
                 guides = bool("guides", d.guides),
                 sentry = bool("sentry", d.sentry),
                 sentryMinSoc = int("sentry_min_soc", d.sentryMinSoc, 0, 30),
+                maxGb = int("max_gb", d.maxGb, 0, 2048),
+                keepDays = int("keep_days", d.keepDays, 0, 365),
                 preSeconds = int("pre_seconds", d.preSeconds, 0, 15),
                 sentrySchedule = SentrySchedule.parse(p.getProperty("sentry_schedule")).format(),
                 eventSeconds = int("event_seconds", d.eventSeconds, 5, 120),

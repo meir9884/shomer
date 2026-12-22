@@ -305,6 +305,13 @@ class WebModule : Module {
                         )
                         Response.json("{\"ok\":true}")
                     }
+                    "/api/recorder/storage" -> {
+                        // POST {} reads; maxGb / keepDays change the limits.
+                        val b = jsonBody(r)
+                        if (b.has("maxGb") || b.has("keepDays"))
+                            rec.setRetention(if (b.has("maxGb")) b.optInt("maxGb") else null, if (b.has("keepDays")) b.optInt("keepDays") else null)
+                        Response.json((rec.storageInfo() ?: JSONObject()).toString())
+                    }
                     "/api/recorder/reverse" -> { rec.setReverseView(jsonBody(r).optBoolean("on")); Response.json("{\"ok\":true}") }
                     "/api/recorder/views" -> {
                         val b = jsonBody(r)
@@ -699,7 +706,8 @@ class WebModule : Module {
                 .put("sentry", it.sentryOn).put("sentryState", it.sentryState)
                 .put("sentryMinSoc", it.sentrySettings.first).put("sentryPre", it.sentrySettings.second).put("sentryPost", it.sentrySettings.third)
                 .put("sentrySchedule", it.sentryScheduleText)
-                .put("fps", it.quality.first).put("mbps", it.quality.second).put("segment", it.quality.third) })
+                .put("fps", it.quality.first).put("mbps", it.quality.second).put("segment", it.quality.third)
+                .put("recording", it.recordingFile ?: JSONObject.NULL) })
             .put("telegram", core.telegram?.state)
             .put("ota", core.ota?.snapshot())
             .put("location", core.location.value?.let { JSONObject().put("lat", it.lat).put("lon", it.lon).put("acc", it.accuracyM).put("at", it.at) })
@@ -815,7 +823,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.26.0"
+        const val VERSION = "0.26.1"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

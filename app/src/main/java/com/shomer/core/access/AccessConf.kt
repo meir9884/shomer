@@ -177,7 +177,7 @@ object AccessConf {
         "approach", "leave", "fob_near", "fob_away",
         "auto_lock", "auto_unlock", "manual_lock", "manual_unlock",
         "blocked_door_open", "blocked_door_unknown", "blocked_inside",
-        "blocked_safe_zone", "blocked_no_exit",
+        "blocked_safe_zone", "blocked_no_exit", "phone_auto",
         "handle_unlock", "key_button_unlock",
     )
 

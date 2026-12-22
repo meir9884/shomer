@@ -75,7 +75,7 @@ background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--ink);w
 .hero.cool .climate-glow{fill:#38bdf8;opacity:.32}
 .hero.heat .climate-glow{fill:#fb923c;opacity:.32}
 .hero-state{text-align:center;color:var(--muted);font-size:13px;margin-top:2px;position:relative;z-index:1}
-.quick{display:flex;justify-content:space-between;gap:6px;margin-top:14px;position:relative;z-index:1}
+.quick{display:flex;justify-content:space-between;gap:6px;margin:14px auto 0;max-width:440px;position:relative;z-index:1}
 .qa{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;border:0;background:none;color:var(--muted);font-size:11.5px;font-weight:500;padding:0}
 .qa svg{width:54px;height:54px;padding:15px;border-radius:50%;background:rgba(255,255,255,.06);border:1px solid var(--line2);
 fill:none;stroke:var(--ink);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s var(--ease),background .2s,border-color .2s}
@@ -312,3 +312,17 @@ details.adv[open]>summary::after{transform:rotate(135deg)}
 @keyframes rise{from{opacity:0;transform:translateY(8px)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 #socPill,#verPill{display:none!important}
+
+/* recording + storage */
+h3.sub{margin:16px 0 8px}
+.rdot{width:8px;height:8px;border-radius:50%;background:#ef4444;box-shadow:0 0 8px #ef4444;display:inline-block;animation:blink 1.6s ease-in-out infinite}
+@keyframes blink{50%{opacity:.35}}
+.rec-tag{color:#fecaca;border-color:rgba(239,68,68,.35);background:rgba(239,68,68,.1)}
+.rec-now{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);margin:0 0 12px}
+.rec-now .rdot{background:#4b5563;box-shadow:none;animation:none}
+.rec-now.on{color:var(--ink)}.rec-now.on .rdot{background:#ef4444;box-shadow:0 0 8px #ef4444;animation:blink 1.6s ease-in-out infinite}
+.store-bar{display:flex;height:10px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden;margin-bottom:8px}
+.store-bar i{display:block;height:100%}
+#stUsed{background:linear-gradient(90deg,#3d8bfd,#6cb6ff)}#stOther{background:rgba(255,255,255,.18)}
+.warn.act{display:flex;align-items:center;justify-content:space-between;gap:10px;border-radius:16px;padding:10px 12px;margin-bottom:14px}
+.warn.act .btn{flex:none;height:38px;background:rgba(0,0,0,.25);color:#ffe7b0}

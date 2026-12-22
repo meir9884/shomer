@@ -20,6 +20,15 @@ interface RecorderControl {
     val quality: Triple<Int, Int, Int>
     fun setQuality(fps: Int?, mbps: Int?, segmentSeconds: Int?)
 
+    /** Name of the file being written now (null = not recording). Read-only peek for the dashboard. */
+    val recordingFile: String? get() = null
+
+    /** (max GB for driving recordings, keep days); 0 = no limit. */
+    val retention: Pair<Int, Int> get() = 0 to 0
+    fun setRetention(maxGb: Int?, keepDays: Int?) {}
+    /** Card/internal usage for the dashboard, or null while unknown. */
+    fun storageInfo(): org.json.JSONObject? = null
+
     val sentryOn: Boolean
     fun setSentry(on: Boolean)
     /** (stop at big-battery %, seconds before, seconds after). */

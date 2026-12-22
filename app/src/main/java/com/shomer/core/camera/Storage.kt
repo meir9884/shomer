@@ -75,19 +75,34 @@ class Storage {
     /** Floor: 10% of the volume, at least 4 GB, at most 20 GB. */
     private fun floor(): Long = (totalBytes() / 10).coerceIn(4 * GB, 20 * GB)
 
-    /** Deletes the oldest recordings (never saved clips) until free space is above the floor. */
-    fun makeRoom(keep: File? = null) {
-        if (freeBytes() >= floor()) return
+    /** Size of the driving recordings (rec/), in bytes. A few hundred files: cheap enough per segment. */
+    fun recBytes(): Long = rec.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
+    /** Waiting parked event files on internal storage (moved to the card on the next drive). */
+    fun parkedWaiting(): Int = parkedEvents.listFiles { f -> f.name.endsWith(".mp4") }?.size ?: 0
+
+    /**
+     * Deletes the oldest driving recordings (never saved clips or events) while any limit is broken:
+     * free space under the floor, rec/ bigger than [maxGb], or a day folder older than [keepDays].
+     */
+    fun makeRoom(keep: File? = null, maxGb: Int = 0, keepDays: Int = 0, now: Long = System.currentTimeMillis()) {
+        val cap = if (maxGb > 0) maxGb * GB else Long.MAX_VALUE
+        val oldest = if (keepDays > 0) DAY.format(Date(now - keepDays * 86_400_000L)) else ""
+        var used = if (maxGb > 0) recBytes() else 0L
         val days = rec.listFiles { f -> f.isDirectory }?.sortedBy { it.name } ?: return
+        fun over(day: String) = freeBytes() < floor() || used > cap || (oldest.isNotEmpty() && day < oldest)
+        if (days.none { over(it.name) }) return
         var removed = 0
         loop@ for (day in days) {
             val files = day.listFiles { f -> f.name.endsWith(".mp4") }?.sortedBy { it.name } ?: continue
             for (f in files) {
+                if (!over(day.name)) break@loop
                 if (f == keep) continue
+                val len = f.length()
                 f.delete()
                 File(f.path.removeSuffix(".mp4") + ".jsonl").delete()
+                used -= len
                 removed++
-                if (freeBytes() >= floor()) break@loop
             }
             if (day.list()?.isEmpty() == true) day.delete()
         }
@@ -98,7 +113,7 @@ class Storage {
     fun cardReady(): Boolean = isCard && base.isDirectory && totalBytes() > 0
 
     /** Card is back: move parked events to the card (copy, then delete). Returns how many. */
-    fun migrateParked(): Int {
+    @Synchronized fun migrateParked(): Int {
         if (!cardReady()) return 0
         val files = parkedEvents.listFiles()?.filter { it.isFile } ?: return 0
         var n = 0

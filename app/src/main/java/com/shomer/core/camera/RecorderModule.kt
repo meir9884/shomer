@@ -606,12 +606,16 @@ class RecorderModule : Module, RecorderControl {
         val st = storage ?: return
         val handler = h ?: return
         try {
-            if (!parked(core.vehicle.value)) st.makeRoom()
+            if (!parked(core.vehicle.value)) st.makeRoom(maxGb = config.maxGb, keepDays = config.keepDays)
             val encoder = SegmentEncoder(
                 GridRenderer.GRID_W, GridRenderer.GRID_H, config.fps, config.bitrateMbps * 1_000_000,
                 nextFile = {
                     val p = parked(core.vehicle.value)
-                    if (!p) st.makeRoom()
+                    if (!p) {
+                        st.makeRoom(maxGb = config.maxGb, keepDays = config.keepDays)
+                        // Parked events left behind (e.g. the head unit rebooted while parked) go to the card now.
+                        if (st.parkedWaiting() > 0) Thread({ try { st.migrateParked() } catch (_: Throwable) {} }, "migrate-events").start()
+                    }
                     var f = st.newSegment(parked = p)
                     // Parked (or ACC-OFF) must never open /storage/<UUID>: vold kills us for that.
                     if (p && Storage.isExternalSd(f.path)) {
@@ -870,6 +874,28 @@ class RecorderModule : Module, RecorderControl {
             s.encoder.setBitrate(if (parked(v) && !inEvent()) config.bitrateMbps * 250_000 else config.bitrateMbps * 1_000_000)
             s.encoder.rotate()
         }
+    }
+
+    override val recordingFile: String? get() = session?.encoder?.currentFile?.let { (if (Storage.isExternalSd(it.path)) "sd:" else "in:") + it.name }
+
+    override val retention get() = config.maxGb to config.keepDays
+    override fun setRetention(maxGb: Int?, keepDays: Int?) {
+        config = config.copy(
+            maxGb = (maxGb ?: config.maxGb).coerceIn(0, 2048),
+            keepDays = (keepDays ?: config.keepDays).coerceIn(0, 365),
+        ).also { it.save(configFile) }
+        Log.i(TAG, "retention: max ${config.maxGb}GB, keep ${config.keepDays} days")
+    }
+
+    override fun storageInfo(): org.json.JSONObject? {
+        val st = storage ?: return null
+        return org.json.JSONObject()
+            .put("where", if (st.isCard) "sd" else "internal")
+            .put("path", st.base.path)
+            .put("freeGb", st.freeBytes() / 1e9).put("totalGb", st.totalBytes() / 1e9)
+            .put("recGb", st.recBytes() / 1e9)
+            .put("parkedWaiting", st.parkedWaiting())
+            .put("maxGb", config.maxGb).put("keepDays", config.keepDays)
     }
 
     override val sentrySettings get() = Triple(config.sentryMinSoc, config.preSeconds, config.eventSeconds)

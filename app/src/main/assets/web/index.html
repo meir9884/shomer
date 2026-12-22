@@ -130,6 +130,10 @@
     </div>
 
     <div id="tab-home">
+    <div class="warn act" id="proxWarn" hidden>
+      <span>נעילה ופתיחה לפי קרבה פועלות, אבל לא נבחר טלפון. בחרו את הטלפון שלכם.</span>
+      <button class="btn" type="button" id="proxGo">בחירה</button>
+    </div>
     <div class="hero" id="hero">
       <div class="hero-head">
         <div class="hero-big">
@@ -140,6 +144,7 @@
           <span class="tag" id="gearPill">—</span>
           <span class="tag" id="lockBadge">נעילה לא ידועה</span>
           <span class="tag" id="hvPill" hidden></span>
+          <span class="tag rec-tag" id="recTag" hidden><span class="rdot"></span>מקליט</span>
         </div>
       </div>
       <div class="car-stage">
@@ -365,30 +370,6 @@
       </details>
     </div>
 
-    <div class="panel glass" id="rec" hidden>
-      <h3>פעולות</h3>
-      <button class="primary" id="saveClip" type="button">שמירת קליפ</button>
-      <label class="row"><span>הקלטת קול מהתא</span><input type="checkbox" class="sw" id="mic"></label>
-      <details class="adv"><summary>איכות הקלטה</summary>
-        <h3>איכות</h3>
-        <div class="seg" id="qPreset">
-          <button type="button" data-fps="10" data-mbps="3" aria-pressed="false">חסכונית</button>
-          <button type="button" data-fps="15" data-mbps="5" aria-pressed="false">רגילה</button>
-          <button type="button" data-fps="20" data-mbps="8" aria-pressed="false">גבוהה</button>
-          <button type="button" data-fps="25" data-mbps="12" aria-pressed="false">מקסימלית</button>
-        </div>
-        <h3 style="margin-top:10px">אורך כל קובץ</h3>
-        <div class="seg" id="qSeg">
-          <button type="button" data-s="60" aria-pressed="false">דקה</button>
-          <button type="button" data-s="120" aria-pressed="false">2 דק׳</button>
-          <button type="button" data-s="180" aria-pressed="false">3 דק׳</button>
-          <button type="button" data-s="300" aria-pressed="false">5 דק׳</button>
-        </div>
-        <p class="sec" id="qInfo" style="margin-top:8px">—</p>
-        <p class="sec" style="font-size:11px;color:var(--faint)">4 מצלמות ברשת 2560×1920 · H.265. בחניה בלי אירוע: 2 פריימים בשנייה ורבע מהקצב, בזיכרון בלבד. השינוי חל מהקובץ הבא.</p>
-      </details>
-    </div>
-
     <div class="panel glass" id="sentry" hidden>
       <h2>Sentry · שמירה בחניה</h2>
       <p class="sec" id="sentryState">—</p>
@@ -418,6 +399,54 @@
     </div>
 
     <div id="tab-settings" hidden>
+    <div class="panel glass" id="rec" hidden>
+      <h2>הקלטה ואחסון</h2>
+      <p class="rec-now" id="recNow"><span class="rdot"></span><span id="recNowTxt">—</span></p>
+      <button class="primary" id="saveClip" type="button">שמירת קליפ</button>
+      <label class="row"><span>הקלטת קול מהתא</span><input type="checkbox" class="sw" id="mic"></label>
+
+      <h3 class="sub">איפה נשמר</h3>
+      <div class="store" id="stBox">
+        <div class="store-bar"><i id="stUsed"></i><i id="stOther"></i></div>
+        <p class="sec" id="stTxt">טוען…</p>
+        <p class="sec" id="stWait" hidden></p>
+      </div>
+
+      <h3 class="sub">איכות</h3>
+      <div class="seg" id="qPreset">
+        <button type="button" data-fps="10" data-mbps="3" aria-pressed="false">חסכונית</button>
+        <button type="button" data-fps="15" data-mbps="5" aria-pressed="false">רגילה</button>
+        <button type="button" data-fps="20" data-mbps="8" aria-pressed="false">גבוהה</button>
+        <button type="button" data-fps="25" data-mbps="12" aria-pressed="false">מקסימלית</button>
+      </div>
+      <p class="sec" id="qInfo" style="margin-top:6px">—</p>
+
+      <h3 class="sub">אורך כל קובץ</h3>
+      <div class="seg" id="qSeg">
+        <button type="button" data-s="60" aria-pressed="false">דקה</button>
+        <button type="button" data-s="120" aria-pressed="false">2 דק׳</button>
+        <button type="button" data-s="180" aria-pressed="false">3 דק׳</button>
+        <button type="button" data-s="300" aria-pressed="false">5 דק׳</button>
+      </div>
+
+      <h3 class="sub">כמה מקום להקלטות נסיעה</h3>
+      <div class="seg" id="stMax">
+        <button type="button" data-g="0" aria-pressed="false">עד שמתמלא</button>
+        <button type="button" data-g="16" aria-pressed="false">16GB</button>
+        <button type="button" data-g="32" aria-pressed="false">32GB</button>
+        <button type="button" data-g="64" aria-pressed="false">64GB</button>
+      </div>
+
+      <h3 class="sub">כמה זמן לשמור</h3>
+      <div class="seg" id="stDays">
+        <button type="button" data-d="0" aria-pressed="false">ללא הגבלה</button>
+        <button type="button" data-d="3" aria-pressed="false">3 ימים</button>
+        <button type="button" data-d="7" aria-pressed="false">שבוע</button>
+        <button type="button" data-d="30" aria-pressed="false">חודש</button>
+      </div>
+      <p class="foot" style="text-align:right">4 מצלמות ברשת 2560×1920 · H.265. כשנגמר המקום נמחקות ההקלטות הישנות ביותר. קליפים שמורים ואירועי Sentry לא נמחקים אוטומטית. אירועי חניה נשמרים קודם בזיכרון הפנימי, כי BYD מנתקת את הכרטיס כשהרכב כבוי, ועוברים לכרטיס בנסיעה הבאה.</p>
+    </div>
+
     <div class="panel glass" id="remoteCard">
       <h2>גישה מרחוק</h2>
       <p class="sec" id="rState">—</p>
