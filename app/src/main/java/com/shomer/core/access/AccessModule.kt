@@ -308,11 +308,14 @@ class AccessModule : Module {
             if (event != Proximity.Event.NONE) handle(event)
             retryPendingLock()
         }
-        val needFast = focusOn || anySaved || (allow && c.phones.isNotEmpty())
+        // 1 s only while a phone is actually on the link (or the car is on). A parked car with nobody
+        // around must not spin a 1 s binder loop all night: 3 s matches the reconnect base, and the
+        // Bluetooth broadcasts / parked tick wake us early anyway (poke()).
+        val needFast = focusOn || anySaved
         return when {
             needFast || (c.watching && carOn) -> 1_000L
-            c.watching && !carOn && c.acting -> 5_000L
-            c.watching || PhoneSignal.isOn() -> 2_000L
+            c.watching && !carOn -> if (c.acting) 5_000L else 3_000L
+            carOn && PhoneSignal.isOn() -> 2_000L
             else -> 15_000L
         }
     }
