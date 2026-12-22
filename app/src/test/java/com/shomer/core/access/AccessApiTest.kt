@@ -103,6 +103,44 @@ class AccessApiTest {
         }
     }
 
+    @Test fun accessExposesRssiHistorySignalZoneAndThresholdWarning() {
+        val env = Env()
+        try {
+            val got = env.get("/api/access").json()
+            assertTrue(got.get("rssiHistory") is org.json.JSONArray)
+            assertEquals("מנותק", got.getString("signalZone"))
+            assertTrue(got.has("thresholdWarning"))
+            assertTrue(got.has("focus"))
+
+            val tight = env.post(WebModule.PORT, "/api/access", """{"near":-18,"away":-20}""", env.cookie)
+            assertEquals(tight.body, 200, tight.code)
+            assertTrue(tight.json().getString("thresholdWarning").contains("4"))
+            assertTrue(tight.json().getInt("near") - tight.json().getInt("away") >= 4)
+            assertEquals(2, tight.json().getJSONArray("savedPhones").length())
+
+            val flipped = env.post(WebModule.PORT, "/api/access", """{"near":-40,"away":-10}""", env.cookie)
+            assertEquals(200, flipped.code)
+            assertTrue(flipped.json().getString("message").contains("גבוה"))
+
+            val cal = env.post(WebModule.PORT, "/api/access", """{"calibrate":"near"}""", env.cookie)
+            assertEquals(409, cal.code)
+            assertTrue(cal.body.contains("חבר עכשיו"))
+
+            val connect = env.post(WebModule.PORT, "/api/access",
+                """{"action":"connect","address":"$macA"}""", env.cookie)
+            assertTrue(connect.code == 200 || connect.code == 409)
+            assertTrue(connect.body.contains("בלוטות") || connect.body.contains("חיבור") || connect.body.contains("מחובר"))
+            assertEquals(2, connect.json().getJSONArray("savedPhones").length())
+
+            val direct = env.post(WebModule.PORT, "/api/access/connect",
+                """{"address":"$macB"}""", env.cookie)
+            assertTrue(direct.code == 200 || direct.code == 409)
+            assertEquals(2, direct.json().getJSONArray("savedPhones").length())
+        } finally {
+            env.close()
+        }
+    }
+
     private class Env {
         val dir = createTempDir()
         val paths = Paths(dir).also { it.ensure() }

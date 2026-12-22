@@ -43,6 +43,8 @@ class SegmentEncoder(
     private var audioTrack = -1
     private var fileStartUs = 0L
     private var lastAudioUs = -1L
+    /** When the audio link last delivered a frame (elapsedRealtime). */
+    @Volatile private var audioSeenAt = 0L
     private var idleAfterEnd = 0
 
     /**
@@ -137,6 +139,7 @@ class SegmentEncoder(
 
     @Synchronized
     fun writeAudio(data: ByteBuffer, info: MediaCodec.BufferInfo) {
+        audioSeenAt = android.os.SystemClock.elapsedRealtime()
         val m = muxer ?: return
         if (audioTrack < 0) return
         // Only audio that belongs to this file, and always moving forward in time.
@@ -173,6 +176,10 @@ class SegmentEncoder(
                     ending && i == MediaCodec.INFO_TRY_AGAIN_LATER -> if (++idleAfterEnd > 10) break
                 }
             }
+        } catch (t: IllegalStateException) {
+            // The codec died under us (the camera/power went away at sleep). Close the file cleanly
+            // instead of letting the exception kill the thread uncaught.
+            Log.w(TAG, "encoder stopped: ${t.message}")
         } finally {
             synchronized(this) { closeFile() }
             try { codec.stop() } catch (_: Throwable) {}
@@ -246,7 +253,11 @@ class SegmentEncoder(
         val m = MediaMuxer(f.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         videoTrack = m.addTrack(vf)
         val af = audioFmt
-        audioTrack = if (audioWanted && af != null) {
+        // An audio track that never gets a sample makes MediaMuxer.stop() fail and the MP4 has no moov
+        // (unplayable) — that broke every parked event while the audio link was down. So: audio only when
+        // it is flowing right now; if it dies mid-file, closeFile() pads one silent frame.
+        val audioLive = android.os.SystemClock.elapsedRealtime() - audioSeenAt < AUDIO_FRESH_MS
+        audioTrack = if (audioWanted && af != null && audioLive) {
             try { m.addTrack(af) } catch (t: Throwable) { Log.w(TAG, "audio track refused", t); -1 }
         } else -1
         m.start()
@@ -265,12 +276,26 @@ class SegmentEncoder(
     }
 
     private fun closeFile() {
+        val m = muxer
+        if (m != null && audioTrack >= 0 && lastAudioUs < 0) padSilence(m)
         muxer = null
         open.close(
             onClosed = onClosed,
             onStopFail = { f, t -> Log.w(TAG, "closing ${f?.name} failed", t) },
         )
         currentHasAudio = false
+    }
+
+    /** One AAC-LC mono frame with no spectral data (decodes to silence), so the audio track is never empty. */
+    private fun padSilence(m: MediaMuxer) {
+        val af = audioFmt ?: return
+        val mono = try { af.getInteger(MediaFormat.KEY_CHANNEL_COUNT) == 1 } catch (_: Throwable) { false }
+        if (!mono) return
+        try {
+            val bi = MediaCodec.BufferInfo().apply { set(0, SILENT_LC_MONO.size, fileStartUs, 0) }
+            m.writeSampleData(audioTrack, ByteBuffer.wrap(SILENT_LC_MONO), bi)
+            lastAudioUs = fileStartUs
+        } catch (t: Throwable) { Log.w(TAG, "silence pad failed: ${t.message}") }
     }
 
     private fun csd(fmt: MediaFormat?): ByteArray {
@@ -290,5 +315,9 @@ class SegmentEncoder(
         return out
     }
 
-    companion object { private const val TAG = "Encoder" }
+    companion object {
+        private const val TAG = "Encoder"
+        private const val AUDIO_FRESH_MS = 3_000L
+        private val SILENT_LC_MONO = byteArrayOf(0x00, 0xC8.toByte(), 0x00, 0x80.toByte(), 0x23, 0x80.toByte())
+    }
 }

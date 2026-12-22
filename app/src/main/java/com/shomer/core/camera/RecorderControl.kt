@@ -16,6 +16,10 @@ interface RecorderControl {
     fun setViews(reverse: Boolean?, signal: String?, sensors: Boolean?, guides: Boolean?)
     val guidesOn: Boolean
 
+    /** (frames per second while driving, Mbps, segment seconds). */
+    val quality: Triple<Int, Int, Int>
+    fun setQuality(fps: Int?, mbps: Int?, segmentSeconds: Int?)
+
     val sentryOn: Boolean
     fun setSentry(on: Boolean)
     /** (stop at big-battery %, seconds before, seconds after). */

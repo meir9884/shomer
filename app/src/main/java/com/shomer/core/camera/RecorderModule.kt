@@ -854,6 +854,24 @@ class RecorderModule : Module, RecorderControl {
         h?.post { if (on) { cameraLost = false; batteryStop = null; if (parked(core.vehicle.value)) parkedSince = SystemClock.elapsedRealtime() }; decide() }
     }
 
+    override val quality get() = Triple(config.fps, config.bitrateMbps, config.segmentSeconds)
+
+    /** Same ranges as RecorderConfig.load. fps applies on the next frame, bitrate now, length from a fresh file. */
+    override fun setQuality(fps: Int?, mbps: Int?, segmentSeconds: Int?) {
+        config = config.copy(
+            fps = (fps ?: config.fps).coerceIn(5, 25),
+            bitrateMbps = (mbps ?: config.bitrateMbps).coerceIn(2, 16),
+            segmentSeconds = (segmentSeconds ?: config.segmentSeconds).coerceIn(30, 600),
+        ).also { it.save(configFile) }
+        Log.i(TAG, "quality: ${config.fps} fps, ${config.bitrateMbps} Mbps, ${config.segmentSeconds}s files")
+        h?.post {
+            val s = session ?: return@post
+            val v = core.vehicle.value
+            s.encoder.setBitrate(if (parked(v) && !inEvent()) config.bitrateMbps * 250_000 else config.bitrateMbps * 1_000_000)
+            s.encoder.rotate()
+        }
+    }
+
     override val sentrySettings get() = Triple(config.sentryMinSoc, config.preSeconds, config.eventSeconds)
     override val sentryScheduleText get() = config.sentrySchedule
     override fun setSentrySchedule(text: String) {

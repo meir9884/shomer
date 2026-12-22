@@ -154,6 +154,8 @@ class ParkedModule : Module {
             lastDoor = null
             holdStopTold = false
             radioBurstsDone.clear()
+            lastWifiFixElapsed = -1L
+            lastBtFixElapsed = -1L
             resetUsbKeep()
             wake.acquire()
             return
@@ -233,10 +235,14 @@ class ParkedModule : Module {
         val access = core.access
         val keep = access?.conf?.keepBluetoothParked ?: true
         val watching = access?.conf?.watching == true
-        if (!keep && !watching) return
-        if (com.shomer.core.access.PhoneSignal.isOn()) return
-        Log.i(TAG, "parked: Bluetooth was off, turning it on for proximity")
-        com.shomer.core.access.PhoneSignal.enable()
+        if ((keep || watching) && !com.shomer.core.access.PhoneSignal.isOn() && quietAllows(lastBtFixElapsed)) {
+            lastBtFixElapsed = parkedElapsedMs()
+            Log.i(TAG, "parked: Bluetooth was off, turning it on for proximity")
+            com.shomer.core.access.PhoneSignal.enable()
+        }
+        // Wake the sampler on the parked cadence so a phone that just linked is read at once,
+        // and a saved phone can be asked back onto HFP without waiting out a long sleep.
+        access?.poke()
     }
 
     /**
@@ -387,6 +393,21 @@ class ParkedModule : Module {
         logAccOffDiag()
     }
 
+    @Volatile private var lastWifiFixElapsed = -1L
+    @Volatile private var lastBtFixElapsed = -1L
+
+    /**
+     * Don't fight BYD all night. On 2026-12-22 a 12 s Wi-Fi reconnect + Bluetooth re-enable loop ran for
+     * 12 min and then the head unit rebooted (`reboot,bydcloud`); OverDrive on the same car held the unit
+     * all night with neither (only the cellular keep-alive). So: fix freely in the first 2 min after
+     * ACC-OFF, then at most once every 10 min.
+     */
+    private fun quietAllows(last: Long): Boolean {
+        val e = parkedElapsedMs()
+        if (e < QUIET_AFTER_MS) return true
+        return last < 0 || e - last >= QUIET_EVERY_MS
+    }
+
     private fun parkedElapsedMs(): Long {
         if (!wasParked || parkedSinceElapsed == 0L) return 0L
         return (android.os.SystemClock.elapsedRealtime() - parkedSinceElapsed).coerceAtLeast(0L)
@@ -410,6 +431,8 @@ class ParkedModule : Module {
                 noteNetworkAndNudge(radioRestored = true)
             }
             AccOffRecovery.WifiAction.RECONNECT -> {
+                if (!quietAllows(lastWifiFixElapsed)) return
+                lastWifiFixElapsed = parkedElapsedMs()
                 reconnectWifi()
                 lastWifi = "Wi-Fi מתחבר מחדש"
                 Log.i(TAG, "parked wifi keepalive: reconnect (radio on, STA down)")
@@ -641,6 +664,8 @@ class ParkedModule : Module {
         recovery.decide(now, crashes, stopped, parked = true)
 
     companion object {
+        private const val QUIET_AFTER_MS = 120_000L
+        private const val QUIET_EVERY_MS = 600_000L
         private const val TAG = "Parked"
         const val TICK_MS = 60_000L
         const val HARD_STOP = BatteryKeeper.HARD_STOP
