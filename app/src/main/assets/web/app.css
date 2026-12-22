@@ -37,7 +37,7 @@ background:rgba(255,255,255,.06);color:var(--ink);border:1px solid var(--line)}
 .panel{border-radius:18px;padding:16px;margin-bottom:12px}
 .hero,.telemetry{border-radius:20px;padding:16px;margin-bottom:12px}
 .hero-top{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between}
-.car-svg{width:min(240px,70%);display:block;margin:8px auto 4px}
+.car-svg{width:min(170px,48%);display:block;margin:4px auto 0}
 .car-body{fill:url(#bodyPaint);stroke:#8ea0b8;stroke-width:1.4}
 .car-glass{fill:#1b2838;stroke:#6f86a3;stroke-width:1}
 .door,.trunk{fill:#243044;stroke:#6f86a3;stroke-width:1;transition:fill .2s,stroke .2s}
@@ -244,3 +244,7 @@ padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:rgba(8,11,16
 .dock button[aria-pressed="true"]{color:var(--accent)}
 .dock svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .hold-climate input.sw:disabled{opacity:.6}
+
+/* One navigation at a time: the bottom dock on phones, the tabs on wider screens. */
+@media (max-width:760px){#tabs{display:none}}
+@media (min-width:761px){.dock{display:none!important}}

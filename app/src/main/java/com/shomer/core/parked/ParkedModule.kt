@@ -3,7 +3,6 @@ package com.shomer.core.parked
 import android.content.Context
 import android.net.wifi.WifiManager
 import com.shomer.core.Core
-import com.shomer.core.CrashRecovery
 import com.shomer.core.Log
 import com.shomer.core.Module
 import com.shomer.core.OutboundNet
@@ -49,7 +48,6 @@ class ParkedModule : Module {
     @Volatile private var running = false
     private var thread: Thread? = null
     private val health = com.shomer.core.remote.TunnelHealth()
-    private val recovery = CrashRecovery()
     private val wake = ParkWake()
     private var unobserve: (() -> Unit)? = null
     @Volatile private var dataWanted = false
@@ -659,9 +657,6 @@ class ParkedModule : Module {
             }
         }
     }
-
-    fun recoverDelay(now: Long, crashes: List<Long>, stopped: Boolean) =
-        recovery.decide(now, crashes, stopped, parked = true)
 
     companion object {
         private const val QUIET_AFTER_MS = 120_000L

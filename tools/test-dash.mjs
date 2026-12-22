@@ -35,7 +35,8 @@ test("live view keeps iPhone fallback and adds reconnect tools", () => {
   assert.match(live, /liveReconnect/);
   assert.match(live, /liveSnap/);
   assert.match(live, /\/api\/snapshot/);
-  assert.match(sw, /shomer-0\.25\.1/);
+  const ver = readFileSync(new URL("../app/build.gradle.kts", import.meta.url), "utf8").match(/versionName = "([^"]+)"/)[1];
+  assert.ok(sw.includes(`shomer-${ver}`), "service-worker cache name follows versionName");
   assert.match(html, /id="vrOn"/);
   assert.match(html, /id="otaApkUpload"/);
   assert.match(app, /XMLHttpRequest/);

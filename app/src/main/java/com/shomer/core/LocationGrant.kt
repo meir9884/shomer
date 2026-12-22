@@ -33,9 +33,6 @@ object LocationGrant {
         return UID.find(line)?.groupValues?.get(1)
     }
 
-    /** Test helper: pretend the last apply happened at [at]. */
-    internal fun resetThrottle(at: Long = 0L) { lastApplyAt = at }
-
     private val UID = Regex("uid:(\\d+)")
     private const val TAG = "Location"
 }

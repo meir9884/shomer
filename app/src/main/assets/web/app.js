@@ -35,7 +35,7 @@ async function boot() {
 }
 
 function render(s) {
-  $('sub').textContent = 'מחובר · גרסה ' + s.version;
+  $('sub').textContent = 'BYD Seal U';
   paintOta(s.ota);
   paintVr(s.vrAssistant);
   paintHeader(s);
@@ -276,12 +276,13 @@ let lib = null, kind = 'events', liveT = 0;
 
 function tab(name) {
   document.querySelectorAll('#tabs button, #dock button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === name)));
-  for (const t of ['home', 'lib', 'trips', 'live']) $('tab-' + t).hidden = t !== name;
+  for (const t of ['home', 'lib', 'trips', 'live', 'settings']) $('tab-' + t).hidden = t !== name;
   clearTimeout(liveT);
   if (window.Live) window.Live.close();
   if (name === 'lib') loadLib();
   if (name === 'live') live();
   if (name === 'trips') window.loadTrips && window.loadTrips();
+  window.scrollTo(0, 0);
 }
 document.querySelectorAll('#tabs button, #dock button').forEach(b => b.addEventListener('click', () => tab(b.dataset.tab)));
 
