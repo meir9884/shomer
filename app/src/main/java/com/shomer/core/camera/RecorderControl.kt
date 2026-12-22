@@ -25,7 +25,7 @@ interface RecorderControl {
 
     /** (max GB for driving recordings, keep days); 0 = no limit. */
     val retention: Pair<Int, Int> get() = 0 to 0
-    fun setRetention(maxGb: Int?, keepDays: Int?) {}
+    fun setRetention(maxGb: Int?, keepDays: Int?, protectSaved: Boolean? = null) {}
     /** Card/internal usage for the dashboard, or null while unknown. */
     fun storageInfo(): org.json.JSONObject? = null
 

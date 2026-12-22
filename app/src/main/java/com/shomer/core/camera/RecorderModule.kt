@@ -606,13 +606,13 @@ class RecorderModule : Module, RecorderControl {
         val st = storage ?: return
         val handler = h ?: return
         try {
-            if (!parked(core.vehicle.value)) st.makeRoom(maxGb = config.maxGb, keepDays = config.keepDays)
+            if (!parked(core.vehicle.value)) st.makeRoom(maxGb = config.maxGb, keepDays = config.keepDays, protectSaved = config.protectSaved)
             val encoder = SegmentEncoder(
                 GridRenderer.GRID_W, GridRenderer.GRID_H, config.fps, config.bitrateMbps * 1_000_000,
                 nextFile = {
                     val p = parked(core.vehicle.value)
                     if (!p) {
-                        st.makeRoom(maxGb = config.maxGb, keepDays = config.keepDays)
+                        st.makeRoom(maxGb = config.maxGb, keepDays = config.keepDays, protectSaved = config.protectSaved)
                         // Parked events left behind (e.g. the head unit rebooted while parked) go to the card now.
                         if (st.parkedWaiting() > 0) Thread({ try { st.migrateParked() } catch (_: Throwable) {} }, "migrate-events").start()
                     }
@@ -879,10 +879,11 @@ class RecorderModule : Module, RecorderControl {
     override val recordingFile: String? get() = session?.encoder?.currentFile?.let { (if (Storage.isExternalSd(it.path)) "sd:" else "in:") + it.name }
 
     override val retention get() = config.maxGb to config.keepDays
-    override fun setRetention(maxGb: Int?, keepDays: Int?) {
+    override fun setRetention(maxGb: Int?, keepDays: Int?, protectSaved: Boolean?) {
         config = config.copy(
             maxGb = (maxGb ?: config.maxGb).coerceIn(0, 2048),
             keepDays = (keepDays ?: config.keepDays).coerceIn(0, 365),
+            protectSaved = protectSaved ?: config.protectSaved,
         ).also { it.save(configFile) }
         Log.i(TAG, "retention: max ${config.maxGb}GB, keep ${config.keepDays} days")
     }
@@ -895,7 +896,7 @@ class RecorderModule : Module, RecorderControl {
             .put("freeGb", st.freeBytes() / 1e9).put("totalGb", st.totalBytes() / 1e9)
             .put("recGb", st.recBytes() / 1e9)
             .put("parkedWaiting", st.parkedWaiting())
-            .put("maxGb", config.maxGb).put("keepDays", config.keepDays)
+            .put("maxGb", config.maxGb).put("keepDays", config.keepDays).put("protectSaved", config.protectSaved)
     }
 
     override val sentrySettings get() = Triple(config.sentryMinSoc, config.preSeconds, config.eventSeconds)

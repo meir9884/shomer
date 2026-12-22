@@ -12,7 +12,7 @@ import java.util.Locale
  * - Prefers the removable SD card (any /storage/XXXX-XXXX we can write to), else internal /sdcard.
  * - Layout: <root>/Shomer/rec/YYYY-MM-DD/HHMMSS.mp4 (+ .jsonl data file).
  *   <root>/Shomer/saved/ holds clips the user kept; they are never deleted automatically.
- * - Before each new segment, the oldest recordings are removed until free space is above the floor.
+ * - Before each new segment, the oldest files are removed until free space is above the floor (see [makeRoom]).
  */
 class Storage {
     val base: File = pickRoot()
@@ -82,31 +82,43 @@ class Storage {
     fun parkedWaiting(): Int = parkedEvents.listFiles { f -> f.name.endsWith(".mp4") }?.size ?: 0
 
     /**
-     * Deletes the oldest driving recordings (never saved clips or events) while any limit is broken:
-     * free space under the floor, rec/ bigger than [maxGb], or a day folder older than [keepDays].
+     * Keeps the card from filling up, loop-recorder style (Meir, 22.12: "when full, overwrite the oldest").
+     * 1. Driving recordings beyond [maxGb] or older than [keepDays] go first (oldest first).
+     * 2. Free space under the floor: the oldest files go, whatever they are — driving, events and saved
+     *    clips alike — unless [protectSaved], which spares events/ and saved/.
+     * [keep] (the file being written) is never touched.
      */
-    fun makeRoom(keep: File? = null, maxGb: Int = 0, keepDays: Int = 0, now: Long = System.currentTimeMillis()) {
-        val cap = if (maxGb > 0) maxGb * GB else Long.MAX_VALUE
-        val oldest = if (keepDays > 0) DAY.format(Date(now - keepDays * 86_400_000L)) else ""
-        var used = if (maxGb > 0) recBytes() else 0L
-        val days = rec.listFiles { f -> f.isDirectory }?.sortedBy { it.name } ?: return
-        fun over(day: String) = freeBytes() < floor() || used > cap || (oldest.isNotEmpty() && day < oldest)
-        if (days.none { over(it.name) }) return
+    fun makeRoom(keep: File? = null, maxGb: Int = 0, keepDays: Int = 0, protectSaved: Boolean = false,
+                 now: Long = System.currentTimeMillis()) {
         var removed = 0
-        loop@ for (day in days) {
-            val files = day.listFiles { f -> f.name.endsWith(".mp4") }?.sortedBy { it.name } ?: continue
-            for (f in files) {
-                if (!over(day.name)) break@loop
-                if (f == keep) continue
-                val len = f.length()
-                f.delete()
-                File(f.path.removeSuffix(".mp4") + ".jsonl").delete()
-                used -= len
-                removed++
-            }
-            if (day.list()?.isEmpty() == true) day.delete()
+        fun drop(f: File): Long {
+            val len = f.length()
+            if (!f.delete()) return 0
+            File(f.path.removeSuffix(".mp4") + ".jsonl").delete()
+            f.parentFile?.let { d -> if (d != rec && d != events && d != saved && d.list()?.isEmpty() == true) d.delete() }
+            removed++
+            return len
         }
-        if (removed > 0) Log.i(TAG, "made room: removed $removed old segments, free ${freeGb()}GB")
+        fun mp4s(dir: File) = dir.walkTopDown().filter { it.isFile && it.name.endsWith(".mp4") && it != keep }.toList()
+
+        if (maxGb > 0 || keepDays > 0) {
+            val cap = if (maxGb > 0) maxGb * GB else Long.MAX_VALUE
+            val oldest = if (keepDays > 0) DAY.format(Date(now - keepDays * 86_400_000L)) else ""
+            var used = if (maxGb > 0) recBytes() else 0L
+            for (f in mp4s(rec).sortedBy { it.parentFile?.name + "/" + it.name }) {
+                val day = f.parentFile?.name ?: ""
+                if (used <= cap && (oldest.isEmpty() || day >= oldest)) break
+                used -= drop(f)
+            }
+        }
+        if (freeBytes() < floor()) {
+            val pool = mp4s(rec) + if (protectSaved) emptyList() else mp4s(events) + mp4s(saved)
+            for (f in pool.sortedBy { it.lastModified() }) {
+                if (freeBytes() >= floor()) break
+                drop(f)
+            }
+        }
+        if (removed > 0) Log.i(TAG, "made room: removed $removed old files, free ${freeGb()}GB")
     }
 
     /** Card volume is mounted and answers a space query. */

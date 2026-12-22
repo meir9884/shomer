@@ -308,8 +308,12 @@ class WebModule : Module {
                     "/api/recorder/storage" -> {
                         // POST {} reads; maxGb / keepDays change the limits.
                         val b = jsonBody(r)
-                        if (b.has("maxGb") || b.has("keepDays"))
-                            rec.setRetention(if (b.has("maxGb")) b.optInt("maxGb") else null, if (b.has("keepDays")) b.optInt("keepDays") else null)
+                        if (b.has("maxGb") || b.has("keepDays") || b.has("protectSaved"))
+                            rec.setRetention(
+                                if (b.has("maxGb")) b.optInt("maxGb") else null,
+                                if (b.has("keepDays")) b.optInt("keepDays") else null,
+                                if (b.has("protectSaved")) b.optBoolean("protectSaved") else null,
+                            )
                         Response.json((rec.storageInfo() ?: JSONObject()).toString())
                     }
                     "/api/recorder/reverse" -> { rec.setReverseView(jsonBody(r).optBoolean("on")); Response.json("{\"ok\":true}") }
@@ -823,7 +827,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.26.1"
+        const val VERSION = "0.26.2"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

@@ -229,6 +229,7 @@ async function loadStorage() {
   $('stWait').textContent = j.parkedWaiting + ' אירועי חניה ממתינים בזיכרון הפנימי ויעברו לכרטיס בנסיעה הבאה';
   $('stMax').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.g === j.maxGb)));
   $('stDays').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.d === j.keepDays)));
+  $('stProtect').checked = !!j.protectSaved;
 }
 window.loadStorage = loadStorage;
 $('stMax').addEventListener('click', async e => {
@@ -238,6 +239,9 @@ $('stMax').addEventListener('click', async e => {
 $('stDays').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   await api('/api/recorder/storage', {keepDays: +b.dataset.d}); loadStorage(); hint('נשמר');
+});
+$('stProtect').addEventListener('change', async e => {
+  await api('/api/recorder/storage', {protectSaved: e.target.checked}); loadStorage(); hint('נשמר');
 });
 async function checkProx() {
   try {
