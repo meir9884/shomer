@@ -176,6 +176,10 @@ class SegmentEncoder(
                     ending && i == MediaCodec.INFO_TRY_AGAIN_LATER -> if (++idleAfterEnd > 10) break
                 }
             }
+        } catch (t: IllegalStateException) {
+            // The codec died under us (the camera/power went away at sleep). Close the file cleanly
+            // instead of letting the exception kill the thread uncaught.
+            Log.w(TAG, "encoder stopped: ${t.message}")
         } finally {
             synchronized(this) { closeFile() }
             try { codec.stop() } catch (_: Throwable) {}
