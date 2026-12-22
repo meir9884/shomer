@@ -32,6 +32,8 @@ class AccessModule : Module {
     private lateinit var file: File
     @Volatile var conf = AccessConf.Conf()
     private var lastRadioTry = -1L
+    /** A real walk-away happened since the car was switched off: only then may an approach unlock. */
+    @Volatile private var leftSinceOff = false
     private var radioBackAt = 0L
         private set
     @Volatile private var running = false
@@ -75,10 +77,7 @@ class AccessModule : Module {
     override fun start(core: Core) {
         this.core = core
         file = File(core.paths.state, "access.conf")
-        PhoneSignal.viaApp = {
-            val token = try { core.paths.tokenFile.readText().trim() } catch (_: Throwable) { "" }
-            com.shomer.core.AppBridge.call("bluetoothOn", token)?.getBoolean("ok") == true
-        }
+        PhoneSignal.viaApp = { app("bluetoothOn")?.getBoolean("ok") == true }
         conf = AccessConf.load(file)
         fleet.sync(conf.phones, conf.near, conf.away)
         core.access = this
@@ -236,6 +235,8 @@ class AccessModule : Module {
 
         autoPick(c, v.power.on, bonded, connectedNow)
 
+        phoneAudioTick(c, v.power.on, connectedNow, t)
+
         val allow = PhoneReconnect.autoAllowed(v.power.on, v.gear == Gear.P, v.speedKmh)
         if (c.phones.isNotEmpty()) {
             val d = reconnect.decide(t, c.phones, connectedNow, allow, explicit = null)
@@ -243,7 +244,10 @@ class AccessModule : Module {
                 PhoneReconnect.Action.ATTEMPT -> {
                     val addr = d.address
                     if (addr != null) {
-                        val ok = try { hfp.connect(addr) } catch (e: Throwable) {
+                        val ok = try {
+                            app("phoneConnect", android.os.Bundle().apply { putString("address", addr) })?.getBoolean("ok") == true ||
+                                hfp.connect(addr)
+                        } catch (e: Throwable) {
                             Log.w(TAG, "reconnect: ${e.message}"); false
                         }
                         val wait = reconnect.noteAttempt(t)
@@ -322,7 +326,7 @@ class AccessModule : Module {
         live = next
 
         val carOn = v.power.on
-        if (carOn) exitSeen = false
+        if (carOn) { exitSeen = false; leftSinceOff = false }
         else if (!exitSeen && CarHal.anyDoorOpen() == true) {
             exitSeen = true
             Log.i(TAG, "door opened after switch-off: walk-away lock armed")
@@ -374,6 +378,11 @@ class AccessModule : Module {
     }
 
     private fun doApproach(source: String) {
+        // Still in (or next to) the car since switch-off: nothing to open, nothing to announce (Meir, 22.12).
+        if (source == "phone" && !leftSinceOff) {
+            Log.i(TAG, "approach ignored: no walk-away since switch-off")
+            return
+        }
         val t = now()
         val kind = if (source == "fob") Cooldowns.Kind.FOB_UNLOCK else Cooldowns.Kind.PHONE_UNLOCK
         if (!cool.ready(kind, t)) return
@@ -426,6 +435,7 @@ class AccessModule : Module {
             pendingLockSource = source
             return
         }
+        leftSinceOff = true
         val c = conf
         val wantLock = if (source == "fob") c.keyLock else c.autoLock
         if (wantLock && CarHal.driverDoor() != 2) {
@@ -552,6 +562,41 @@ class AccessModule : Module {
     }
 
     fun enableBluetooth(): Boolean = PhoneSignal.enable()
+
+    private fun app(method: String, extras: android.os.Bundle? = null, timeoutS: Long = 8): android.os.Bundle? {
+        val token = try { core.paths.tokenFile.readText().trim() } catch (_: Throwable) { "" }
+        return com.shomer.core.AppBridge.call(method, token, extras, timeoutS)
+    }
+
+    // ---- parked phone audio: the link stays for proximity, calls and music stay on the phone ----
+    private val audioWorker = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "mod-access-audio").apply { isDaemon = true } }
+    private val audioAt = HashMap<String, Long>()
+    private var audioCarOn: Boolean? = null
+
+    /**
+     * Car off: hold call audio and drop media for every connected saved phone (again every
+     * [AUDIO_REPEAT_MS], since media re-links when the phone reconnects). Car on: give it all back.
+     */
+    private fun phoneAudioTick(c: AccessConf.Conf, carOn: Boolean, connected: Set<String>, t: Long) {
+        if (audioCarOn != carOn) {
+            audioCarOn = carOn
+            audioAt.clear()
+            if (carOn) for (mac in c.phones) audioWorker.execute { phoneAudio(mac, park = false) }
+        }
+        if (carOn || !c.watching) return
+        for (mac in c.phones) {
+            if (mac !in connected) { audioAt.remove(mac); continue }
+            val last = audioAt[mac]
+            if (last != null && t - last < AUDIO_REPEAT_MS) continue
+            audioAt[mac] = t
+            audioWorker.execute { phoneAudio(mac, park = true) }
+        }
+    }
+
+    private fun phoneAudio(mac: String, park: Boolean) {
+        val r = app("phoneAudio", android.os.Bundle().apply { putString("address", mac); putBoolean("park", park) })
+        Log.i(TAG, "phone audio ${if (park) "kept on the phone" else "back to the car"} $mac: ${r?.getString("status") ?: "app did not answer"}")
+    }
 
     /**
      * Auto lock / unlock is on but no phone was ever chosen: the logic had nothing to watch and silently
@@ -698,5 +743,7 @@ class AccessModule : Module {
         const val RADIO_RETRY_MS = 3_000L
         /** After the radio comes back, give the phone this long to re-link before silence means "away". */
         const val RADIO_GRACE_MS = 20_000L
+        /** While parked, re-check that a connected phone's media/call audio is still kept on the phone. */
+        const val AUDIO_REPEAT_MS = 60_000L
     }
 }

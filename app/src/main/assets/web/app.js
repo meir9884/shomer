@@ -1450,13 +1450,20 @@ function applyRemote(j) {
   $('rUrl').textContent = j.url || '';
   $('rUrl').href = j.url || '#';
 }
+// Background refresh: a single dropped request over the tunnel is normal. No pop-up for it; after three
+// misses in a row a quiet line in the card says so, and the next good answer clears it.
+let remoteMiss = 0;
 async function loadRemote() {
+  let ok = false;
   try {
     const r = await fetch('/api/remote');
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) { if (!remoteHold) sayRemote(j.error || 'לא הצליח לקרוא את מצב הגישה מרחוק', true); return; }
-    applyRemote(j);
-  } catch (e) { if (!remoteHold) sayRemote('אין חיבור לרכב כרגע', true); }
+    if (r.ok) { ok = true; applyRemote(j); }
+  } catch (e) {}
+  remoteMiss = ok ? 0 : remoteMiss + 1;
+  const m = $('rMsg');
+  if (ok && m && m.classList.contains('bad')) { m.hidden = true; m.classList.remove('bad'); }
+  if (!ok && remoteMiss >= 3 && !remoteHold && m) { m.textContent = 'החיבור לרכב לא יציב כרגע · מנסה שוב'; m.hidden = false; m.classList.add('bad'); }
 }
 async function post(body) {
   try {

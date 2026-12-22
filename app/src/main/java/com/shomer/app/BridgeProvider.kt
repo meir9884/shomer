@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit
  * shell user the core runs as, and only with the core's token. It offers what only an app may do:
  * - overlayShow / overlayHide: the full rear-camera window over the car's reverse screen.
  * - audioStart / audioStop: the cabin microphone service.
+ * - bluetoothOn, phoneConnect, phoneAudio: Bluetooth calls the firmware only honours from an app.
  */
 class BridgeProvider : ContentProvider() {
     private val main = Handler(Looper.getMainLooper())
@@ -51,6 +52,14 @@ class BridgeProvider : ContentProvider() {
                 Bundle()
             }
             "audioStop" -> { ctx.stopService(Intent(ctx, AudioBridgeService::class.java)); Bundle() }
+            "phoneAudio" -> {
+                val a = extras?.getString("address") ?: return null
+                Bundle().apply { putString("status", PhoneAudio.apply(ctx, a, extras.getBoolean("park"))) }
+            }
+            "phoneConnect" -> {
+                val a = extras?.getString("address") ?: return null
+                Bundle().apply { putBoolean("ok", PhoneAudio.connect(ctx, a)) }
+            }
             // The shell core's enable() is ignored on this firmware while parked; the app's is honoured.
             "bluetoothOn" -> Bundle().apply {
                 val ok = try {
