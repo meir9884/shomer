@@ -72,6 +72,7 @@ function render(s) {
   if (rec) {
     painting = true;
     $('mic').checked = !!rec.audio;
+    paintQuality(rec);
     const val = {reverse: rec.reverseView, guides: rec.guides !== false, sensors: rec.sensorView !== false};
     document.querySelectorAll('[data-v]').forEach(el => { el.checked = !!val[el.dataset.v]; });
     document.querySelectorAll('#signal button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.s === (rec.signalView || 'side'))));
@@ -173,6 +174,27 @@ $('logout').addEventListener('click', async () => { await api('/api/logout', {})
 $('saveClip').addEventListener('click', async () => {
   const r = await api('/api/recorder/save', {});
   hint(r.message || r.error || 'לא הצליח');
+});
+function paintQuality(rec) {
+  if (rec.fps == null) return;
+  let match = false;
+  $('qPreset').querySelectorAll('button').forEach(b => {
+    const on = +b.dataset.fps === rec.fps && +b.dataset.mbps === rec.mbps;
+    if (on) match = true;
+    b.setAttribute('aria-pressed', on);
+  });
+  $('qSeg').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.s === rec.segment));
+  const gbH = (rec.mbps * 3600 / 8 / 1000).toFixed(1);
+  const mbFile = Math.round(rec.mbps * rec.segment / 8);
+  $('qInfo').textContent = `${rec.fps} פריימים בשנייה · ${rec.mbps} Mbps · כ-${gbH} GB לשעת נסיעה · כ-${mbFile} MB לקובץ` + (match ? '' : ' · מותאם אישית');
+}
+$('qPreset').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  await api('/api/recorder/quality', {fps: +b.dataset.fps, mbps: +b.dataset.mbps}); poll();
+});
+$('qSeg').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  await api('/api/recorder/quality', {segment: +b.dataset.s}); poll();
 });
 $('mic').addEventListener('change', async e => { if (!painting) { await api('/api/recorder/audio', {on: e.target.checked}); poll(); } });
 document.querySelectorAll('[data-v]').forEach(el => el.addEventListener('change', async () => {

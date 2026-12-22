@@ -296,6 +296,15 @@ class WebModule : Module {
                 when (r.path) {
                     "/api/recorder/save" -> Response.json(JSONObject().put("ok", true).put("message", rec.saveClip()).toString())
                     "/api/recorder/audio" -> { rec.setAudio(jsonBody(r).optBoolean("on")); Response.json("{\"ok\":true}") }
+                    "/api/recorder/quality" -> {
+                        val b = jsonBody(r)
+                        rec.setQuality(
+                            if (b.has("fps")) b.optInt("fps") else null,
+                            if (b.has("mbps")) b.optInt("mbps") else null,
+                            if (b.has("segment")) b.optInt("segment") else null,
+                        )
+                        Response.json("{\"ok\":true}")
+                    }
                     "/api/recorder/reverse" -> { rec.setReverseView(jsonBody(r).optBoolean("on")); Response.json("{\"ok\":true}") }
                     "/api/recorder/views" -> {
                         val b = jsonBody(r)
@@ -689,7 +698,8 @@ class WebModule : Module {
                 .put("signalView", it.views.second).put("sensorView", it.views.third).put("guides", it.guidesOn)
                 .put("sentry", it.sentryOn).put("sentryState", it.sentryState)
                 .put("sentryMinSoc", it.sentrySettings.first).put("sentryPre", it.sentrySettings.second).put("sentryPost", it.sentrySettings.third)
-                .put("sentrySchedule", it.sentryScheduleText) })
+                .put("sentrySchedule", it.sentryScheduleText)
+                .put("fps", it.quality.first).put("mbps", it.quality.second).put("segment", it.quality.third) })
             .put("telegram", core.telegram?.state)
             .put("ota", core.ota?.snapshot())
             .put("location", core.location.value?.let { JSONObject().put("lat", it.lat).put("lon", it.lon).put("acc", it.accuracyM).put("at", it.at) })

@@ -342,6 +342,24 @@
       <h3>פעולות</h3>
       <button class="primary" id="saveClip" type="button">שמירת קליפ</button>
       <label class="row"><span>הקלטת קול מהתא</span><input type="checkbox" class="sw" id="mic"></label>
+      <details class="adv"><summary>איכות הקלטה</summary>
+        <h3>איכות</h3>
+        <div class="seg" id="qPreset">
+          <button type="button" data-fps="10" data-mbps="3" aria-pressed="false">חסכונית</button>
+          <button type="button" data-fps="15" data-mbps="5" aria-pressed="false">רגילה</button>
+          <button type="button" data-fps="20" data-mbps="8" aria-pressed="false">גבוהה</button>
+          <button type="button" data-fps="25" data-mbps="12" aria-pressed="false">מקסימלית</button>
+        </div>
+        <h3 style="margin-top:10px">אורך כל קובץ</h3>
+        <div class="seg" id="qSeg">
+          <button type="button" data-s="60" aria-pressed="false">דקה</button>
+          <button type="button" data-s="120" aria-pressed="false">2 דק׳</button>
+          <button type="button" data-s="180" aria-pressed="false">3 דק׳</button>
+          <button type="button" data-s="300" aria-pressed="false">5 דק׳</button>
+        </div>
+        <p class="sec" id="qInfo" style="margin-top:8px">—</p>
+        <p class="sec" style="font-size:11px;color:var(--faint)">4 מצלמות ברשת 2560×1920 · H.265. בחניה בלי אירוע: 2 פריימים בשנייה ורבע מהקצב, בזיכרון בלבד. השינוי חל מהקובץ הבא.</p>
+      </details>
     </div>
 
     <div class="panel glass" id="sentry" hidden>
