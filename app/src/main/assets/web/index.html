@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#07090d">
+<meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Shomer</title>
@@ -15,11 +15,10 @@
 <body>
 <main>
   <header>
-    <img src="/icon.svg" alt="" width="40" height="40">
-    <div class="ht"><h1>Shomer</h1><p class="muted" id="sub">מתחבר לרכב…</p>
-      <div class="pills"><span class="pill" id="linkPill">מתחבר</span><span class="pill num" id="socPill" hidden></span><span class="pill num" id="verPill" hidden></span></div>
-    </div>
-    <button class="icon-btn glass" id="logout" type="button" aria-label="יציאה" hidden>
+    <img src="/icon.svg" alt="" width="34" height="34">
+    <div class="ht"><h1>Shomer</h1><p class="muted" id="sub">מתחבר לרכב…</p></div>
+    <div class="pills"><span class="pill" id="linkPill">מתחבר</span><span class="pill num" id="socPill" hidden></span><span class="pill num" id="verPill" hidden></span></div>
+    <button class="icon-btn" id="logout" type="button" aria-label="יציאה" hidden>
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
     </button>
   </header>
@@ -48,7 +47,7 @@
       <button type="button" data-tab="settings" aria-pressed="false">הגדרות</button>
     </div>
 
-    <div id="tab-lib" hidden>
+    <div id="tab-lib" class="tabview narrow" hidden>
       <div class="chips" id="libKind">
         <button class="chip" type="button" data-k="all" aria-pressed="false">הכל</button>
         <button class="chip" type="button" data-k="events" aria-pressed="true">אירועים</button>
@@ -60,7 +59,7 @@
       <div class="panel glass" style="margin-top:12px"><ul class="list clips" id="clips"><li class="muted">טוען…</li></ul></div>
     </div>
 
-    <div id="tab-trips" hidden>
+    <div id="tab-trips" class="tabview narrow" hidden>
       <div class="me">
         <span class="lbl">7 הימים האחרונים</span>
         <div class="pair" style="grid-template-columns:repeat(3,1fr)">
@@ -101,7 +100,7 @@
       </div>
     </div>
 
-    <div id="tab-live" hidden>
+    <div id="tab-live" class="tabview narrow" hidden>
       <div class="panel glass">
         <h2>מבט חי</h2>
         <p class="sec">אותה הקלטה של הרכב, בלי קידוד נוסף. יישור עין-דג וזום רצים בטלפון.</p>
@@ -129,61 +128,75 @@
       </div>
     </div>
 
-    <div id="tab-home">
+    <div id="tab-home" class="tabview">
     <div class="warn act" id="proxWarn" hidden>
       <span>נעילה ופתיחה לפי קרבה פועלות, אבל לא נבחר טלפון. בחרו את הטלפון שלכם.</span>
       <button class="btn" type="button" id="proxGo">בחירה</button>
     </div>
+    <div class="root">
     <div class="hero" id="hero">
-      <div class="hero-head">
-        <div class="hero-big">
-          <div class="hero-soc"><b class="num" id="heroSoc">—</b><small>%</small></div>
-          <p class="hero-range" id="heroRange">מתחבר לרכב…</p>
-        </div>
+      <div class="hero-info">
+        <div class="hero-soc"><b class="num" id="heroSoc">—</b><small>%</small></div>
+        <p class="hero-range" id="heroRange">מתחבר לרכב…</p>
         <div class="hero-tags">
-          <span class="tag" id="gearPill">—</span>
           <span class="tag" id="lockBadge">נעילה לא ידועה</span>
+          <span class="tag" id="gearPill">—</span>
           <span class="tag" id="hvPill" hidden></span>
           <span class="tag rec-tag" id="recTag" hidden><span class="rdot"></span>מקליט</span>
         </div>
       </div>
       <div class="car-stage">
-        <svg class="car-svg" id="carSvg" viewBox="0 0 240 420" role="img" aria-label="BYD Seal U מלמעלה">
+        <svg class="car-svg" id="carSvg" viewBox="0 0 560 280" role="img" aria-label="BYD Seal U מלמעלה">
           <defs>
-            <linearGradient id="bodyPaint" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0" stop-color="#1a2230"/><stop offset=".22" stop-color="#3a4659"/><stop offset=".5" stop-color="#4d5b71"/><stop offset=".78" stop-color="#3a4659"/><stop offset="1" stop-color="#1a2230"/>
+            <linearGradient id="bodyPaint" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#1b2330"/><stop offset=".16" stop-color="#3b475a"/><stop offset=".42" stop-color="#5a687e"/><stop offset=".5" stop-color="#66758c"/><stop offset=".58" stop-color="#5a687e"/><stop offset=".84" stop-color="#3b475a"/><stop offset="1" stop-color="#1b2330"/>
             </linearGradient>
-            <linearGradient id="glassPaint" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#0c1320"/><stop offset="1" stop-color="#1d2a3d"/>
+            <linearGradient id="hoodShine" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".55" stop-color="#fff" stop-opacity=".10"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+            </linearGradient>
+            <linearGradient id="glassPaint" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#0a111c"/><stop offset=".55" stop-color="#162338"/><stop offset="1" stop-color="#0b1220"/>
             </linearGradient>
             <linearGradient id="roofPaint" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#101826"/><stop offset=".5" stop-color="#1c2838"/><stop offset="1" stop-color="#0d141f"/>
+              <stop offset="0" stop-color="#0b121d"/><stop offset=".45" stop-color="#1b2a40"/><stop offset=".52" stop-color="#22344e"/><stop offset="1" stop-color="#0a101a"/>
             </linearGradient>
             <radialGradient id="floorGlow" cx=".5" cy=".5" r=".5">
-              <stop offset="0" stop-color="#5eb0ff" stop-opacity=".22"/><stop offset="1" stop-color="#5eb0ff" stop-opacity="0"/>
+              <stop offset="0" stop-color="#5eb0ff" stop-opacity=".20"/><stop offset=".6" stop-color="#5eb0ff" stop-opacity=".05"/><stop offset="1" stop-color="#5eb0ff" stop-opacity="0"/>
             </radialGradient>
-            <filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="9"/></filter>
+            <filter id="soft" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="10"/></filter>
+            <filter id="glow" x="-50%" y="-200%" width="200%" height="500%"><feGaussianBlur stdDeviation="2.4"/></filter>
           </defs>
-          <ellipse cx="120" cy="214" rx="118" ry="206" fill="url(#floorGlow)"/>
-          <ellipse cx="120" cy="222" rx="86" ry="188" fill="#000" opacity=".55" filter="url(#soft)"/>
-          <rect class="wheel" x="28" y="92" width="18" height="56" rx="7"/><rect class="wheel" x="194" y="92" width="18" height="56" rx="7"/>
-          <rect class="wheel" x="28" y="288" width="18" height="56" rx="7"/><rect class="wheel" x="194" y="288" width="18" height="56" rx="7"/>
-          <path class="car-body" d="M120 20C166 20 191 33 197 60L203 122C207 172 207 262 203 314L197 364C191 393 162 404 120 404S49 393 43 364L37 314C33 262 33 172 37 122L43 60C49 33 74 20 120 20Z"/>
-          <path class="crease" d="M84 34Q120 26 156 34M78 60Q120 50 162 60"/>
-          <ellipse class="mirror" cx="31" cy="140" rx="8" ry="5"/><ellipse class="mirror" cx="209" cy="140" rx="8" ry="5"/>
-          <ellipse class="climate-glow" id="climateGlow" cx="120" cy="232" rx="62" ry="96"/>
-          <path class="car-glass" d="M64 120Q120 100 176 120L167 164Q120 152 73 164Z"/>
-          <rect class="car-roof" x="72" y="170" width="96" height="132" rx="20"/>
-          <path class="roof-shine" d="M86 182Q120 176 154 182"/>
-          <path class="car-glass rear" d="M74 308Q120 316 166 308L172 340Q120 352 68 340Z"/>
-          <rect class="door" id="doorFL" x="38" y="152" width="9" height="70" rx="4"/>
-          <rect class="door" id="doorRL" x="38" y="230" width="9" height="70" rx="4"/>
-          <rect class="door" id="doorFR" x="193" y="152" width="9" height="70" rx="4"/>
-          <rect class="door" id="doorRR" x="193" y="230" width="9" height="70" rx="4"/>
-          <rect class="lamp" id="lampL" x="56" y="36" width="44" height="5" rx="2.5"/>
-          <rect class="lamp" id="lampR" x="140" y="36" width="44" height="5" rx="2.5"/>
-          <rect class="tail" x="58" y="388" width="124" height="5" rx="2.5"/>
-          <rect class="trunk" id="trunkMark" x="88" y="370" width="64" height="10" rx="5"/>
+          <ellipse cx="280" cy="140" rx="276" ry="132" fill="url(#floorGlow)"/>
+          <rect x="70" y="58" width="432" height="176" rx="80" fill="#000" opacity=".6" filter="url(#soft)"/>
+          <!-- wheels peek out from under the body -->
+          <rect class="wheel" x="108" y="37" width="58" height="14" rx="6"/><rect class="wheel" x="108" y="229" width="58" height="14" rx="6"/>
+          <rect class="wheel" x="386" y="37" width="58" height="14" rx="6"/><rect class="wheel" x="386" y="229" width="58" height="14" rx="6"/>
+          <!-- body: front to the left -->
+          <path class="car-body" d="M62 140C62 92 70 62 104 50C150 40 230 42 300 42C380 42 450 42 478 50C500 58 508 90 508 140S500 222 478 230C450 238 380 238 300 238C230 238 150 240 104 230C70 218 62 188 62 140Z"/>
+          <path d="M70 140C70 98 78 70 108 58C150 50 186 50 214 52L214 228C186 230 150 230 108 222C78 210 70 182 70 140Z" fill="url(#hoodShine)"/>
+          <path class="crease" d="M100 86Q150 76 206 80M100 194Q150 204 206 200"/>
+          <!-- mirrors -->
+          <path class="mirror" d="M214 48L224 26Q232 22 238 28L234 46Z"/><path class="mirror" d="M214 232L224 254Q232 258 238 252L234 234Z"/>
+          <!-- cabin -->
+          <ellipse class="climate-glow" id="climateGlow" cx="320" cy="140" rx="128" ry="70"/>
+          <path class="car-glass" d="M214 66Q206 140 214 214L262 202Q256 140 262 78Z"/>
+          <rect class="car-roof" x="264" y="74" width="148" height="132" rx="26"/>
+          <path class="roof-shine" d="M280 90Q340 84 398 90"/>
+          <path class="roof-rail" d="M266 70H410M266 210H410"/>
+          <path class="car-glass rear" d="M414 80Q420 140 414 200L446 210Q456 140 446 70Z"/>
+          <!-- door seams and doors (left side of the car = bottom of the picture) -->
+          <path class="seam" d="M216 50V60M300 42V54M386 44V56M216 220V230M300 226V238M386 224V236"/>
+          <rect class="door" id="doorFL" x="218" y="226" width="80" height="9" rx="4"/>
+          <rect class="door" id="doorRL" x="302" y="226" width="82" height="9" rx="4"/>
+          <rect class="door" id="doorFR" x="218" y="45" width="80" height="9" rx="4"/>
+          <rect class="door" id="doorRR" x="302" y="45" width="82" height="9" rx="4"/>
+          <!-- lights -->
+          <path class="lamp-glow" d="M70 98Q66 120 66 140M70 182Q66 160 66 140" filter="url(#glow)"/>
+          <rect class="lamp" id="lampL" x="68" y="176" width="5" height="30" rx="2.5" transform="rotate(-10 70 191)"/>
+          <rect class="lamp" id="lampR" x="68" y="74" width="5" height="30" rx="2.5" transform="rotate(10 70 89)"/>
+          <path class="tail" d="M502 78Q508 140 502 202"/>
+          <path class="tail-glow" d="M502 78Q508 140 502 202" filter="url(#glow)"/>
+          <rect class="trunk" id="trunkMark" x="456" y="96" width="16" height="88" rx="8"/>
         </svg>
       </div>
       <p class="hero-state" id="heroState">ממתין לרכב</p>
@@ -193,17 +206,28 @@
         <button type="button" class="qa" data-a="ac_on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/><path d="M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5"/></svg><span>מזגן</span></button>
         <button type="button" class="qa" data-a="ac_off"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/><path d="M3 3l18 18"/></svg><span>כיבוי מזגן</span></button>
         <button type="button" class="qa" data-a="flash"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg><span>הבהוב</span></button>
+        <button type="button" class="qa" id="quickClip" data-needs="rec"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="m16 10 5-3v10l-5-3"/><circle cx="9.5" cy="12" r="2"/></svg><span>שמירת קליפ</span></button>
       </div>
       <p id="quickResult" class="hero-result" role="status" hidden></p>
-    </div>
-
-    <div class="telemetry" id="telemetry">
-      <div class="soc-ring" id="socRing" hidden>
-        <svg viewBox="0 0 84 84"><circle class="trk" cx="42" cy="42" r="34"/><circle class="val" id="socArc" cx="42" cy="42" r="34"/></svg>
-        <b class="num" id="socTxt">—</b>
+      <div class="telemetry" id="telemetry">
+        <div class="soc-ring" id="socRing" hidden>
+          <svg viewBox="0 0 84 84"><circle class="trk" cx="42" cy="42" r="34"/><circle class="val" id="socArc" cx="42" cy="42" r="34"/></svg>
+          <b class="num" id="socTxt">—</b>
+        </div>
+        <div class="tel-grid" id="telGrid"></div>
       </div>
-      <div class="tel-grid" id="telGrid"></div>
     </div>
+    <p class="warn" id="safe" hidden>מצב בטוח: Shomer נפל כמה פעמים ברצף, ולכן רק הרכיבים החיוניים פועלים. יציאה מהמצב רק מהמסך ברכב, אחרי בדיקה.</p>
+
+    <nav class="menu tiles" id="homeMenu" aria-label="קטגוריות">
+      <button type="button" class="mi" data-open="v-controls"><i class="ic"><svg viewBox="0 0 24 24"><path d="M5 17h14M6.5 17l1.4-5.2A2 2 0 0 1 9.8 10.3h4.4a2 2 0 0 1 1.9 1.5L17.5 17M6 17v2.5M18 17v2.5"/><circle cx="8" cy="14.5" r=".6"/><circle cx="16" cy="14.5" r=".6"/></svg></i><span class="mt"><b>שליטה</b><small data-mirror="lockState">—</small></span></button>
+      <button type="button" class="mi" data-open="v-climate"><i class="ic"><svg viewBox="0 0 24 24"><path d="M10 14.5V5a2 2 0 1 1 4 0v9.5a4 4 0 1 1-4 0z"/><path d="M12 9v7"/></svg></i><span class="mt"><b>אקלים</b><small data-mirror="climState">—</small></span></button>
+      <button type="button" class="mi" data-open="v-access"><i class="ic"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M3.5 8.5a6 6 0 0 0 0 7M20.5 8.5a6 6 0 0 1 0 7"/></svg></i><span class="mt"><b>קרבה וכיול</b><small data-mirror="aNow">נעילה ופתיחה לפי הטלפון</small></span></button>
+      <button type="button" class="mi" data-open="v-sentry" data-needs="sentry"><i class="ic"><svg viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6z"/><circle cx="12" cy="11" r="2.5"/></svg></i><span class="mt"><b>Sentry</b><small data-mirror="sentryState">שמירה בחניה</small></span></button>
+      <button type="button" class="mi" data-go="trips"><i class="ic"><svg viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg></i><span class="mt"><b>מיקום ונסיעות</b><small>איפה הרכב, נסיעות וטעינות</small></span></button>
+      <button type="button" class="mi" data-go="lib"><i class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m10 9.5 4.5 2.5-4.5 2.5z"/></svg></i><span class="mt"><b>הקלטות</b><small>אירועים, חניה וקליפים שמורים</small></span></button>
+    </nav>
+
     <div class="me" id="me">
       <div class="me-dot"></div>
       <div class="me-main"><span class="lbl">Shomer</span><div class="big" id="state">—</div></div>
@@ -212,420 +236,564 @@
         <div><span class="lbl">עומס</span><b class="num" id="cpu">—</b></div>
       </div>
     </div>
-    <p class="warn" id="safe" hidden>מצב בטוח: Shomer נפל כמה פעמים ברצף, ולכן רק הרכיבים החיוניים פועלים. יציאה מהמצב רק מהמסך ברכב, אחרי בדיקה.</p>
+    </div>
 
-    <div class="panel glass ctl" id="car">
-      <div class="quickHead"><h2>שליטה מהירה</h2><span id="powerNow" role="status">ממתין לרכב</span></div>
-      <p class="sec" id="quickLive" role="status">ממתין למצב הרכב</p>
-      <p class="sec" id="lockState">—</p>
-      <div class="grid3">
-        <button class="btn" type="button" data-a="find" data-confirm="הרכב יצפור ויהבהב. להמשיך?">איפה הרכב</button>
-        <button class="btn" type="button" data-a="power_on" data-confirm="להדליק את הרכב מרחוק? ודאו שהרכב בחניה.">הדלקת רכב</button>
-        <button class="btn" type="button" data-a="power_off" data-confirm="לכבות את הרכב מרחוק? ודאו שאין איש ברכב ושאין נסיעה.">כיבוי רכב</button>
-      </div>
-      <details class="adv" id="powerTest">
-        <summary>בדיקת כיבוי ידני</summary>
-        <p class="sec">הבדיקה קוראת נתונים בלבד. התחילו כשהרכב דולק ועומד ב־P. אחרי הכיבוי הידני לחצו על אימות בתוך שתי דקות.</p>
-        <div class="btns">
-          <button type="button" class="btn" id="checkPark">בדיקת חניה</button>
-          <button type="button" class="btn" id="checkOff" disabled>אימות כיבוי</button>
+    <section class="view ctl" id="v-controls" hidden>
+      <div class="view-head"><button type="button" class="back" data-back aria-label="חזרה"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button><h2>שליטה</h2></div>
+      <div class="group" id="car">
+        <div class="quickHead"><b id="quickLive" role="status">ממתין למצב הרכב</b><span id="powerNow" role="status">ממתין לרכב</span></div>
+        <p class="sec" id="lockState">—</p>
+        <div class="grid3">
+          <button class="btn" type="button" data-a="find" data-confirm="הרכב יצפור ויהבהב. להמשיך?">איפה הרכב</button>
+          <button class="btn" type="button" data-a="power_on" data-confirm="להדליק את הרכב מרחוק? ודאו שהרכב בחניה.">הדלקת רכב</button>
+          <button class="btn" type="button" data-a="power_off" data-confirm="לכבות את הרכב מרחוק? ודאו שאין איש ברכב ושאין נסיעה.">כיבוי רכב</button>
         </div>
-        <p id="powerFeedback" class="sec" role="status" aria-live="polite">טרם בוצעה בדיקה</p>
-      </details>
-      <details class="adv" id="accessBox"><summary>נעילה ופתיחה לפי קרבת הטלפון והשלט</summary>
+      </div>
+      <h3 class="glabel">חלונות, מראות ותא מטען · רק בחניה</h3>
+      <div class="group">
+        <div class="grid3">
+          <button class="btn" data-a="windows_vent" data-confirm="לפתוח מעט את כל החלונות?" type="button">אוורור</button>
+          <button class="btn" data-a="windows_close" data-confirm="לסגור את כל החלונות?" type="button">סגירת חלונות</button>
+          <button class="btn" data-a="windows_stop" type="button">עצירה</button>
+          <button class="btn" data-a="mirrors_fold" type="button">קיפול מראות</button>
+          <button class="btn" data-a="mirrors_unfold" type="button">פתיחת מראות</button>
+          <button class="btn" data-a="tailgate_open" data-confirm="לפתוח את תא המטען?" type="button">תא מטען</button>
+        </div>
+      </div>
+      <div class="group">
+        <details class="adv" id="powerTest">
+          <summary>בדיקת כיבוי ידני</summary>
+          <p class="sec">הבדיקה קוראת נתונים בלבד. התחילו כשהרכב דולק ועומד ב־P. אחרי הכיבוי הידני לחצו על אימות בתוך שתי דקות.</p>
+          <div class="btns">
+            <button type="button" class="btn" id="checkPark">בדיקת חניה</button>
+            <button type="button" class="btn" id="checkOff" disabled>אימות כיבוי</button>
+          </div>
+          <p id="powerFeedback" class="sec" role="status" aria-live="polite">טרם בוצעה בדיקה</p>
+        </details>
+      </div>
+    </section>
+
+    <section class="view ctl" id="v-climate" hidden>
+      <div class="view-head"><button type="button" class="back" data-back aria-label="חזרה"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button><h2>אקלים</h2></div>
+      <div class="group">
+        <div class="row first"><p class="sec" id="climState" role="status">ממתין לנתוני מיזוג</p><button class="chip" type="button" id="climRefresh">רענון</button></div>
+        <div class="grid2">
+          <button class="btn big" type="button" data-a="ac_on">הפעלת מזגן</button>
+          <button class="btn big" type="button" data-a="ac_off">כיבוי מזגן</button>
+        </div>
+      </div>
+      <h3 class="glabel">הכנה ליציאה</h3>
+      <div class="group">
+        <div class="prep" id="prep">
+          <button type="button" data-mode="1">קירור מהיר<small>19° · מאוורר 5</small></button>
+          <button type="button" data-mode="2">נוחות<small>22° · מאוורר 2</small></button>
+          <button type="button" data-mode="3">חימום<small>25° · מאוורר 3</small></button>
+        </div>
+        <p class="sec" id="prepFeedback" role="status" style="margin-top:8px">המצבים זמינים כשהרכב דולק ועומד ב־P</p>
+      </div>
+      <h3 class="glabel">טמפרטורה ומאוורר</h3>
+      <div class="group">
+        <div class="row first">
+          <span>טמפרטורה</span>
+          <div class="stepper"><button class="icon-btn" id="tMinus" type="button" aria-label="פחות">−</button><b class="num" id="tVal">22°</b><button class="icon-btn" id="tPlus" type="button" aria-label="יותר">+</button></div>
+        </div>
+        <input type="range" id="tSlider" min="17" max="33" value="22" dir="ltr" aria-label="טמפרטורה">
+        <div class="row col"><span>עוצמת מאוורר</span>
+          <div id="fanLevels" class="seg" dir="ltr"><button type="button" aria-pressed="false">1</button><button type="button" aria-pressed="false">2</button><button type="button" aria-pressed="false">3</button><button type="button" aria-pressed="false">4</button><button type="button" aria-pressed="false">5</button><button type="button" aria-pressed="false">6</button><button type="button" aria-pressed="false">7</button></div>
+        </div>
+      </div>
+      <h3 class="glabel">מושבים והגה</h3>
+      <div class="group">
+        <div class="row col first"><span>חימום מושב נהג</span>
+          <div class="seg" data-seat="seat_heat_driver"><button type="button" data-v="0" aria-pressed="false">כבוי</button><button type="button" data-v="1">נמוך</button><button type="button" data-v="2">גבוה</button></div>
+        </div>
+        <div class="row col"><span>אוורור מושב נהג</span>
+          <div class="seg" data-seat="seat_vent_driver"><button type="button" data-v="0" aria-pressed="false">כבוי</button><button type="button" data-v="1">נמוך</button><button type="button" data-v="2">גבוה</button></div>
+        </div>
+        <div class="row col"><span>חימום מושב הנוסע</span>
+          <div class="seg" data-seat="seat_heat_passenger"><button type="button" data-v="0" aria-pressed="false">כבוי</button><button type="button" data-v="1">נמוך</button><button type="button" data-v="2">גבוה</button></div>
+        </div>
+        <div class="row col"><span>אוורור מושב הנוסע</span>
+          <div class="seg" data-seat="seat_vent_passenger"><button type="button" data-v="0" aria-pressed="false">כבוי</button><button type="button" data-v="1">נמוך</button><button type="button" data-v="2">גבוה</button></div>
+        </div>
+        <label class="row"><span>חימום הגה</span><input type="checkbox" class="sw" id="wheelHeat"></label>
+      </div>
+      <div class="group">
+        <details class="adv" id="departure"><summary>תזכורת בטלגרם לפני היציאה</summary>
+          <p class="sec">תזכורת חד־פעמית 10 דקות לפני היציאה, לפי שעון הטלפון. נדרשים חיבור לטלגרם וליבה פעילה. הפעלה מחדש מוחקת את התזכורת. המזגן יופעל רק בבחירה ידנית.</p>
+          <label class="row">שעת יציאה<input id="leaveTime" type="time" class="tm" value="07:30"></label>
+          <p class="sec" role="status" id="leaveStatus"></p>
+          <div class="btns"><button class="btn" type="button" id="leaveSave">קביעת תזכורת</button><button class="btn" type="button" hidden id="leaveCancel">ביטול תזכורת</button></div>
+        </details>
+      </div>
+    </section>
+
+    <section class="view" id="v-access" hidden>
+      <div class="view-head"><button type="button" class="back" data-back aria-label="חזרה"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button><h2>קרבה וכיול</h2></div>
+      <details id="accessBox" class="flat"><summary>נעילה ופתיחה לפי קרבת הטלפון והשלט</summary>
         <div id="aBtBanner" class="bt-banner" hidden>
           <p>הבלוטות׳ של הרכב כבוי כרגע</p>
           <button class="btn" type="button" id="aBtOn">הדלק בלוטות׳</button>
         </div>
-        <label class="row"><span>שמור בלוטות׳ דולק בחניה</span><input type="checkbox" class="sw" id="aKeepBt"></label>
-        <div class="row"><h3>הוסף טלפון מצומד</h3><button class="chip" type="button" id="aRefreshPhones">רענון</button></div>
-        <div id="aPhones" class="phone-list"><p class="sec">טוען טלפונים מצומדים…</p></div>
-        <p class="sec" id="aPairedHint" hidden></p>
-        <details>
-          <summary>בחירה מרשימה</summary>
-          <div class="row add-phone">
-            <select id="aAddSel" aria-label="הוסף טלפון מצומד"><option value="">בחרו טלפון מצומד</option></select>
-            <button class="btn" type="button" id="aAddBtn">הוסף</button>
-          </div>
-        </details>
-        <h3 style="margin-top:8px">טלפונים שמורים</h3>
-        <div id="aSaved" class="phone-list"><p class="sec">טוען טלפונים שמורים…</p></div>
-        <label class="row"><span>לנעול כשאני מתרחק</span><input type="checkbox" class="sw" id="aLock"></label>
-        <label class="row"><span>לפתוח כשאני מתקרב</span><input type="checkbox" class="sw" id="aUnlock"></label>
-        <h3 style="margin-top:8px">לפי שלט המפתח</h3>
-        <label class="row"><span>לנעול כשהמפתח מתרחק</span><input type="checkbox" class="sw" id="kLock"></label>
-        <label class="row"><span>לפתוח כשהמפתח מתקרב</span><input type="checkbox" class="sw" id="kUnlock"></label>
-        <p class="sec" id="kNow">—</p>
-        <h3 style="margin-top:8px">מצב חי</h3>
-        <ul class="list live-access" id="aLive">
-          <li><span>חיבור</span><span class="v" id="aConn">—</span></li>
-          <li><span>אות גולמי / חציון</span><span class="v num" id="aRssi">—</span></li>
-          <li><span>אזור</span><span class="v" id="aZone">—</span></li>
-          <li><span>דלתות / תא מטען</span><span class="v" id="aDoors">—</span></li>
-          <li><span>רכב</span><span class="v" id="aCar">—</span></li>
-        </ul>
-        <p class="sec" id="aNow">—</p>
-        <p class="sec" id="aConnectMsg" role="status"></p>
-        <div class="zone-row">
-          <h3 style="margin:0">אות חי · 90 שניות</h3>
-          <span class="pill" id="aSignalZone">מנותק</span>
+        <div class="group status-card">
+          <div class="zone-row"><span class="lbl">הטלפון עכשיו</span><span class="pill" id="aSignalZone">מנותק</span></div>
+          <p class="now" id="aNow">—</p>
+          <p class="sec" id="aConnectMsg" role="status"></p>
         </div>
-        <canvas id="aChart" class="rssi-chart" width="520" height="160" aria-label="אות הבלוטות׳ בדקה וחצי האחרונות"></canvas>
-        <p class="sec">הקו הדק הוא האות הגולמי, הקו העבה הוא החציון. הקווים המקווקווים הם סף קרוב וסף רחוק.</p>
-        <h3 style="margin-top:8px">כיול</h3>
-        <div class="thresh">
-          <div class="row"><span>קרוב מ- (dBm)</span>
-            <div class="stepper">
-              <button class="icon-btn" id="aNearMinus" type="button" aria-label="סף קרוב נמוך יותר">−</button>
-              <b class="num" id="aNearVal">-12</b>
-              <button class="icon-btn" id="aNearPlus" type="button" aria-label="סף קרוב גבוה יותר">+</button>
-            </div>
-          </div>
-          <input type="range" id="aNear" min="-90" max="0" value="-12" dir="ltr" aria-label="סף קרוב">
-          <div class="row"><span>רחוק מ- (dBm)</span>
-            <div class="stepper">
-              <button class="icon-btn" id="aAwayMinus" type="button" aria-label="סף רחוק נמוך יותר">−</button>
-              <b class="num" id="aAwayVal">-24</b>
-              <button class="icon-btn" id="aAwayPlus" type="button" aria-label="סף רחוק גבוה יותר">+</button>
-            </div>
-          </div>
-          <input type="range" id="aAway" min="-90" max="0" value="-24" dir="ltr" aria-label="סף רחוק">
-          <p class="sec" id="aThreshWarn" hidden></p>
-        </div>
-        <div class="grid2">
-          <button class="btn" id="aCalNear" type="button">קבע קרוב</button>
-          <button class="btn" id="aCalAway" type="button">קבע רחוק</button>
-        </div>
-        <p class="sec">קבע קרוב ליד הדלת, וקבע רחוק במרחק שבו הרכב צריך להינעל. אם הטלפון מנותק, לחצו קודם על «חבר עכשיו».</p>
-        <h3 style="margin-top:8px">אזור בטוח (בית)</h3>
-        <label class="row"><span>לא לפתוח אוטומטית באזור הבטוח</span><input type="checkbox" class="sw" id="aSafe"></label>
-        <div class="row"><span>רדיוס (מטרים)</span><input class="txt tiny" id="aSafeR" inputmode="numeric"></div>
-        <p class="sec" id="aSafeNow">—</p>
-        <button class="btn" id="aSafeHere" type="button" style="width:100%">הגדר מיקום נוכחי כאזור בטוח</button>
-        <h3 style="margin-top:8px">בהתקרבות</h3>
-        <p class="sec">פתיחת הדלתות היא המתג למעלה. אפשר להוסיף:</p>
-        <label class="row"><span>פתיחת מראות</span><input type="checkbox" class="sw" id="apMir"></label>
-        <label class="row"><span>הבהוב אורות קבלת פנים</span><input type="checkbox" class="sw" id="apFlash"></label>
-        <label class="row"><span>התראה בטלגרם</span><input type="checkbox" class="sw" id="apTg"></label>
-        <h3 style="margin-top:8px">בהתרחקות</h3>
-        <p class="sec">נעילת הדלתות היא המתג למעלה. אפשר להוסיף:</p>
-        <label class="row"><span>קיפול מראות</span><input type="checkbox" class="sw" id="lvMir"></label>
-        <label class="row"><span>סגירת חלונות</span><input type="checkbox" class="sw" id="lvWin"></label>
-        <label class="row"><span>הפעלת Sentry</span><input type="checkbox" class="sw" id="lvSen"></label>
-        <label class="row"><span>התראה בטלגרם</span><input type="checkbox" class="sw" id="lvTg"></label>
-        <div class="row" style="margin-top:12px"><h3>יומן פתיחה ונעילה (טלפון ושלט)</h3><button class="chip" type="button" id="aLogRefresh">רענון</button></div>
-        <ul class="list live-access" id="aLog"><li class="muted">אין עדיין רשומות</li></ul>
-        <button class="btn" id="aSave" type="button" style="width:100%;margin-top:8px">שמירה</button>
-        <p class="foot">«חבר עכשיו» מחבר את שיחת הבלוטות׳ בלי לנתק טלפון שכבר מחובר. בחניה או כשהרכב כבוי החיבור חוזר לבד. נעילה ופתיחה רק כשהרכב כבוי, ב-P ובעמידה. כיול עובד גם כשהרכב דולק. נעילת התרחקות מחכה שכל הטלפונים השמורים והפעילים יתרחקו.</p>
-      </details>
-      <div class="row"><h3>הכנה ליציאה</h3><button class="chip" type="button" id="climRefresh">רענון מצב</button></div>
-      <p class="sec" id="climState" role="status">ממתין לנתוני מיזוג</p>
-      <div class="prep" id="prep">
-        <button type="button" data-mode="1">קירור מהיר<small>19° · מאוורר 5</small></button>
-        <button type="button" data-mode="2">נוחות<small>22° · מאוורר 2</small></button>
-        <button type="button" data-mode="3">חימום<small>25° · מאוורר 3</small></button>
-      </div>
-      <p class="sec" id="prepFeedback" role="status">המצבים זמינים כשהרכב דולק ועומד ב־P</p>
-      <details id="departure"><summary>תזכורת בטלגרם לפני היציאה</summary>
-        <p class="sec">תזכורת חד־פעמית 10 דקות לפני היציאה, לפי שעון הטלפון. נדרשים חיבור לטלגרם וליבה פעילה. הפעלה מחדש מוחקת את התזכורת. המזגן יופעל רק בבחירה ידנית.</p>
-        <label class="row">שעת יציאה<input id="leaveTime" type="time" class="tm" value="07:30"></label>
-        <p class="sec" role="status" id="leaveStatus"></p>
-        <div class="btns"><button class="btn" type="button" id="leaveSave">קביעת תזכורת</button><button class="btn" type="button" hidden id="leaveCancel">ביטול תזכורת</button></div>
-      </details>
 
-      <details class="adv"><summary>טמפרטורה, מאוורר ומושבים</summary>
-      <div class="row">
-        <span>טמפרטורה</span>
-        <div class="stepper"><button class="icon-btn" id="tMinus" type="button" aria-label="פחות">−</button><b class="num" id="tVal">22°</b><button class="icon-btn" id="tPlus" type="button" aria-label="יותר">+</button></div>
-      </div>
-      <input type="range" id="tSlider" min="17" max="33" value="22" dir="ltr" aria-label="טמפרטורה">
-      <div class="row col"><span>עוצמת מאוורר</span>
-        <div id="fanLevels" class="seg" dir="ltr"><button type="button" aria-pressed="false">1</button><button type="button" aria-pressed="false">2</button><button type="button" aria-pressed="false">3</button><button type="button" aria-pressed="false">4</button><button type="button" aria-pressed="false">5</button><button type="button" aria-pressed="false">6</button><button type="button" aria-pressed="false">7</button></div>
-      </div>
-      <div class="row col"><span>חימום מושב נהג</span>
-        <div class="seg" data-seat="seat_heat_driver"><button type="button" data-v="0" aria-pressed="false">כבוי</button><button type="button" data-v="1">נמוך</button><button type="button" data-v="2">גבוה</button></div>
-      </div>
-      <div class="row col"><span>אוורור מושב נהג</span>
-        <div class="seg" data-seat="seat_vent_driver"><button type="button" data-v="0" aria-pressed="false">כבוי</button><button type="button" data-v="1">נמוך</button><button type="button" data-v="2">גבוה</button></div>
-      </div>
-      <details><summary>מושב הנוסע</summary>
-      <div class="row col"><span>חימום מושב הנוסע</span>
-        <div class="seg" data-seat="seat_heat_passenger"><button type="button" data-v="0" aria-pressed="false">כבוי</button><button type="button" data-v="1">נמוך</button><button type="button" data-v="2">גבוה</button></div>
-      </div>
-      <div class="row col"><span>אוורור מושב הנוסע</span>
-        <div class="seg" data-seat="seat_vent_passenger"><button type="button" data-v="0" aria-pressed="false">כבוי</button><button type="button" data-v="1">נמוך</button><button type="button" data-v="2">גבוה</button></div>
-      </div>
-      </details>
-      <label class="row"><span>חימום הגה</span><input type="checkbox" class="sw" id="wheelHeat"></label>
-      </details>
-      <details class="adv"><summary>חלונות, מראות ותא מטען · בחניה</summary>
-      <div class="btns wrap">
-        <button class="btn" data-a="windows_vent" data-confirm="לפתוח מעט את כל החלונות?" type="button">אוורור</button>
-        <button class="btn" data-a="windows_close" data-confirm="לסגור את כל החלונות?" type="button">סגירת חלונות</button>
-        <button class="btn" data-a="windows_stop" type="button">עצירה</button>
-        <button class="btn" data-a="mirrors_fold" type="button">קיפול מראות</button>
-        <button class="btn" data-a="mirrors_unfold" type="button">פתיחת מראות</button>
-        <button class="btn" data-a="tailgate_open" data-confirm="לפתוח את תא המטען?" type="button">פתיחת תא מטען</button>
-      </div>
-      </details>
-    </div>
+        <div class="group">
+          <label class="row first"><span>לנעול כשאני מתרחק</span><input type="checkbox" class="sw" id="aLock"></label>
+          <label class="row"><span>לפתוח כשאני מתקרב</span><input type="checkbox" class="sw" id="aUnlock"></label>
+          <label class="row"><span>להשאיר בלוטות׳ דולק בחניה</span><input type="checkbox" class="sw" id="aKeepBt"></label>
+        </div>
 
-    <div class="panel glass" id="sentry" hidden>
-      <h2>Sentry · שמירה בחניה</h2>
-      <p class="sec" id="sentryState">—</p>
-      <label class="row"><span>לשמור על הרכב כשהוא כבוי</span><input type="checkbox" class="sw" id="sentryOn"></label>
-      <details class="adv"><summary>הגדרות</summary>
-        <div class="row"><span>לעצור כשהסוללה יורדת ל-</span><span><input class="txt tiny" id="sMinSoc" inputmode="numeric">%</span></div>
-        <div class="row"><span>שניות לפני האירוע</span><input class="txt tiny" id="sPre" inputmode="numeric"></div>
-        <div class="row"><span>שניות אחרי האירוע</span><input class="txt tiny" id="sPost" inputmode="numeric"></div>
-        <h3 style="margin-top:8px">מתי לשמור</h3>
-        <div class="seg" id="sMode"><button type="button" data-m="always" aria-pressed="true">תמיד בחניה</button><button type="button" data-m="sched" aria-pressed="false">רק בשעות מסוימות</button></div>
-        <div id="sRules"></div>
-        <button class="ghost" id="sAddRule" type="button" style="width:100%;margin-top:6px" hidden>+ חלון זמן</button>
-        <button class="btn" id="sSave" type="button" style="width:100%;margin-top:8px">שמירה</button>
-        <p class="foot">Sentry פועל כל זמן שהרכב חונה. כשלא קורה כלום לא נשמר כלום. מצבר ה-12V נטען מהסוללה הגדולה כשהוא יורד ל-12V. 0% = בלי עצירה.</p>
+        <h3 class="glabel">כיול בשני צעדים</h3>
+        <div class="group cal">
+          <div class="cal-step">
+            <span class="n">1</span>
+            <div><b>עמדו ליד הדלת</b><p class="sec">כאן הרכב ייפתח. הטלפון צריך להיות מחובר.</p></div>
+            <button class="btn accent" id="aCalNear" type="button">קבע כאן: קרוב</button>
+          </div>
+          <div class="cal-step">
+            <span class="n">2</span>
+            <div><b>התרחקו למקום שבו הרכב צריך להינעל</b><p class="sec">בדרך כלל כמה מטרים מהרכב.</p></div>
+            <button class="btn accent" id="aCalAway" type="button">קבע כאן: רחוק</button>
+          </div>
+          <p class="foot">אם הטלפון מנותק, לחצו קודם על «חבר עכשיו» ברשימת הטלפונים. כיול עובד גם כשהרכב דולק.</p>
+        </div>
+
+        <h3 class="glabel">הטלפונים שלי</h3>
+        <div class="group">
+          <div id="aSaved" class="phone-list"><p class="sec">טוען טלפונים שמורים…</p></div>
+          <div class="row"><b class="minor">הוספת טלפון מצומד</b><button class="chip" type="button" id="aRefreshPhones">רענון</button></div>
+          <div id="aPhones" class="phone-list"><p class="sec">טוען טלפונים מצומדים…</p></div>
+          <p class="sec" id="aPairedHint" hidden></p>
+          <details>
+            <summary>בחירה מרשימה</summary>
+            <div class="row add-phone">
+              <select id="aAddSel" aria-label="הוסף טלפון מצומד"><option value="">בחרו טלפון מצומד</option></select>
+              <button class="btn" type="button" id="aAddBtn">הוסף</button>
+            </div>
+          </details>
+        </div>
+
+        <h3 class="glabel">כשמתקרבים · מלבד פתיחה</h3>
+        <div class="group">
+          <label class="row first"><span>פתיחת מראות</span><input type="checkbox" class="sw" id="apMir"></label>
+          <label class="row"><span>הבהוב אורות קבלת פנים</span><input type="checkbox" class="sw" id="apFlash"></label>
+          <label class="row"><span>הודעה בטלגרם</span><input type="checkbox" class="sw" id="apTg"></label>
+        </div>
+        <h3 class="glabel">כשמתרחקים · מלבד נעילה</h3>
+        <div class="group">
+          <label class="row first"><span>קיפול מראות</span><input type="checkbox" class="sw" id="lvMir"></label>
+          <label class="row"><span>סגירת חלונות</span><input type="checkbox" class="sw" id="lvWin"></label>
+          <label class="row"><span>הפעלת Sentry</span><input type="checkbox" class="sw" id="lvSen"></label>
+          <label class="row"><span>הודעה בטלגרם</span><input type="checkbox" class="sw" id="lvTg"></label>
+        </div>
+
+        <h3 class="glabel">שלט המפתח</h3>
+        <div class="group">
+          <label class="row first"><span>לנעול כשהמפתח מתרחק</span><input type="checkbox" class="sw" id="kLock"></label>
+          <label class="row"><span>לפתוח כשהמפתח מתקרב</span><input type="checkbox" class="sw" id="kUnlock"></label>
+          <p class="sec" id="kNow">—</p>
+        </div>
+
+        <h3 class="glabel">אזור בטוח (בית)</h3>
+        <div class="group">
+          <label class="row first"><span>לא לפתוח אוטומטית באזור הבטוח</span><input type="checkbox" class="sw" id="aSafe"></label>
+          <div class="row"><span>רדיוס (מטרים)</span><input class="txt tiny" id="aSafeR" inputmode="numeric"></div>
+          <p class="sec" id="aSafeNow">—</p>
+          <button class="btn wide" id="aSafeHere" type="button">המיקום הנוכחי הוא האזור הבטוח</button>
+        </div>
+
+        <div class="group">
+          <details class="adv"><summary>נתונים טכניים וכוונון ידני</summary>
+            <ul class="list live-access" id="aLive">
+              <li><span>חיבור</span><span class="v" id="aConn">—</span></li>
+              <li><span>אות גולמי / חציון</span><span class="v num" id="aRssi">—</span></li>
+              <li><span>אזור</span><span class="v" id="aZone">—</span></li>
+              <li><span>דלתות / תא מטען</span><span class="v" id="aDoors">—</span></li>
+              <li><span>רכב</span><span class="v" id="aCar">—</span></li>
+            </ul>
+            <h3 class="sub">אות חי · 90 שניות</h3>
+            <canvas id="aChart" class="rssi-chart" width="520" height="160" aria-label="אות הבלוטות׳ בדקה וחצי האחרונות"></canvas>
+            <p class="sec">הקו הדק הוא האות הגולמי, הקו העבה הוא החציון. הקווים המקווקווים הם סף קרוב וסף רחוק.</p>
+            <div class="thresh">
+              <div class="row"><span>קרוב מ- (dBm)</span>
+                <div class="stepper">
+                  <button class="icon-btn" id="aNearMinus" type="button" aria-label="סף קרוב נמוך יותר">−</button>
+                  <b class="num" id="aNearVal">-12</b>
+                  <button class="icon-btn" id="aNearPlus" type="button" aria-label="סף קרוב גבוה יותר">+</button>
+                </div>
+              </div>
+              <input type="range" id="aNear" min="-90" max="0" value="-12" dir="ltr" aria-label="סף קרוב">
+              <div class="row"><span>רחוק מ- (dBm)</span>
+                <div class="stepper">
+                  <button class="icon-btn" id="aAwayMinus" type="button" aria-label="סף רחוק נמוך יותר">−</button>
+                  <b class="num" id="aAwayVal">-24</b>
+                  <button class="icon-btn" id="aAwayPlus" type="button" aria-label="סף רחוק גבוה יותר">+</button>
+                </div>
+              </div>
+              <input type="range" id="aAway" min="-90" max="0" value="-24" dir="ltr" aria-label="סף רחוק">
+              <p class="sec" id="aThreshWarn" hidden></p>
+            </div>
+          </details>
+        </div>
+
+        <div class="group">
+          <div class="row first"><b class="minor">יומן פתיחה ונעילה (טלפון ושלט)</b><button class="chip" type="button" id="aLogRefresh">רענון</button></div>
+          <ul class="list live-access" id="aLog"><li class="muted">אין עדיין רשומות</li></ul>
+        </div>
+        <button class="btn wide" id="aSave" type="button">שמירה</button>
+        <p class="foot">כל מתג נשמר מיד. «חבר עכשיו» מחבר את הבלוטות׳ בלי לנתק טלפון שכבר מחובר. נעילה ופתיחה רק כשהרכב כבוי, ב-P ובעמידה. אחרי כיבוי, פתיחה בהתקרבות רק אחרי שיצאתם והתרחקתם. נעילה מחכה שכל הטלפונים השמורים והפעילים יתרחקו. כשהרכב כבוי, שיחות ומוזיקה נשארים בטלפון; הבלוטות׳ משמש רק לקרבה.</p>
       </details>
-      <div class="row col">
-        <button class="btn" id="snap" type="button">תמונה עכשיו מכל המצלמות</button>
+    </section>
+
+    <section class="view" id="v-sentry" hidden>
+      <div class="view-head"><button type="button" class="back" data-back aria-label="חזרה"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button><h2>Sentry · שמירה בחניה</h2></div>
+      <div id="sentry" hidden>
+      <div class="group">
+        <p class="sec" id="sentryState">—</p>
+        <label class="row"><span>לשמור על הרכב כשהוא כבוי</span><input type="checkbox" class="sw" id="sentryOn"></label>
+        <button class="btn wide" id="snap" type="button">תמונה עכשיו מכל המצלמות</button>
         <div class="snapbox" id="snapBox" hidden>
           <i class="badge store" id="snapStore">תמונה חיה</i>
           <img id="snapImg" alt="תמונה מהמצלמות">
         </div>
       </div>
-      <h3 style="margin-top:6px">אירועים אחרונים</h3>
-      <ul class="list" id="events"><li class="muted">אין עדיין אירועים</li></ul>
+      <h3 class="glabel">אירועים אחרונים</h3>
+      <div class="group">
+        <ul class="list" id="events"><li class="muted">אין עדיין אירועים</li></ul>
+      </div>
+      <div class="group">
+        <details class="adv"><summary>הגדרות Sentry</summary>
+          <div class="row"><span>לעצור כשהסוללה יורדת ל-</span><span><input class="txt tiny" id="sMinSoc" inputmode="numeric">%</span></div>
+          <div class="row"><span>שניות לפני האירוע</span><input class="txt tiny" id="sPre" inputmode="numeric"></div>
+          <div class="row"><span>שניות אחרי האירוע</span><input class="txt tiny" id="sPost" inputmode="numeric"></div>
+          <h3 class="sub">מתי לשמור</h3>
+          <div class="seg" id="sMode"><button type="button" data-m="always" aria-pressed="true">תמיד בחניה</button><button type="button" data-m="sched" aria-pressed="false">רק בשעות מסוימות</button></div>
+          <div id="sRules"></div>
+          <button class="ghost" id="sAddRule" type="button" style="width:100%;margin-top:6px" hidden>+ חלון זמן</button>
+          <button class="btn wide" id="sSave" type="button">שמירה</button>
+          <p class="foot">Sentry פועל כל זמן שהרכב חונה. כשלא קורה כלום לא נשמר כלום. מצבר ה-12V נטען מהסוללה הגדולה כשהוא יורד ל-12V. 0% = בלי עצירה.</p>
+        </details>
+      </div>
+      </div>
+    </section>
     </div>
 
+    <div id="tab-settings" class="tabview split" hidden>
+    <div class="root">
+    <nav class="menu" id="setMenu" aria-label="הגדרות">
+      <h3 class="glabel">רכב ומצלמות</h3>
+      <div class="group list-menu">
+        <button type="button" class="mi" data-open="v-rec" data-needs="rec"><i class="ic red"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.2"/></svg></i><span class="mt"><b>הקלטה ואחסון</b><small data-mirror="recNowTxt">—</small></span></button>
+        <button type="button" class="mi" data-open="v-views" data-needs="views"><i class="ic"><svg viewBox="0 0 24 24"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h2l1.5-2h6l1.5 2h2A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.5"/></svg></i><span class="mt"><b>תצוגות מצלמה</b><small>רוורס, איתות וחיישני חניה</small></span></button>
+        <button type="button" class="mi" data-open="v-auto"><i class="ic"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></i><span class="mt"><b>אוטומציות</b><small>כשקורה משהו ברכב</small></span></button>
+      </div>
+      <h3 class="glabel">חיבור</h3>
+      <div class="group list-menu">
+        <button type="button" class="mi" data-open="v-remote"><i class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg></i><span class="mt"><b>גישה מרחוק</b><small data-mirror="rState">—</small></span></button>
+        <button type="button" class="mi" data-open="v-parked"><i class="ic"><svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></i><span class="mt"><b>כשהרכב כבוי</b><small data-mirror="pHoldNow">ער בחניה ורשת</small></span></button>
+        <button type="button" class="mi" data-open="v-tg" data-needs="tg"><i class="ic"><svg viewBox="0 0 24 24"><path d="m21 4-18 7 6.5 2.2L12 20l3.2-4.6L20 19z"/><path d="m9.5 13.2 6-5"/></svg></i><span class="mt"><b>התראות טלגרם</b><small>מה נשלח ומתי</small></span></button>
+      </div>
+      <h3 class="glabel">אבטחה</h3>
+      <div class="group list-menu">
+        <button type="button" class="mi" data-open="v-devices"><i class="ic"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg></i><span class="mt"><b>מכשירים מחוברים</b><small>ניתוק ואישור ביומטרי</small></span></button>
+        <button type="button" class="mi" data-open="v-activity"><i class="ic"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></i><span class="mt"><b>יומן פעילות</b><small>מה קרה ומאיפה</small></span></button>
+      </div>
+      <h3 class="glabel">מערכת</h3>
+      <div class="group list-menu">
+        <button type="button" class="mi" data-open="v-ota"><i class="ic"><svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/></svg></i><span class="mt"><b>עדכונים</b><small data-mirror="otaNow">—</small></span></button>
+        <button type="button" class="mi" data-open="v-system"><i class="ic"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9zM9 1.5V4M15 1.5V4M9 20v2.5M15 20v2.5M1.5 9H4M1.5 15H4M20 9h2.5M20 15h2.5"/></svg></i><span class="mt"><b>מערכת ואבחון</b><small data-mirror="foot">רכיבים, יומן ועצירה</small></span></button>
+      </div>
+    </nav>
     </div>
 
-    <div id="tab-settings" hidden>
-    <div class="panel glass" id="rec" hidden>
-      <h2>הקלטה ואחסון</h2>
-      <p class="rec-now" id="recNow"><span class="rdot"></span><span id="recNowTxt">—</span></p>
-      <button class="primary" id="saveClip" type="button">שמירת קליפ</button>
-      <label class="row"><span>הקלטת קול מהתא</span><input type="checkbox" class="sw" id="mic"></label>
-
-      <h3 class="sub">איפה נשמר</h3>
-      <div class="store" id="stBox">
-        <div class="store-bar"><i id="stUsed"></i><i id="stOther"></i></div>
-        <p class="sec" id="stTxt">טוען…</p>
-        <p class="sec" id="stWait" hidden></p>
+    <section class="view" id="v-rec" hidden>
+      <div class="view-head"><button type="button" class="back" data-back aria-label="חזרה"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button><h2>הקלטה ואחסון</h2></div>
+      <div id="rec" hidden>
+      <div class="group">
+        <p class="rec-now" id="recNow"><span class="rdot"></span><span id="recNowTxt">—</span></p>
+        <button class="primary" id="saveClip" type="button">שמירת קליפ</button>
+        <label class="row"><span>הקלטת קול מהתא</span><input type="checkbox" class="sw" id="mic"></label>
       </div>
-
-      <h3 class="sub">איכות</h3>
-      <div class="seg" id="qPreset">
-        <button type="button" data-fps="10" data-mbps="3" aria-pressed="false">חסכונית</button>
-        <button type="button" data-fps="15" data-mbps="5" aria-pressed="false">רגילה</button>
-        <button type="button" data-fps="20" data-mbps="8" aria-pressed="false">גבוהה</button>
-        <button type="button" data-fps="25" data-mbps="12" aria-pressed="false">מקסימלית</button>
-      </div>
-      <p class="sec" id="qInfo" style="margin-top:6px">—</p>
-
-      <h3 class="sub">אורך כל קובץ</h3>
-      <div class="seg" id="qSeg">
-        <button type="button" data-s="60" aria-pressed="false">דקה</button>
-        <button type="button" data-s="120" aria-pressed="false">2 דק׳</button>
-        <button type="button" data-s="180" aria-pressed="false">3 דק׳</button>
-        <button type="button" data-s="300" aria-pressed="false">5 דק׳</button>
-      </div>
-
-      <h3 class="sub">כמה מקום להקלטות נסיעה</h3>
-      <div class="seg" id="stMax">
-        <button type="button" data-g="0" aria-pressed="false">עד שמתמלא</button>
-        <button type="button" data-g="16" aria-pressed="false">16GB</button>
-        <button type="button" data-g="32" aria-pressed="false">32GB</button>
-        <button type="button" data-g="64" aria-pressed="false">64GB</button>
-      </div>
-
-      <h3 class="sub">כמה זמן לשמור</h3>
-      <div class="seg" id="stDays">
-        <button type="button" data-d="0" aria-pressed="false">ללא הגבלה</button>
-        <button type="button" data-d="3" aria-pressed="false">3 ימים</button>
-        <button type="button" data-d="7" aria-pressed="false">שבוע</button>
-        <button type="button" data-d="30" aria-pressed="false">חודש</button>
-      </div>
-      <label class="row"><span>לא למחוק קליפים שמורים ואירועי חניה</span><input type="checkbox" class="sw" id="stProtect"></label>
-      <p class="foot" style="text-align:right">4 מצלמות ברשת 2560×1920 · H.265. כשהכרטיס מתמלא נמחקים הקבצים הישנים ביותר וההקלטה ממשיכה עליהם, כמו מצלמת דרך רגילה. כשהמתג למעלה דולק, קליפים שמורים ואירועי חניה נשמרים ונמחקות רק הקלטות נסיעה. אירועי חניה נשמרים קודם בזיכרון הפנימי, כי BYD מנתקת את הכרטיס כשהרכב כבוי, ועוברים לכרטיס בנסיעה הבאה.</p>
-    </div>
-
-    <div class="panel glass" id="remoteCard">
-      <h2>גישה מרחוק</h2>
-      <p class="sec" id="rState">—</p>
-      <p class="sec" id="rMsg" role="status" hidden></p>
-      <label class="row"><span>להתחבר לרכב מכל מקום</span><input type="checkbox" class="sw" id="rOn"></label>
-      <div class="seg" id="rProv" style="margin:8px 0">
-        <button type="button" data-p="cloudflare" aria-pressed="false">Cloudflare Tunnel</button>
-        <button type="button" data-p="zrok" aria-pressed="true">zrok</button>
-      </div>
-      <div class="tip" id="rUrlBox" hidden><a id="rUrl" dir="ltr" href="#" target="_blank" rel="noopener noreferrer"></a><button class="btn" id="rCopy" type="button">העתקה</button></div>
-      <details class="adv" id="rSetup"><summary>חשבון zrok (פעם אחת)</summary>
-        <p class="foot">1. פותחים חשבון חינמי ב-myzrok.io · 2. מעתיקים משם את ה-Account Token · 3. מדביקים כאן. הרכב יקבל כתובת קבועה שלא משתנה.</p>
-        <input class="txt" id="rToken" type="password" placeholder="Account Token של zrok" autocomplete="off">
-        <div class="grid2"><button class="btn" id="rTokSave" type="button">שמירה</button><button class="btn" id="rTokClear" type="button">ניתוק החשבון</button></div>
-      </details>
-      <div id="rCf" hidden>
-        <div class="seg" id="rCfMode" style="margin:8px 0">
-          <button type="button" data-m="named" aria-pressed="true">כתובת קבועה</button>
-          <button type="button" data-m="quick" aria-pressed="false">ניסיון מהיר</button>
+      <h3 class="glabel">איפה נשמר</h3>
+      <div class="group">
+        <div class="store" id="stBox">
+          <div class="store-bar"><i id="stUsed"></i><i id="stOther"></i></div>
+          <p class="sec" id="stTxt">טוען…</p>
+          <p class="sec" id="stWait" hidden></p>
         </div>
-        <details class="adv" id="rCfSetup" open><summary>Cloudflare Tunnel</summary>
-          <div id="rCfNamed">
-            <p class="foot">ב-Cloudflare Zero Trust יוצרים Tunnel, מפנים את שם המארח אל http://127.0.0.1:8081, ומדביקים כאן את הטוקן ואת הכתובת הציבורית.</p>
-            <input class="txt" id="rCfToken" type="password" placeholder="Tunnel Token" autocomplete="off">
-            <input class="txt" id="rCfUrl" type="url" placeholder="https://car.example.com" autocomplete="off" dir="ltr">
-            <div class="grid2"><button class="btn" id="rCfSave" type="button">שמירה</button><button class="btn" id="rCfClear" type="button">ניתוק Cloudflare</button></div>
+      </div>
+      <h3 class="glabel">איכות ואורך קובץ</h3>
+      <div class="group">
+        <div class="seg" id="qPreset">
+          <button type="button" data-fps="10" data-mbps="3" aria-pressed="false">חסכונית</button>
+          <button type="button" data-fps="15" data-mbps="5" aria-pressed="false">רגילה</button>
+          <button type="button" data-fps="20" data-mbps="8" aria-pressed="false">גבוהה</button>
+          <button type="button" data-fps="25" data-mbps="12" aria-pressed="false">מקסימלית</button>
+        </div>
+        <p class="sec" id="qInfo" style="margin:8px 0 12px">—</p>
+        <div class="seg" id="qSeg">
+          <button type="button" data-s="60" aria-pressed="false">דקה</button>
+          <button type="button" data-s="120" aria-pressed="false">2 דק׳</button>
+          <button type="button" data-s="180" aria-pressed="false">3 דק׳</button>
+          <button type="button" data-s="300" aria-pressed="false">5 דק׳</button>
+        </div>
+      </div>
+      <h3 class="glabel">כמה לשמור</h3>
+      <div class="group">
+        <span class="lbl">מקום להקלטות נסיעה</span>
+        <div class="seg" id="stMax">
+          <button type="button" data-g="0" aria-pressed="false">עד שמתמלא</button>
+          <button type="button" data-g="16" aria-pressed="false">16GB</button>
+          <button type="button" data-g="32" aria-pressed="false">32GB</button>
+          <button type="button" data-g="64" aria-pressed="false">64GB</button>
+        </div>
+        <span class="lbl" style="margin-top:12px">כמה זמן</span>
+        <div class="seg" id="stDays">
+          <button type="button" data-d="0" aria-pressed="false">ללא הגבלה</button>
+          <button type="button" data-d="3" aria-pressed="false">3 ימים</button>
+          <button type="button" data-d="7" aria-pressed="false">שבוע</button>
+          <button type="button" data-d="30" aria-pressed="false">חודש</button>
+        </div>
+        <label class="row" style="margin-top:8px"><span>לא למחוק קליפים שמורים ואירועי חניה</span><input type="checkbox" class="sw" id="stProtect"></label>
+      </div>
+      <p class="foot">4 מצלמות ברשת 2560×1920 · H.265. כשהכרטיס מתמלא נמחקים הקבצים הישנים ביותר וההקלטה ממשיכה עליהם, כמו מצלמת דרך רגילה. כשהמתג דולק, קליפים שמורים ואירועי חניה נשמרים ונמחקות רק הקלטות נסיעה. אירועי חניה נשמרים קודם בזיכרון הפנימי, כי BYD מנתקת את הכרטיס כשהרכב כבוי, ועוברים לכרטיס בנסיעה הבאה.</p>
+      </div>
+    </section>
+
+    <section class="view" id="v-views" hidden>
+      <div class="view-head"><button type="button" class="back" data-back aria-label="חזרה"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button><h2>תצוגות מצלמה</h2></div>
+      <div id="views" hidden>
+      <p class="sec lead">תמונה מלאה, בלי חיתוך, במקום התצוגה של BYD</p>
+      <div class="group">
+        <label class="row first"><span>ברוורס (R)</span><input type="checkbox" class="sw" data-v="reverse"></label>
+        <label class="row"><span>קווי הנחיה כמו של BYD</span><input type="checkbox" class="sw" data-v="guides"></label>
+        <label class="row"><span>כשחיישן חניה מזהה מכשול</span><input type="checkbox" class="sw" data-v="sensors"></label>
+        <div class="row col"><span>באיתות ימינה או שמאלה</span>
+          <div class="seg" id="signal">
+            <button type="button" data-s="side">מצלמת הצד</button>
+            <button type="button" data-s="rear">אחורית</button>
+            <button type="button" data-s="off">כבוי</button>
           </div>
-          <p class="foot" id="rCfQuickHint" hidden>בלי חשבון: הרכב מקבל כתובת זמנית של trycloudflare.com. מתאים לבדיקה; הכתובת מתחלפת בכל חיבור.</p>
+        </div>
+      </div>
+      </div>
+    </section>
+
+    <section class="view" id="v-auto" hidden>
+      <div class="view-head"><button type="button" class="back" data-back aria-label="חזרה"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button><h2>אוטומציות</h2></div>
+      <div id="autoCard">
+      <p class="sec lead">כשקורה משהו ברכב, Shomer עושה משהו בשבילך.</p>
+      <div class="group">
+        <ul class="list" id="ruleList"><li class="muted">אין עדיין כללים</li></ul>
+      </div>
+      <h3 class="glabel">הוספה מהירה</h3>
+      <div class="group">
+        <div class="chips" id="presets"></div>
+      </div>
+      <div class="group">
+        <details class="adv"><summary>כלל משלך</summary>
+          <div class="row"><span>כאשר</span><select id="rWhen"></select></div>
+          <div class="row" id="rValRow" hidden><span>מהירות (קמ״ש)</span><input class="txt small" id="rVal" inputmode="numeric" value="120"></div>
+          <div class="row"><span>לעשות</span><select id="rDo"></select></div>
+          <div class="row" id="rArgRow" hidden><span id="rArgLbl">ערך</span><input class="txt small" id="rArg"></div>
+          <div class="row"><span>רק בין השעות</span><span><input class="txt tiny" id="rFrom" inputmode="numeric" placeholder="—"> עד <input class="txt tiny" id="rTo" inputmode="numeric" placeholder="—"></span></div>
+          <button class="primary" id="rAdd" type="button">הוספת הכלל</button>
+        </details>
+      </div>
+      </div>
+    </section>
+
+    <section class="view" id="v-remote" hidden>
+      <div class="view-head"><button type="button" class="back" data-back aria-label="חזרה"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button><h2>גישה מרחוק</h2></div>
+      <div id="remoteCard">
+      <div class="group">
+        <label class="row first"><span><b class="minor">להתחבר לרכב מכל מקום</b><small class="sec block" id="rState">—</small></span><input type="checkbox" class="sw" id="rOn"></label>
+        <p class="sec" id="rMsg" role="status" hidden></p>
+        <div class="tip" id="rUrlBox" hidden><a id="rUrl" dir="ltr" href="#" target="_blank" rel="noopener noreferrer"></a><button class="btn" id="rCopy" type="button">העתקה</button></div>
+      </div>
+      <h3 class="glabel">ספק המנהרה</h3>
+      <div class="group">
+        <div class="seg" id="rProv">
+          <button type="button" data-p="zrok" aria-pressed="true">zrok</button>
+          <button type="button" data-p="cloudflare" aria-pressed="false">Cloudflare Tunnel</button>
+        </div>
+        <details class="adv" id="rSetup"><summary>חשבון zrok (פעם אחת)</summary>
+          <p class="sec">1. פותחים חשבון חינמי ב-myzrok.io · 2. מעתיקים משם את ה-Account Token · 3. מדביקים כאן. הרכב יקבל כתובת קבועה שלא משתנה.</p>
+          <input class="txt" id="rToken" type="password" placeholder="Account Token של zrok" autocomplete="off">
+          <div class="grid2"><button class="btn" id="rTokSave" type="button">שמירה</button><button class="btn" id="rTokClear" type="button">ניתוק החשבון</button></div>
+        </details>
+        <div id="rCf" hidden>
+          <div class="seg" id="rCfMode" style="margin-top:10px">
+            <button type="button" data-m="named" aria-pressed="true">כתובת קבועה</button>
+            <button type="button" data-m="quick" aria-pressed="false">ניסיון מהיר</button>
+          </div>
+          <details class="adv" id="rCfSetup" open><summary>הגדרת Cloudflare Tunnel</summary>
+            <div id="rCfNamed">
+              <p class="sec">ב-Cloudflare Zero Trust יוצרים Tunnel, מפנים את שם המארח אל http://127.0.0.1:8081, ומדביקים כאן את הטוקן ואת הכתובת הציבורית.</p>
+              <input class="txt" id="rCfToken" type="password" placeholder="Tunnel Token" autocomplete="off">
+              <input class="txt" id="rCfUrl" type="url" placeholder="https://car.example.com" autocomplete="off" dir="ltr">
+              <div class="grid2"><button class="btn" id="rCfSave" type="button">שמירה</button><button class="btn" id="rCfClear" type="button">ניתוק Cloudflare</button></div>
+            </div>
+            <p class="sec" id="rCfQuickHint" hidden>בלי חשבון: הרכב מקבל כתובת זמנית של trycloudflare.com. מתאים לבדיקה; הכתובת מתחלפת בכל חיבור.</p>
+          </details>
+        </div>
+        <details class="adv"><summary>ריליי עצמאי (אופציונלי)</summary>
+          <p class="sec">אם יש לכם שרת משלכם: מריצים את relay/ ומעתיקים לרכב את state/relay.properties ו-state/device.token. zrok ממשיך לעבוד; הריליי נדלק רק כשיש קבצים. כניסה מבחוץ עדיין דורשת קוד + טלגרם.</p>
         </details>
       </div>
       <p class="foot" id="rFoot">מוצפן (HTTPS), בלי פורט פתוח ברכב. כניסה מבחוץ: הקוד שלך + קוד חד-פעמי שנשלח לטלגרם. כל כניסה מדווחת. לכיבוי מיידי: /remote_off בטלגרם.</p>
-      <h3 style="margin-top:12px">כשהרכב כבוי</h3>
-      <label class="row"><span>Shomer נשאר ער (Sentry, קרבה, טלגרם, גישה מרחוק)</span><input type="checkbox" class="sw" id="pHold"></label>
-      <p class="sec" id="pHoldNow">—</p>
-      <p class="foot">כמו OverDrive: מחשב הרכב נשאר ער עם מסך כבוי. נעצר לבד כשהסוללה הגדולה יורדת לסף של Sentry או כשה-12V נמוך מדי.</p>
-      <h3 style="margin-top:12px">המסייע הקולי של BYD</h3>
-      <label class="row"><span>המסייע הקולי של BYD</span><input type="checkbox" class="sw" id="vrOn"></label>
-      <p class="sec" id="vrNow">כיבוי מפנה ליבת מעבד שלמה ל־CarPlay · הפיך בכל רגע</p>
-      <h3 style="margin-top:12px">רשת בחניה</h3>
-      <label class="row"><span>לשמור על Wi-Fi כשהרכב חונה</span><input type="checkbox" class="sw" id="pWifi"></label>
-      <label class="row"><span>לשמור על נתונים סלולריים (רק אם כבר דלוקים)</span><input type="checkbox" class="sw" id="pCell"></label>
-      <p class="sec" id="pNow">—</p>
+      </div>
+    </section>
+
+    <section class="view" id="v-parked" hidden>
+      <div class="view-head"><button type="button" class="back" data-back aria-label="חזרה"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button><h2>כשהרכב כבוי</h2></div>
+      <div class="group">
+        <label class="row first"><span>Shomer נשאר ער (Sentry, קרבה, טלגרם, גישה מרחוק)</span><input type="checkbox" class="sw" id="pHold"></label>
+        <p class="sec" id="pHoldNow">—</p>
+        <p class="sec">כמו OverDrive: מחשב הרכב נשאר ער עם מסך כבוי. נעצר לבד כשהסוללה הגדולה יורדת לסף של Sentry או כשה-12V נמוך מדי.</p>
+      </div>
+      <h3 class="glabel">רשת בחניה</h3>
+      <div class="group">
+        <label class="row first"><span>לשמור על Wi-Fi כשהרכב חונה</span><input type="checkbox" class="sw" id="pWifi"></label>
+        <label class="row"><span>לשמור על נתונים סלולריים (רק אם כבר דלוקים)</span><input type="checkbox" class="sw" id="pCell"></label>
+        <p class="sec" id="pNow">—</p>
+      </div>
       <p class="foot">הבדיקה פעם בדקה, ורק בחניה. אם נקודת הגישה של הרכב פעילה — לא נוגעים ב-Wi-Fi. נתונים סלולריים לא נדלקים מאפס.</p>
-      <details class="adv"><summary>ריליי עצמאי (אופציונלי)</summary>
-        <p class="foot">אם יש לכם שרת משלכם: מריצים את relay/ ומעתיקים לרכב את state/relay.properties ו-state/device.token. zrok ממשיך לעבוד; הריליי נדלק רק כשיש קבצים. כניסה מבחוץ עדיין דורשת קוד + טלגרם.</p>
-      </details>
-    </div>
+    </section>
 
-    <div class="panel glass" id="otaCard">
-      <h2>עדכון מרחוק (OTA)</h2>
-      <p class="sec" id="otaNow">גרסה נוכחית —</p>
-      <p class="sec" id="otaLatest">גרסה זמינה —</p>
-      <progress id="otaProgress" max="100" value="0"></progress>
-      <p class="sec" id="otaStatus" role="status">מוכן לבדיקה</p>
-      <div class="btns">
-        <button class="primary" type="button" id="otaCheck">בדוק עדכון</button>
-        <button class="btn" type="button" id="otaInstall">התקן עדכון</button>
-      </div>
-      <details class="adv" id="otaSetup">
-        <summary>אסימון GitHub (אופציונלי)</summary>
-        <p class="foot">אם המאגר פרטי, הדביקו טוקן לקריאה בלבד. הטוקן לא מוצג שוב ולא נשלח ביומן. העלאת APK ידנית ממשיכה לעבוד בלי טוקן.</p>
-        <input class="txt" id="otaToken" type="password" placeholder="ghp_…" autocomplete="off" dir="ltr">
-        <div class="grid2"><button class="btn" id="otaTokSave" type="button">שמירה</button><button class="btn" id="otaTokClear" type="button">מחיקת האסימון</button></div>
-        <p class="sec" id="otaTokState">אין אסימון שמור</p>
-      </details>
-      <h3 style="margin-top:12px">העלאת APK מהטלפון</h3>
-      <p class="sec">בחרו קובץ APK חתום של Shomer. הקובץ נשמר ברכב, נבדק, ומותקן מיד — גם בלי טוקן GitHub.</p>
-      <input type="file" id="otaApkFile" aria-label="קובץ APK להתקנה" accept=".apk,application/vnd.android.package-archive">
-      <progress id="otaApkProgress" max="100" value="0" hidden></progress>
-      <p class="sec" id="otaApkStatus" role="status"></p>
-      <button class="btn" type="button" id="otaApkUpload">העלאה והתקנה</button>
-    </div>
-
-    <details class="panel glass" id="updateCard">
-      <summary>עדכון Shomer · העלאת קובץ · <b dir="ltr">0.25.8</b></summary>
-      <p class="sec">בחרו קובץ APK שחולץ מההורדה של GitHub. השאירו את הדף פתוח. לבדיקת החתימה והמשך ההתקנה לחצו על ״התקנת קובץ שהועלה מהטלפון״ במסך הרכב. בלי טוקן GitHub.</p>
-      <input type="file" id="apkFile" aria-label="קובץ עדכון" accept=".apk,application/vnd.android.package-archive">
-      <progress id="apkProgress" max="100" value="0" hidden></progress>
-      <p class="sec" id="apkStatus" role="status"></p>
-      <div class="btns"><button class="btn" type="button" id="apkUpload">העברה לרכב</button>
-      <button type="button" class="btn" id="apkCancel" hidden>ביטול</button></div>
-    </details>
-
-    <div class="panel glass" id="devicesCard">
-      <h2>מכשירים מחוברים</h2>
-      <p class="sec">טלפונים ודפדפנים שנשארו מחוברים אחרי עדכון, הפעלה מחדש או כיבוי הרכב.</p>
-      <ul class="list" id="devList"><li class="muted">טוען…</li></ul>
-      <button class="btn" id="devAll" type="button" style="width:100%;margin-top:8px">נתק את כל המכשירים</button>
-      <h3 style="margin-top:12px">אישור ביומטרי</h3>
-      <label class="row"><span>Face ID / טביעת אצבע לפני פתיחה ותא מטען</span><input type="checkbox" class="sw" id="bioOn"></label>
-      <p class="sec" id="bioHint">—</p>
-      <button class="btn" id="bioReg" type="button" style="width:100%">רישום המכשיר הזה</button>
-    </div>
-
-    <div class="panel glass" id="tg" hidden>
-      <h2>התראות לטלגרם</h2>
-      <div id="tgSetup">
-        <p class="sec">1. בטלגרם, פתחו את <b>@BotFather</b>, שלחו <span class="num">/newbot</span> ובחרו שם.<br>2. העתיקו לכאן את הטוקן שהוא נותן.</p>
-        <input id="tgToken" class="txt" placeholder="123456789:AA…" autocomplete="off" spellcheck="false">
-        <button class="primary" id="tgSave" type="button">חיבור</button>
-      </div>
-      <div id="tgLink" hidden>
-        <p class="tip">שלחו לבוט שלכם בטלגרם את ההודעה:<br><b class="num" id="tgPairCode"></b></p>
-      </div>
-      <div id="tgDone" hidden>
-        <p class="sec">מקושר ✅ התראות על תנועה ליד הרכב יגיעו לטלגרם, עם תמונה.</p>
-        <div class="btns"><button class="btn" id="tgTest" type="button">שליחת בדיקה</button><button class="btn" id="tgUnlink" type="button">ניתוק</button></div>
+    <section class="view" id="v-tg" hidden>
+      <div class="view-head"><button type="button" class="back" data-back aria-label="חזרה"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button><h2>התראות טלגרם</h2></div>
+      <div id="tg" hidden>
+      <div class="group">
+        <div id="tgSetup">
+          <p class="sec">1. בטלגרם, פתחו את <b>@BotFather</b>, שלחו <span class="num">/newbot</span> ובחרו שם.<br>2. העתיקו לכאן את הטוקן שהוא נותן.</p>
+          <input id="tgToken" class="txt" placeholder="123456789:AA…" autocomplete="off" spellcheck="false">
+          <button class="primary" id="tgSave" type="button">חיבור</button>
+        </div>
+        <div id="tgLink" hidden>
+          <p class="tip">שלחו לבוט שלכם בטלגרם את ההודעה:<br><b class="num" id="tgPairCode"></b></p>
+        </div>
+        <div id="tgDone" hidden>
+          <p class="sec">מקושר ✅ התראות על תנועה ליד הרכב יגיעו לטלגרם, עם תמונה.</p>
+          <div class="btns"><button class="btn" id="tgTest" type="button">שליחת בדיקה</button><button class="btn" id="tgUnlink" type="button">ניתוק</button></div>
+        </div>
       </div>
       <div id="tgAlerts">
-        <h3 style="margin-top:12px">רמת התראות</h3>
-        <p class="sec" id="tgAlertHint">ברירת מחדל: התקרבות + קריטי. עוברי אורח כבוי.</p>
-        <div class="seg" id="tgAlertPreset">
-          <button type="button" data-p="critical" aria-pressed="false">קריטי בלבד</button>
-          <button type="button" data-p="alert" aria-pressed="true">חשוב וקריטי (מומלץ)</button>
-          <button type="button" data-p="all" aria-pressed="false">הכל</button>
+        <h3 class="glabel">רמת התראות</h3>
+        <div class="group">
+          <p class="sec" id="tgAlertHint">ברירת מחדל: התקרבות + קריטי. עוברי אורח כבוי.</p>
+          <div class="seg" id="tgAlertPreset">
+            <button type="button" data-p="critical" aria-pressed="false">קריטי בלבד</button>
+            <button type="button" data-p="alert" aria-pressed="true">חשוב וקריטי (מומלץ)</button>
+            <button type="button" data-p="all" aria-pressed="false">הכל</button>
+          </div>
+          <label class="row" style="margin-top:8px"><span>כללי / עוברי אורח</span><input type="checkbox" class="sw" id="tgNotice"></label>
+          <label class="row"><span>התקרבות / חשוד</span><input type="checkbox" class="sw" id="tgAlert" checked></label>
+          <label class="row"><span>קריטי / פגיעה</span><input type="checkbox" class="sw" id="tgCritical" checked></label>
         </div>
-        <label class="row"><span>כללי / עוברי אורח</span><input type="checkbox" class="sw" id="tgNotice"></label>
-        <label class="row"><span>התקרבות / חשוד</span><input type="checkbox" class="sw" id="tgAlert" checked></label>
-        <label class="row"><span>קריטי / פגיעה</span><input type="checkbox" class="sw" id="tgCritical" checked></label>
         <p class="foot">אפשר גם מטלגרם: /alerts או /alerts critical|alert|all</p>
       </div>
-    </div>
-
-    <div class="panel glass" id="views" hidden>
-      <h2>תצוגות מצלמה</h2>
-      <p class="sec">תמונה מלאה, בלי חיתוך, במקום התצוגה של BYD</p>
-      <label class="row"><span>ברוורס (R)</span><input type="checkbox" class="sw" data-v="reverse"></label>
-      <label class="row"><span>קווי הנחיה כמו של BYD</span><input type="checkbox" class="sw" data-v="guides"></label>
-      <div class="row col"><span>באיתות ימינה או שמאלה</span>
-        <div class="seg" id="signal">
-          <button type="button" data-s="side">מצלמת הצד</button>
-          <button type="button" data-s="rear">אחורית</button>
-          <button type="button" data-s="off">כבוי</button>
-        </div>
       </div>
-      <label class="row"><span>כשחיישן חניה מזהה מכשול</span><input type="checkbox" class="sw" data-v="sensors"></label>
-    </div>
+    </section>
 
-    <div class="panel glass" id="autoCard">
-      <h2>אוטומציות</h2>
-      <p class="sec">כשקורה משהו ברכב, Shomer עושה משהו בשבילך.</p>
-      <ul class="list" id="ruleList"><li class="muted">אין עדיין כללים</li></ul>
-      <h3 style="margin-top:10px">הוספה מהירה</h3>
-      <div class="chips" id="presets"></div>
-      <details class="adv"><summary>כלל משלך</summary>
-        <div class="row"><span>כאשר</span><select id="rWhen"></select></div>
-        <div class="row" id="rValRow" hidden><span>מהירות (קמ״ש)</span><input class="txt small" id="rVal" inputmode="numeric" value="120"></div>
-        <div class="row"><span>לעשות</span><select id="rDo"></select></div>
-        <div class="row" id="rArgRow" hidden><span id="rArgLbl">ערך</span><input class="txt small" id="rArg"></div>
-        <div class="row"><span>רק בין השעות</span><span><input class="txt tiny" id="rFrom" inputmode="numeric" placeholder="—"> עד <input class="txt tiny" id="rTo" inputmode="numeric" placeholder="—"></span></div>
-        <button class="primary" id="rAdd" type="button">הוספת הכלל</button>
-      </details>
-    </div>
+    <section class="view" id="v-devices" hidden>
+      <div class="view-head"><button type="button" class="back" data-back aria-label="חזרה"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button><h2>מכשירים מחוברים</h2></div>
+      <div id="devicesCard">
+      <p class="sec lead">טלפונים ודפדפנים שנשארו מחוברים אחרי עדכון, הפעלה מחדש או כיבוי הרכב.</p>
+      <div class="group">
+        <ul class="list" id="devList"><li class="muted">טוען…</li></ul>
+        <button class="btn wide danger-t" id="devAll" type="button">ניתוק כל המכשירים</button>
+      </div>
+      <h3 class="glabel">אישור ביומטרי</h3>
+      <div class="group">
+        <label class="row first"><span>Face ID / טביעת אצבע לפני פתיחה ותא מטען</span><input type="checkbox" class="sw" id="bioOn"></label>
+        <p class="sec" id="bioHint">—</p>
+        <button class="btn wide" id="bioReg" type="button">רישום המכשיר הזה</button>
+      </div>
+      </div>
+    </section>
 
-    <div class="panel glass">
-      <h3>רכיבים</h3>
-      <ul class="list" id="modules"></ul>
-    </div>
-
-    <div class="panel glass" id="actCard">
-      <h2>יומן פעילות</h2>
-      <p class="sec">נעילה, פתיחה, קרבה ושליטה — מה קרה ומאיפה.</p>
+    <section class="view" id="v-activity" hidden>
+      <div class="view-head"><button type="button" class="back" data-back aria-label="חזרה"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button><h2>יומן פעילות</h2></div>
+      <div id="actCard">
+      <p class="sec lead">נעילה, פתיחה, קרבה ושליטה — מה קרה ומאיפה.</p>
       <div class="chips" id="actFilter">
         <button class="chip" type="button" data-f="all" aria-pressed="true">הכול</button>
         <button class="chip" type="button" data-f="lock" aria-pressed="false">נעילה ופתיחה</button>
         <button class="chip" type="button" data-f="near" aria-pressed="false">קרבה</button>
         <button class="chip" type="button" data-f="control" aria-pressed="false">שליטה</button>
       </div>
-      <ul class="list" id="actList"><li class="muted">אין עדיין רשומות</li></ul>
-      <button class="ghost" id="actClear" type="button" style="width:100%;margin-top:8px">ניקוי היומן</button>
-    </div>
+      <div class="group" style="margin-top:12px">
+        <ul class="list" id="actList"><li class="muted">אין עדיין רשומות</li></ul>
+      </div>
+      <button class="ghost" id="actClear" type="button" style="width:100%">ניקוי היומן</button>
+      </div>
+    </section>
 
-    <details class="panel glass adv" id="logsBox"><summary>יומן מערכת (לאבחון תקלות)</summary>
-      <pre id="logs" class="logs">טוען…</pre>
-    </details>
+    <section class="view" id="v-ota" hidden>
+      <div class="view-head"><button type="button" class="back" data-back aria-label="חזרה"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button><h2>עדכונים</h2></div>
+      <div id="otaCard">
+      <div class="group">
+        <p class="sec" id="otaNow">גרסה נוכחית —</p>
+        <p class="sec" id="otaLatest">גרסה זמינה —</p>
+        <progress id="otaProgress" max="100" value="0"></progress>
+        <p class="sec" id="otaStatus" role="status">מוכן לבדיקה</p>
+        <div class="btns">
+          <button class="primary" type="button" id="otaCheck">בדיקת עדכון</button>
+          <button class="btn" type="button" id="otaInstall">התקנת עדכון</button>
+        </div>
+      </div>
+      <h3 class="glabel">התקנה מקובץ</h3>
+      <div class="group">
+        <p class="sec">בחרו קובץ APK חתום של Shomer. הקובץ נשמר ברכב, נבדק, ומותקן מיד — גם בלי טוקן GitHub.</p>
+        <input type="file" id="otaApkFile" aria-label="קובץ APK להתקנה" accept=".apk,application/vnd.android.package-archive">
+        <progress id="otaApkProgress" max="100" value="0" hidden></progress>
+        <p class="sec" id="otaApkStatus" role="status"></p>
+        <button class="btn wide" type="button" id="otaApkUpload">העלאה והתקנה</button>
+      </div>
+      <div class="group">
+        <details class="adv" id="otaSetup">
+          <summary>אסימון GitHub (אופציונלי)</summary>
+          <p class="sec">אם המאגר פרטי, הדביקו טוקן לקריאה בלבד. הטוקן לא מוצג שוב ולא נשלח ביומן. העלאת APK ידנית ממשיכה לעבוד בלי טוקן.</p>
+          <input class="txt" id="otaToken" type="password" placeholder="ghp_…" autocomplete="off" dir="ltr">
+          <div class="grid2"><button class="btn" id="otaTokSave" type="button">שמירה</button><button class="btn" id="otaTokClear" type="button">מחיקת האסימון</button></div>
+          <p class="sec" id="otaTokState">אין אסימון שמור</p>
+        </details>
+        <details class="adv" id="updateCard">
+          <summary>העברת קובץ לרכב עם אישור במסך</summary>
+          <p class="sec">בחרו קובץ APK שחולץ מההורדה של GitHub. השאירו את הדף פתוח. לבדיקת החתימה והמשך ההתקנה לחצו על ״התקנת קובץ שהועלה מהטלפון״ במסך הרכב.</p>
+          <input type="file" id="apkFile" aria-label="קובץ עדכון" accept=".apk,application/vnd.android.package-archive">
+          <progress id="apkProgress" max="100" value="0" hidden></progress>
+          <p class="sec" id="apkStatus" role="status"></p>
+          <div class="btns"><button class="btn" type="button" id="apkUpload">העברה לרכב</button>
+          <button type="button" class="btn" id="apkCancel" hidden>ביטול</button></div>
+        </details>
+      </div>
+      </div>
+    </section>
 
-    <button class="danger" id="stop" type="button">עצירה מיידית</button>
-    <p class="foot" id="foot"></p>
+    <section class="view" id="v-system" hidden>
+      <div class="view-head"><button type="button" class="back" data-back aria-label="חזרה"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button><h2>מערכת ואבחון</h2></div>
+      <div class="group">
+        <label class="row first"><span>המסייע הקולי של BYD</span><input type="checkbox" class="sw" id="vrOn"></label>
+        <p class="sec" id="vrNow">כיבוי מפנה ליבת מעבד שלמה ל־CarPlay · הפיך בכל רגע</p>
+      </div>
+      <h3 class="glabel">רכיבים</h3>
+      <div class="group">
+        <ul class="list" id="modules"></ul>
+      </div>
+      <div class="group">
+        <details class="adv" id="logsBox"><summary>יומן מערכת (לאבחון תקלות)</summary>
+          <pre id="logs" class="logs">טוען…</pre>
+        </details>
+      </div>
+      <button class="danger" id="stop" type="button">עצירה מיידית של Shomer</button>
+      <p class="foot" id="foot"></p>
+    </section>
     </div>
   </section>
 </main>

@@ -78,8 +78,8 @@ test("proximity poll does not rebuild a focused select or an unchanged phone lis
   const html = readFileSync(new URL("../app/src/main/assets/web/index.html", import.meta.url), "utf8");
   assert.match(html, /id="aChart"/);
   assert.match(html, /id="aPhones"/);
-  assert.match(html, /קבע קרוב/);
-  assert.match(html, /קבע רחוק/);
+  assert.match(html, /קבע כאן: קרוב/);
+  assert.match(html, /קבע כאן: רחוק/);
   assert.match(html, /חבר עכשיו/);
   assert.match(app, /document\.activeElement === sel/);
   assert.match(app, /shouldRebuildList/);
@@ -230,7 +230,7 @@ test("proximity card manages saved phones and does not treat Bluetooth-off as un
   assert.match(html, /הוסף טלפון מצומד/);
   assert.match(html, /הבלוטות׳ של הרכב כבוי כרגע/);
   assert.match(html, /הדלק בלוטות׳/);
-  assert.match(html, /שמור בלוטות׳ דולק בחניה/);
+  assert.match(html, /להשאיר בלוטות׳ דולק בחניה/);
   assert.match(html, /יומן פתיחה ונעילה \(טלפון ושלט\)/);
   assert.match(html, /id="aSaved"/);
   assert.match(html, /id="aAddSel"/);

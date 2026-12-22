@@ -191,6 +191,11 @@ class WebModule : Module {
                 else Response.error(401, "קוד שגוי")
             }
 
+            // The car app opens the full dashboard on the head unit without a PIN.
+            r.path == "/api/session/screen" && r.method == "POST" ->
+                if (!auth.isAppCall(r)) Response.error(403, "רק מהמסך ברכב")
+                else Response.json(JSONObject().put("ok", true).put("id", auth.screenSession()).toString())
+
             // Setting the PIN is only possible from the app in the car.
             r.path == "/api/pin" && r.method == "POST" ->
                 if (!auth.isAppCall(r)) Response.error(403, "אפשר לקבוע קוד רק מהמסך ברכב")
@@ -827,7 +832,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.26.7"
+        const val VERSION = "0.27.0"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

@@ -251,7 +251,7 @@ async function checkProx() {
   } catch (e) {}
 }
 checkProx(); setInterval(checkProx, 60000);
-$('proxGo').onclick = () => { const b = $('accessBox'); if (b) { b.open = true; b.scrollIntoView({behavior: 'smooth', block: 'start'}); } };
+$('proxGo').onclick = () => window.shomerNav && window.shomerNav.open('v-access');
 $('mic').addEventListener('change', async e => { if (!painting) { await api('/api/recorder/audio', {on: e.target.checked}); poll(); } });
 document.querySelectorAll('[data-v]').forEach(el => el.addEventListener('change', async () => {
   if (painting) return;
@@ -556,7 +556,7 @@ function paintQuickLive(passed) {
 window.paintQuickLive = paintQuickLive;
 function paintSeats(j) {
   const map = {seat_heat_driver: j.heatDriver, seat_heat_passenger: j.heatPassenger, seat_vent_driver: j.ventDriver, seat_vent_passenger: j.ventPassenger};
-  document.querySelectorAll('#car [data-seat]').forEach(seg => {
+  document.querySelectorAll('#app [data-seat]').forEach(seg => {
     const v = map[seg.dataset.seat];
     seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(v != null && +b.dataset.v === v)));
   });
@@ -657,7 +657,7 @@ if ($('tSlider')) $('tSlider').oninput = () => {
   clearTimeout(tT);
   tT = setTimeout(() => issue('ac_temp', temp), 700);
 };
-document.querySelectorAll('#car [data-seat]').forEach(seg => seg.querySelectorAll('button').forEach(b => b.onclick = async () => {
+document.querySelectorAll('#app [data-seat]').forEach(seg => seg.querySelectorAll('button').forEach(b => b.onclick = async () => {
   const buttons = seg.querySelectorAll('button');
   buttons.forEach(x => x.disabled = true);
   await issue(seg.dataset.seat, +b.dataset.v, b);
@@ -1837,4 +1837,70 @@ function paintOta(o) {
     };
     xhr.send(file);
   };
+}
+
+// ---------- navigation: category menus open focused screens with a back button ----------
+{
+const $ = id => document.getElementById(id);
+const wide = () => matchMedia('(min-width: 900px)').matches;
+let current = null;
+function tabOf(view) { return view.closest('.tabview'); }
+function close(push) {
+  if (!current) return;
+  const v = $(current), t = tabOf(v);
+  v.hidden = true; t.classList.remove('viewing');
+  if (current === 'v-access') $('accessBox').open = false;
+  document.querySelectorAll('[data-open="' + current + '"]').forEach(b => b.removeAttribute('aria-current'));
+  current = null;
+  if (push !== false) splitDefault();
+}
+function open(id, push) {
+  const v = $(id); if (!v) return;
+  if (current === id) return;
+  const prev = current; close(false);
+  const t = tabOf(v);
+  if (t.hidden) document.querySelector('#dock [data-tab="' + t.id.slice(4) + '"], #tabs [data-tab="' + t.id.slice(4) + '"]')?.click();
+  v.hidden = false; t.classList.add('viewing'); current = id;
+  document.querySelectorAll('[data-open="' + id + '"]').forEach(b => b.setAttribute('aria-current', 'true'));
+  if (id === 'v-access') $('accessBox').open = true;
+  if (id === 'v-climate') window.refreshClimate && window.refreshClimate();
+  if (push !== false && !(prev && wide() && t.classList.contains('split'))) history.pushState({view: id}, '');
+  else if (push !== false) history.replaceState({view: id}, '');
+  if (!(wide() && t.classList.contains('split'))) window.scrollTo(0, 0);
+}
+// On a wide screen the settings tab shows its menu and one open screen side by side.
+function splitDefault() {
+  const t = $('tab-settings');
+  if (!t.hidden && wide() && !current) open(!$('rec').hidden ? 'v-rec' : 'v-remote', false);
+}
+window.shomerNav = {open, close};
+document.addEventListener('click', e => {
+  const o = e.target.closest('[data-open]');
+  if (o) { open(o.dataset.open); return; }
+  const g = e.target.closest('[data-go]');
+  if (g) { document.querySelector('#dock [data-tab="' + g.dataset.go + '"]')?.click(); document.querySelector('#tabs [data-tab="' + g.dataset.go + '"]')?.click(); return; }
+  if (e.target.closest('[data-back]')) { if (history.state && history.state.view) history.back(); else close(); }
+});
+window.addEventListener('popstate', e => {
+  const id = e.state && e.state.view;
+  if (id) open(id, false); else close();
+});
+document.querySelectorAll('#tabs button, #dock button').forEach(b => b.addEventListener('click', () => {
+  if (current) { close(false); if (history.state && history.state.view) history.replaceState(null, ''); }
+  setTimeout(splitDefault, 0);
+}));
+addEventListener('resize', () => { if (!current) splitDefault(); });
+$('quickClip').addEventListener('click', () => $('saveClip').click());
+// Menu rows show a live one-line summary and hide when their feature is off.
+const needs = {rec: 'rec', sentry: 'sentry', views: 'views', tg: 'tg'};
+function sync() {
+  document.querySelectorAll('[data-mirror]').forEach(el => {
+    const src = $(el.dataset.mirror); const t = src && src.textContent.trim();
+    if (t && t !== '—' && el.textContent !== t) el.textContent = t;
+  });
+  document.querySelectorAll('[data-needs]').forEach(el => { const src = $(needs[el.dataset.needs]); el.hidden = !src || src.hidden; });
+}
+setInterval(sync, 1000); sync();
+// Light haptic tick on the round quick actions (Android only; iOS ignores it).
+document.addEventListener('pointerdown', e => { if (e.target.closest('.qa') && navigator.vibrate) try { navigator.vibrate(6); } catch (x) {} }, {passive: true});
 }

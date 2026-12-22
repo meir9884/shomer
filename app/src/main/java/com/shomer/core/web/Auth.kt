@@ -68,6 +68,9 @@ class Auth(
         return ok
     }
 
+    /** The full dashboard on the car's own screen: only the car app (it holds the token) can ask. */
+    fun screenSession(): String = newSession(SESSION_MS, "מסך הרכב", remote = false)
+
     private fun newSession(ms: Long, label: String, remote: Boolean): String {
         val id = Tokens.hex(Tokens.bytes(24))
         sessions.add(id, label, ms, remote)

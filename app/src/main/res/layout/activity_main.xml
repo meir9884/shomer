@@ -15,6 +15,9 @@
                 android:textSize="24sp" android:fontFamily="@font/heebo_bold" />
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tagline" style="@style/Label" />
         </LinearLayout>
+        <Button android:id="@+id/dashboard" style="@style/Btn" android:layout_width="wrap_content" android:layout_height="48dp"
+            android:background="@drawable/chip" android:textColor="@color/ink" android:textSize="14sp" android:text="ממשק מלא"
+            android:layout_marginEnd="8dp" />
         <Button android:id="@+id/pin" style="@style/Btn" android:layout_width="wrap_content" android:layout_height="48dp"
             android:background="@drawable/chip" android:textColor="@color/ink" android:textSize="14sp" android:text="@string/set_pin" />
     </LinearLayout>
