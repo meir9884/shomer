@@ -18,11 +18,19 @@ class ActivityLog(private val file: File, private val cap: Int = CAP) {
         val ok: Boolean = true,
     )
 
+    /**
+     * Changes with every new or cleared entry. The dashboard sees it in /api/status and reloads the list
+     * only then. Starts from the clock so a core restart is a change too.
+     */
+    @Volatile var rev: Long = System.currentTimeMillis()
+        private set
+
     @Synchronized
     fun append(e: Entry) {
         file.parentFile?.mkdirs()
         file.appendText(line(e) + "\n")
         trim()
+        rev++
     }
 
     fun append(
@@ -36,6 +44,7 @@ class ActivityLog(private val file: File, private val cap: Int = CAP) {
     @Synchronized
     fun clear() {
         try { file.writeText("") } catch (_: Throwable) {}
+        rev++
     }
 
     @Synchronized

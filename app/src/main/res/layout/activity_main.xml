@@ -22,6 +22,18 @@
             android:background="@drawable/chip" android:textColor="@color/ink" android:textSize="14sp" android:text="@string/set_pin" />
     </LinearLayout>
 
+    <!-- the main actions first: lock, unlock, climate -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp">
+        <Button android:id="@+id/qLock" style="@style/Btn" android:layout_width="0dp" android:layout_weight="1" android:layout_height="64dp"
+            android:background="@drawable/btn_plain" android:textColor="@color/ink" android:textSize="17sp" android:text="נעילה" android:layout_marginEnd="10dp" />
+        <Button android:id="@+id/qUnlock" style="@style/Btn" android:layout_width="0dp" android:layout_weight="1" android:layout_height="64dp"
+            android:background="@drawable/btn_plain" android:textColor="@color/ink" android:textSize="17sp" android:text="פתיחה" android:layout_marginEnd="10dp" />
+        <Button android:id="@+id/qAcOn" style="@style/Btn" android:layout_width="0dp" android:layout_weight="1" android:layout_height="64dp"
+            android:background="@drawable/btn_plain" android:textColor="@color/ink" android:textSize="17sp" android:text="הפעלת מזגן" android:layout_marginEnd="10dp" />
+        <Button android:id="@+id/qAcOff" style="@style/Btn" android:layout_width="0dp" android:layout_weight="1" android:layout_height="64dp"
+            android:background="@drawable/btn_plain" android:textColor="@color/ink" android:textSize="17sp" android:text="כיבוי מזגן" />
+    </LinearLayout>
+
     <LinearLayout android:id="@+id/otaBanner" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="14dp" android:orientation="horizontal" android:gravity="center_vertical"
         android:background="@drawable/box_tip" android:padding="14dp" android:visibility="gone">

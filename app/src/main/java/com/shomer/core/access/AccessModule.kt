@@ -52,6 +52,13 @@ class AccessModule : Module {
     /** A door opened since the car was switched off (someone got out). Reset whenever the car is on. */
     @Volatile private var exitSeen = false
     @Volatile private var pendingLockSource = "phone"
+    /** An approach that came inside the unlock cooldown; done as soon as it ends if a phone is still near. */
+    @Volatile private var pendingUnlock = false
+    @Volatile private var lockTries = 0
+    /** Shomer switched the car off and locked it: the owner may already be outside, with no door seen opening. */
+    @Volatile private var appLocked = false
+    /** A saved phone was on the link since the car was last switched on. */
+    @Volatile private var phoneSeen = false
     val fobState get() = if (::fobRx.isInitialized) fobRx.reason else "—"
     val fobLast get() = when (fob.lastMask) { 4 -> "השלט התרחק"; 8 -> "השלט ליד הרכב"; else -> "" }
     @Volatile var lastAction = ""
@@ -89,6 +96,7 @@ class AccessModule : Module {
             val on = v.power.on
             val was = lastPowerOn
             lastPowerOn = on
+            if (was == false && on) phoneSeen = false
             if (was == true && !on) {
                 fleet.carryNear(now())
                 Log.i(TAG, "car off: carrying NEAR for ${Proximity.CARRY_MS / 1000}s if a phone was here")
@@ -120,6 +128,7 @@ class AccessModule : Module {
 
     override fun detail() = when {
         !conf.watching && (conf.keyLock || conf.keyUnlock) -> "שלט: ${fobRx.reason}"
+        !conf.watching && conf.saved.isNotEmpty() -> "הטלפון השמור כבוי לקרבה"
         !conf.watching -> "לא נבחר טלפון"
         !connected -> "הטלפון לא מחובר"
         else -> "טלפון ${fleet.median ?: "—"}dBm · ${zoneHe()}"
@@ -288,6 +297,7 @@ class AccessModule : Module {
             if (e != Proximity.Event.NONE) event = e
         }
         connected = anySaved
+        if (anySaved) phoneSeen = true
 
         val focus = pickFocus(c, connectedNow, paired)
         if (focus != focusMac) {
@@ -326,7 +336,7 @@ class AccessModule : Module {
         live = next
 
         val carOn = v.power.on
-        if (carOn) { exitSeen = false; leftSinceOff = false }
+        if (carOn) { exitSeen = false; leftSinceOff = false; appLocked = false; pendingUnlock = false }
         else if (!exitSeen && CarHal.anyDoorOpen() == true) {
             exitSeen = true
             Log.i(TAG, "door opened after switch-off: walk-away lock armed")
@@ -334,6 +344,13 @@ class AccessModule : Module {
         if (!carOn && c.watching) {
             if (event != Proximity.Event.NONE) handle(event)
             retryPendingLock()
+            retryPendingUnlock()
+            if (appLocked && fleet.allAway()) leftSinceOff = true
+            if (!pendingLock && AccessGuard.lockWithoutDeparture(exitSeen, fleet.allAway(), phoneSeen, leftSinceOff)) {
+                log("leave", "phone", fleet.median, "רחוק")
+                lockTries = 0
+                doLeave("phone")
+            }
         }
         // 1 s only while a phone is actually on the link (or the car is on). A parked car with nobody
         // around must not spin a 1 s binder loop all night: 3 s matches the reconnect base, and the
@@ -374,8 +391,12 @@ class AccessModule : Module {
             if (!approach) skipAutoLock("phone", AccessGuard.autoLockSkip(v.power, v.gear, v.speedKmh, false, false) ?: "blocked_inside")
             return
         }
+        lockTries = 0
         if (approach) doApproach("phone") else doLeave("phone")
     }
+
+    /** Called after a confirmed "switch off and lock" from the dashboard or Telegram. */
+    fun lockedFromApp() { appLocked = true; pendingLock = false; poke() }
 
     private fun doApproach(source: String) {
         // Still in (or next to) the car since switch-off: nothing to open, nothing to announce (Meir, 22.12).
@@ -385,7 +406,11 @@ class AccessModule : Module {
         }
         val t = now()
         val kind = if (source == "fob") Cooldowns.Kind.FOB_UNLOCK else Cooldowns.Kind.PHONE_UNLOCK
-        if (!cool.ready(kind, t)) return
+        if (!cool.ready(kind, t)) {
+            if (source == "phone") pendingUnlock = true
+            return
+        }
+        pendingUnlock = false
         val c = conf
         val wantUnlock = if (source == "fob") c.keyUnlock else c.autoUnlock
         if (wantUnlock && inSafeZone()) {
@@ -401,7 +426,11 @@ class AccessModule : Module {
             log("auto_unlock", source, fleet.median, lastAction, ok)
             if (c.approachTelegram) core.notifier?.send(
                 if (ok) "🔓 הרכב נפתח כשהתקרבת" else "⚠️ ניסיתי לפתוח את הרכב כשהתקרבת, והוא לא נפתח")
-            if (ok) core.emit("auto_unlock")
+            if (ok) {
+                // The owner came from outside to a car we opened: leaving again must lock it, door or no door.
+                if (source == "phone") exitSeen = true
+                core.emit("auto_unlock")
+            }
         }
         extrasApproach()
     }
@@ -414,7 +443,13 @@ class AccessModule : Module {
         }
         val t = now()
         val kind = if (source == "fob") Cooldowns.Kind.FOB_LOCK else Cooldowns.Kind.PHONE_LOCK
-        if (!cool.ready(kind, t)) return
+        if (source == "phone" && AccessGuard.exitObserved(exitSeen)) leftSinceOff = true
+        if (!cool.ready(kind, t)) {
+            // Came back and left again within the cooldown. On 22.12 this was dropped and the car stayed open.
+            pendingLock = true
+            pendingLockSource = source
+            return
+        }
         val v = core.vehicle.value
         val doorsKnown = CarHal.doorsFullyKnown()
         val doors = if (doorsKnown) CarHal.anyDoorOpen() else null
@@ -436,6 +471,7 @@ class AccessModule : Module {
             return
         }
         leftSinceOff = true
+        pendingUnlock = false
         val c = conf
         val wantLock = if (source == "fob") c.keyLock else c.autoLock
         if (wantLock && CarHal.driverDoor() != 2) {
@@ -445,8 +481,16 @@ class AccessModule : Module {
             lastAction = if (ok) (if (source == "fob") "ננעל כשהמפתח התרחק" else "ננעל כשהתרחקת") else "ניסיון נעילה נכשל"
             log("auto_lock", source, fleet.median, lastAction, ok)
             val tg = if (source == "fob") true else c.leaveTelegram
-            if (tg) core.notifier?.send(if (ok) "🔒 הרכב ננעל כשהתרחקת" else "⚠️ ניסיתי לנעול את הרכב כשהתרחקת, והוא לא קיבל את הפקודה")
-            if (ok) core.emit("auto_lock")
+            if (!ok && ++lockTries < MAX_LOCK_TRIES) {
+                pendingLock = true
+                pendingLockSource = source
+                return
+            }
+            if (tg) core.notifier?.send(if (ok) "🔒 הרכב ננעל כשהתרחקת" else "⚠️ ניסיתי לנעול את הרכב כשהתרחקת, והוא לא ננעל. נעלו אותו ידנית")
+            if (ok) {
+                cool.clear(if (source == "fob") Cooldowns.Kind.FOB_UNLOCK else Cooldowns.Kind.PHONE_UNLOCK)
+                core.emit("auto_lock")
+            }
         }
         extrasLeave()
         pendingLock = false
@@ -463,6 +507,13 @@ class AccessModule : Module {
         if (pendingLockSource == "phone" && !fleet.allAway()) { pendingLock = false; return }
         if (pendingLockSource == "fob" && fleet.anyNear()) { pendingLock = false; return }
         doLeave(pendingLockSource)
+    }
+
+    private fun retryPendingUnlock() {
+        if (!pendingUnlock) return
+        val v = core.vehicle.value
+        if (fleet.allAway() || !AccessGuard.carReady(v.power, v.gear, v.speedKmh)) { pendingUnlock = false; return }
+        if (fleet.anyNear()) doApproach("phone")
     }
 
     private fun skipAutoLock(source: String, reason: String) {
@@ -739,6 +790,8 @@ class AccessModule : Module {
     companion object {
         private const val TAG = "Access"
         const val COOLDOWN_MS = 30_000L
+        /** Lock attempts for one walk-away, a cooldown apart, before Meir is told it failed. */
+        const val MAX_LOCK_TRIES = 3
         /** Radio off while parked: try to switch it back on this often. */
         const val RADIO_RETRY_MS = 3_000L
         /** After the radio comes back, give the phone this long to re-link before silence means "away". */

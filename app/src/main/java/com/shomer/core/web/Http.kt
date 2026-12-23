@@ -33,7 +33,8 @@ class Response(
 ) {
     companion object {
         fun json(text: String, status: Int = 200, headers: Map<String, String> = emptyMap()) =
-            Response(status, "application/json; charset=utf-8", text.toByteArray(), headers)
+            // Live car data: no browser or tunnel may keep a copy.
+            Response(status, "application/json; charset=utf-8", text.toByteArray(), mapOf("Cache-Control" to "no-store") + headers)
 
         fun error(status: Int, message: String) =
             json("{\"error\":${org.json.JSONObject.quote(message)}}", status)

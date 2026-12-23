@@ -72,6 +72,8 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.stop).setOnClickListener { act(R.string.st_stopping) { control.stop() } }
         findViewById<Button>(R.id.pin).setOnClickListener { askPin() }
         findViewById<Button>(R.id.dashboard).setOnClickListener { startActivity(android.content.Intent(this, DashboardActivity::class.java)) }
+        for ((id, action) in listOf(R.id.qLock to "lock", R.id.qUnlock to "unlock", R.id.qAcOn to "ac_on", R.id.qAcOff to "ac_off"))
+            findViewById<Button>(id).setOnClickListener { carAction(it, action) }
         val update = LocalUpdate(this, control)
         findViewById<Button>(R.id.checkUpdate).setOnClickListener { update.check(it) }
         otaNow = findViewById(R.id.otaNow)
@@ -166,6 +168,19 @@ class MainActivity : Activity() {
         val r = control.start(userAsked = true)
         if (r.startsWith("adb")) lastError = getString(R.string.start_failed, r.removePrefix("adb: "))
         else if (r == "starting") lastError = getString(R.string.start_slow)
+    }
+
+    /** A car command from the main screen. On its own thread: a wake-up for climate can take ~20 s. */
+    private fun carAction(button: android.view.View, action: String) {
+        button.isEnabled = false
+        Thread {
+            val r = control.call("/api/control", JSONObject().put("action", action), timeoutMs = 40_000)
+            main.post {
+                button.isEnabled = true
+                if (visible) toast(r?.optString("message")?.takeIf { it.isNotEmpty() }
+                    ?: r?.optString("error")?.takeIf { it.isNotEmpty() } ?: "Shomer לא עונה כרגע")
+            }
+        }.start()
     }
 
     private fun act(label: Int, work: () -> Unit) {

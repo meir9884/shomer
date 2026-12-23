@@ -172,8 +172,8 @@ test("proximity poll does not rebuild a focused select or an unchanged phone lis
   assert.equal(api.shouldRebuildList("k", "k2", true), false);
   assert.equal(api.shouldRebuildList(null, "", false), true);
   assert.equal(api.phoneActions({ saved: false }).join("|"), "הוסף");
-  assert.equal(api.phoneActions({ saved: true, connected: false }).join("|"), "שמור|חבר עכשיו|הסר");
-  assert.equal(api.phoneActions({ saved: true, connected: true }).join("|"), "מחובר|חבר עכשיו|הסר");
+  assert.equal(api.phoneActions({ saved: true, connected: false }).join("|"), "פעיל|חבר עכשיו|הסר");
+  assert.equal(api.phoneActions({ saved: true, connected: true }).join("|"), "פעיל|חבר עכשיו|הסר");
   assert.match(api.thresholdWarning(-18, -20), /4/);
   assert.match(api.thresholdWarning(-30, -10), /גבוה/);
   assert.equal(api.thresholdWarning(-12, -24), "");
@@ -196,7 +196,10 @@ test("proximity poll does not rebuild a focused select or an unchanged phone lis
   savedBox.id = "aSaved";
   api.paintPhoneList(savedBox, [{ ...phone, saved: true, enabled: true, connected: true, rssi: -12 }]);
   const labels = savedBox.querySelectorAll("button").map((b) => b.textContent).join("|");
-  assert.equal(labels, "מחובר|חבר עכשיו|הסר");
+  assert.equal(labels, "פעיל · כיבוי|חבר עכשיו|הסר");
+  // The state of the switch, never a word that looks like a connection status (Meir switched his phone off by it).
+  api.paintPhoneList(savedBox, [{ ...phone, saved: true, enabled: false, connected: true, rssi: -12 }]);
+  assert.equal(savedBox.querySelector('[data-act="keep"]').textContent, "כבוי · הפעלה");
 
   const sel = createNode("select");
   document.activeElement = sel;

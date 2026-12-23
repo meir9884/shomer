@@ -7,6 +7,7 @@ package com.shomer.core.vehicle
 internal object PowerRemote {
     const val FRESH_MS = 1_500L
     const val VERIFY_MS = 5_000L
+    const val VERIFY_OFF_MS = 12_000L
     const val PRE_OFF_SKIP_MS = 60_000L
     const val PRE_OFF_WAIT_MS = 2_000L
 

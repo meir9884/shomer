@@ -454,9 +454,10 @@ class WebModule : Module {
                     if (!ok) return Response(401, "application/json; charset=utf-8",
                         "{\"need\":\"bio\",\"error\":\"צריך לאשר עם Face ID או טביעת אצבע\"}".toByteArray())
                 }
+                val src = if (auth.isAppCall(r)) "app" else "dashboard"
                 val res = core.controls.run(action, b.optInt("value"))
                 val ev = when (action) { "lock" -> "manual_lock"; "unlock" -> "manual_unlock"; else -> "control" }
-                try { core.activity.append(ev, "dashboard", detail = res.message, ok = res.ok) } catch (_: Throwable) {}
+                try { core.activity.append(ev, src, detail = res.message, ok = res.ok) } catch (_: Throwable) {}
                 if (res.ok) Response.json(JSONObject().put("ok", true).put("message", res.message).toString())
                 else Response.error(409, res.message)
             }
@@ -541,7 +542,7 @@ class WebModule : Module {
                     val o = try { JSONObject(line) } catch (_: Throwable) { continue }
                     if (com.shomer.core.access.ActivityLog.matches(o.optString("event"), filter)) arr.put(o)
                 }
-                Response.json(JSONObject().put("entries", arr).toString())
+                Response.json(JSONObject().put("entries", arr).put("rev", core.activity.rev).toString())
             }
 
             r.path == "/api/activity/clear" && r.method == "POST" -> {
@@ -711,6 +712,7 @@ class WebModule : Module {
             .put("version", VERSION)
             .put("uptimeS", (System.currentTimeMillis() - core.startedAt) / 1000)
             .put("safeMode", core.safeMode)
+            .put("activityRev", core.activity.rev)
             .put("vehicle", JSONObject().put("power", v.power.name).put("on", v.power.on)
                 .put("gear", v.gear.label).put("speed", v.speedKmh))
             .put("health", JSONObject().put("level", h.level.name).put("systemCpu", h.systemCpu)
@@ -838,7 +840,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.27.2"
+        const val VERSION = "0.27.3"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

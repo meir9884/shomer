@@ -56,6 +56,10 @@ class BridgeProvider : ContentProvider() {
                 val a = extras?.getString("address") ?: return null
                 Bundle().apply { putString("status", PhoneAudio.apply(ctx, a, extras.getBoolean("park"))) }
             }
+            "mirrors" -> {
+                val fold = extras?.getBoolean("fold") ?: return null
+                Bundle().apply { putInt("code", MirrorFold.set(ctx, fold)) }
+            }
             "phoneConnect" -> {
                 val a = extras?.getString("address") ?: return null
                 Bundle().apply { putBoolean("ok", PhoneAudio.connect(ctx, a)) }

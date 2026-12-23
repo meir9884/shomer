@@ -3,10 +3,15 @@ package com.shomer.app
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.os.Bundle
+import android.util.Log
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Toast
 
 /**
  * The same dashboard as on the phone, on the car's own screen, so everything can be set from the car.
@@ -15,6 +20,9 @@ import android.widget.Toast
  */
 class DashboardActivity : Activity() {
     private lateinit var web: WebView
+    private val control by lazy { CoreControl(applicationContext) }
+    private val retry = Runnable { open(renew = false) }
+    @Volatile private var opening = false
     private val prefs by lazy { getSharedPreferences("dash", MODE_PRIVATE) }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -24,22 +32,63 @@ class DashboardActivity : Activity() {
             setBackgroundColor(0xFF000000.toInt())
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            // The page asks for a car session instead of showing the PIN form, and skips the offline cache.
+            settings.userAgentString = settings.userAgentString + " ShomerCar"
             webViewClient = object : WebViewClient() {
                 // Only our own dashboard opens here; links (maps, zrok) stay outside.
-                override fun shouldOverrideUrlLoading(v: WebView, url: String) = !url.startsWith(BASE)
+                override fun shouldOverrideUrlLoading(v: WebView, url: String): Boolean {
+                    if (url.startsWith(SESSION_URL)) { open(renew = true); return true }
+                    return !url.startsWith("$BASE/")
+                }
+
+                // The core is down or restarting: say so and try again, not a dead browser error page.
+                override fun onReceivedError(v: WebView, req: WebResourceRequest, err: WebResourceError) {
+                    if (!req.isForMainFrame) return
+                    Log.w(TAG, "page failed: ${err.errorCode} ${err.description}")
+                    waiting()
+                }
+            }
+            webChromeClient = object : WebChromeClient() {
+                // A script the car's old WebView cannot run is otherwise a silent, endless "connecting".
+                override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                    if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR)
+                        Log.w(TAG, "page error: ${m.message()} (${m.sourceId()}:${m.lineNumber()})")
+                    return true
+                }
             }
         }
         setContentView(web)
-        val control = CoreControl(applicationContext)
+        Log.i(TAG, "WebView ${WebView.getCurrentWebViewPackage()?.versionName}")
+        // An older version's files must not be served from the offline cache after an update.
+        val build = BuildStamp.of(this)
+        if (prefs.getLong("cacheFor", -1) != build) {
+            web.clearCache(true)
+            WebStorage.getInstance().deleteAllData()
+            prefs.edit().putLong("cacheFor", build).apply()
+        }
+        open(renew = false)
+    }
+
+    /** Gets a car session and loads the dashboard; while the core does not answer, keeps trying. */
+    private fun open(renew: Boolean) {
+        if (opening) return
+        opening = true
         Thread {
+            if (renew) prefs.edit().remove("id").apply()
             val id = session(control)
             runOnUiThread {
-                if (isFinishing) return@runOnUiThread
-                if (id == null) Toast.makeText(this, "Shomer לא עונה כרגע", Toast.LENGTH_LONG).show()
-                else CookieManager.getInstance().setCookie(BASE, "shomer=$id; Path=/")
-                web.loadUrl("$BASE/")
+                opening = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (id == null) { waiting(); return@runOnUiThread }
+                CookieManager.getInstance().setCookie(BASE, "shomer=$id; Path=/") { web.loadUrl("$BASE/") }
             }
         }.start()
+    }
+
+    private fun waiting() {
+        web.loadDataWithBaseURL(null, WAITING, "text/html", "utf-8", null)
+        web.removeCallbacks(retry)
+        web.postDelayed(retry, 4_000)
     }
 
     /** Reuses the saved session if the core still knows it, otherwise asks for a new one. */
@@ -47,7 +96,11 @@ class DashboardActivity : Activity() {
         prefs.getString("id", null)?.let { old ->
             if (stillValid(old)) return old
         }
-        val id = control.call("/api/session/screen", org.json.JSONObject())?.optString("id")?.takeIf { it.isNotEmpty() }
+        var r = control.call("/api/session/screen", org.json.JSONObject())
+        // The core answers but does not know our token (it was reinstalled): read it again over ADB.
+        if (r?.optInt("_status") == 403 && control.refreshToken()) r = control.call("/api/session/screen", org.json.JSONObject())
+        val id = r?.optString("id")?.takeIf { it.isNotEmpty() }
+        if (id == null) Log.w(TAG, "no car session: status ${r?.optInt("_status")}")
         if (id != null) prefs.edit().putString("id", id).apply()
         return id
     }
@@ -62,13 +115,26 @@ class DashboardActivity : Activity() {
 
     @Deprecated("Activity back handling on Android 10")
     override fun onBackPressed() {
-        if (web.canGoBack()) web.goBack() else super.onBackPressed()
+        if (web.canGoBack() && web.url?.startsWith(BASE) == true) web.goBack() else super.onBackPressed()
     }
 
     override fun onDestroy() {
+        web.removeCallbacks(retry)
         web.destroy()
         super.onDestroy()
     }
 
-    private companion object { const val BASE = "http://127.0.0.1:8080" }
+    private object BuildStamp {
+        fun of(a: Activity): Long = a.packageManager.getPackageInfo(a.packageName, 0).lastUpdateTime
+    }
+
+    private companion object {
+        const val TAG = "ShomerDash"
+        const val BASE = "http://127.0.0.1:8080"
+        /** The page navigates here when its session is gone (see app.js); never leaves the app. */
+        const val SESSION_URL = "shomer://session"
+        const val WAITING = "<html dir='rtl'><body style='background:#05070a;color:#e8edf5;font-family:sans-serif;" +
+            "display:flex;align-items:center;justify-content:center;height:90vh;text-align:center'>" +
+            "<div><h2>Shomer לא עונה כרגע</h2><p>מנסה שוב כל כמה שניות. אם זה נמשך, חזרו למסך הקודם ולחצו על הפעלה.</p></div></body></html>"
+    }
 }

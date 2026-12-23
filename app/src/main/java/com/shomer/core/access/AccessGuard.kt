@@ -56,6 +56,15 @@ object AccessGuard {
      */
     fun exitObserved(doorOpenedSinceOff: Boolean): Boolean = doorOpenedSinceOff
 
+    /**
+     * Lock although no NEAR→AWAY change was seen (the phone sat between the two thresholds, or its zone
+     * was never settled): someone got out, every phone is confirmed away, and a phone really was on the
+     * link since the car was last switched on. Without that last check a drive with no phone in the car
+     * would lock behind whoever steps out.
+     */
+    fun lockWithoutDeparture(exitSeen: Boolean, allAway: Boolean, phoneSeen: Boolean, alreadyLeft: Boolean): Boolean =
+        exitSeen && allAway && phoneSeen && !alreadyLeft
+
     /** True when a door or the trunk reports open. Unknown does not count as open. */
     fun openingBlocksLock(anyDoorOpen: Boolean?, trunkOpen: Boolean?): Boolean =
         anyDoorOpen == true || trunkOpen == true
@@ -88,4 +97,6 @@ class Cooldowns(private val ms: Long = 30_000L) {
 
     fun ready(kind: Kind, t: Long) = t - last[kind.ordinal] >= ms
     fun mark(kind: Kind, t: Long) { last[kind.ordinal] = t }
+    /** The opposite action happened, so this one is a new visit and not a repeat. */
+    fun clear(kind: Kind) { last[kind.ordinal] = Long.MIN_VALUE / 4 }
 }

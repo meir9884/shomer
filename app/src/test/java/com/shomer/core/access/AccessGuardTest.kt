@@ -126,4 +126,34 @@ class ActivityLogTest {
         org.junit.Assert.assertTrue(AccessGuard.exitObserved(true))
         org.junit.Assert.assertEquals("עוד לא יצאת מהרכב (לא נפתחה דלת מאז הכיבוי)", AccessGuard.autoLockSkipHe("blocked_no_exit"))
     }
+
+    @Test fun locksWithoutDepartureOnlyAfterExitAndWithAPhoneThatWasHere() {
+        assertTrue(AccessGuard.lockWithoutDeparture(exitSeen = true, allAway = true, phoneSeen = true, alreadyLeft = false))
+        assertFalse(AccessGuard.lockWithoutDeparture(exitSeen = false, allAway = true, phoneSeen = true, alreadyLeft = false))
+        assertFalse(AccessGuard.lockWithoutDeparture(exitSeen = true, allAway = false, phoneSeen = true, alreadyLeft = false))
+        assertFalse(AccessGuard.lockWithoutDeparture(exitSeen = true, allAway = true, phoneSeen = false, alreadyLeft = false))
+        assertFalse(AccessGuard.lockWithoutDeparture(exitSeen = true, allAway = true, phoneSeen = true, alreadyLeft = true))
+    }
+
+    @Test fun lockingClearsOnlyTheUnlockCooldown() {
+        val c = Cooldowns(30_000)
+        c.mark(Cooldowns.Kind.PHONE_UNLOCK, 0); c.mark(Cooldowns.Kind.PHONE_LOCK, 10_000)
+        assertFalse(c.ready(Cooldowns.Kind.PHONE_UNLOCK, 12_000))
+        c.clear(Cooldowns.Kind.PHONE_UNLOCK)
+        assertTrue(c.ready(Cooldowns.Kind.PHONE_UNLOCK, 12_000))
+        assertFalse(c.ready(Cooldowns.Kind.PHONE_LOCK, 12_000))
+        assertTrue(c.ready(Cooldowns.Kind.PHONE_LOCK, 40_000))
+    }
+
+    @Test fun everyActivityEntryChangesTheRevision() {
+        val f = File.createTempFile("activity", ".jsonl")
+        try {
+            val log = ActivityLog(f)
+            val a = log.rev
+            log.append("auto_lock", "phone")
+            val b = log.rev
+            log.clear()
+            assertTrue(b != a && log.rev != b)
+        } finally { f.delete() }
+    }
 }

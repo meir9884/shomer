@@ -307,8 +307,8 @@ window.Live = (() => {
   if (full) full.onclick = () => {
     const stage = document.querySelector(".live-stage");
     if (!stage) return;
-    if (document.fullscreenElement) document.exitFullscreen?.();
-    else stage.requestFullscreen?.();
+    if (document.fullscreenElement) document.exitFullscreen && document.exitFullscreen();
+    else stage.requestFullscreen && stage.requestFullscreen();
   };
   const snapBtn = document.getElementById("liveSnap");
   if (snapBtn) snapBtn.onclick = async () => {

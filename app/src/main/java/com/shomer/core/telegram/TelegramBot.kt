@@ -124,7 +124,7 @@ class TelegramBot(
             TelegramUi.Action.POWER_ON_ASK ->
                 sink.sendText(chatId, "האם להדליק את הרכב מרחוק?", TelegramUi.powerOnConfirmKeyboard())
             TelegramUi.Action.POWER_OFF_ASK ->
-                sink.sendText(chatId, "האם לכבות את הרכב מרחוק?", TelegramUi.powerOffConfirmKeyboard())
+                sink.sendText(chatId, "לכבות ולנעול את הרכב? החלונות ייסגרו והמראות יתקפלו. ודאו שאין איש ברכב.", TelegramUi.powerOffConfirmKeyboard())
             TelegramUi.Action.AC_MENU ->
                 sink.sendText(chatId, car.climateText(), TelegramUi.acKeyboard())
             TelegramUi.Action.SENTRY_MENU ->

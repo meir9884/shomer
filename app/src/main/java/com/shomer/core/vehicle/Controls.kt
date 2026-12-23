@@ -19,6 +19,7 @@ class Controls(private val core: Core) {
 
     data class Result(val ok: Boolean, val message: String)
 
+    private val leaving = java.util.concurrent.atomic.AtomicBoolean()
     private val climateBusy = java.util.concurrent.atomic.AtomicBoolean()
     private val devices = java.util.concurrent.ConcurrentHashMap<String, Any>()
     @Volatile private var lastPowerOnAt = 0L
@@ -218,8 +219,9 @@ class Controls(private val core: Core) {
                 "windows_close" -> ok(call(BODY, "setAllWindowState", 2, 2, 2, 2), "החלונות נסגרים")
                 "windows_stop" -> ok(call(BODY, "setAllWindowState", 3, 3, 3, 3), "החלונות נעצרו")
                 "windows_vent" -> ventSideWindows()
-                "mirrors_fold" -> ok(call(BODY, "setMirrorFoldState", 1), "המראות מתקפלות")
-                "mirrors_unfold" -> ok(call(BODY, "setMirrorFoldState", 0), "המראות נפתחות")
+                "mirrors_fold" -> mirrors(fold = true)
+                "mirrors_unfold" -> mirrors(fold = false)
+                "mirrors_auto" -> if (value in 0..1) mirrorsAuto(value == 1) else Result(false, "ערך לא תקין")
                 "tailgate_open" -> {
                     val r = call(SETTING, "voiceCtlBackDoor", 1)
                     if (r != null) Result(true, "תא המטען נפתח") else Result(false, "הרכב לא ענה")
@@ -229,7 +231,7 @@ class Controls(private val core: Core) {
                 "flash" -> findOrFlash(CarHal.KEY_FLASH, "האורות מהבהבים")
                 "find" -> findOrFlash(CarHal.KEY_FIND, "הרכב צופר ומהבהב")
                 "power_on" -> remotePower(wantOn = true)
-                "power_off" -> remotePower(wantOn = false)
+                "power_off" -> leaveCar()
                 else -> Result(false, "פעולה לא מוכרת")
             }
         } catch (t: Throwable) {
@@ -264,6 +266,70 @@ class Controls(private val core: Core) {
         }
     }
 
+    /**
+     * Mirrors go through BYD's Setting device (1 fold, 2 unfold), from the core and from the app, since
+     * the car may honour only one of the two callers. The older bodywork call (1/0) is the fallback.
+     */
+    private fun mirrors(fold: Boolean): Result {
+        val shell = CarHal.setRaw(SETTING, MIRROR_FOLD_SET, if (fold) 1 else 2)
+        val token = try { core.paths.tokenFile.readText().trim() } catch (_: Throwable) { "" }
+        val app = com.shomer.core.AppBridge.call("mirrors", token,
+            android.os.Bundle().apply { putBoolean("fold", fold) }, 5)?.getInt("code", -1)
+        val done = if (fold) "נשלחה פקודה לקיפול המראות" else "נשלחה פקודה לפתיחת המראות"
+        Log.i(TAG, "mirrors fold=$fold: core=$shell app=$app")
+        if (shell == 0 || app == 0) return Result(true, done)
+        val old = ok(call(BODY, "setMirrorFoldState", if (fold) 1 else 0), done)
+        // OverDrive found the direct command unavailable once this platform is switched off.
+        return if (!old.ok && livePower() == Power.OFF)
+            Result(false, "המראות לא קיבלו את הפקודה: הרכב כבוי. אפשר להפעיל «מראות אוטומטיות» במסך השליטה") else old
+    }
+
+    /**
+     * BYD's own setting: the car folds the mirrors when it switches off and opens them when it switches on.
+     * Persistent, so only Meir's press on the dashboard ever changes it. Read back to be sure it was kept.
+     */
+    private fun mirrorsAuto(on: Boolean): Result {
+        val want = if (on) 1 else 0
+        val r = ok(call(SETTING, "setAutoExternalRearMirrorFollowUpSwitch", want),
+            if (on) "מראות אוטומטיות הופעלו" else "מראות אוטומטיות כובו")
+        val now = CarHal.getInt(SETTING, "getAutoExternalRearMirrorFollowUpSwitch")
+        Log.i(TAG, "automatic mirrors $on: ${r.ok}, reads back $now")
+        return if (r.ok && now != null && now != want) Result(false, "הרכב קיבל את הפקודה אבל ההגדרה לא השתנתה") else r
+    }
+
+    /** Off, locked, mirrors folded, windows shut: see [LeaveCar]. Refused exactly like a plain power-off. */
+    private fun leaveCar(): Result {
+        if (core.safeMode) return Result(false, "מצב בטוח: אין שליטה מרחוק")
+        if (!leaving.compareAndSet(false, true)) return Result(false, "הכיבוי כבר מתבצע")
+        try {
+            val sample = core.readPowerCheck()
+            PowerRemote.refuseReason(sample, 0)?.let { return Result(false, it) }
+            // A car already confirmed off may have gone back to deep sleep.
+            if (sample!!.power == Power.OFF) CarHal.ensureAwake()
+            val r = LeaveCar.run(object : LeaveCar.Car {
+                override fun isOff() = livePower() == Power.OFF
+                override fun windowOpen(): Boolean? {
+                    val p = (1..4).mapNotNull { CarHal.windowOpenPercent(it) }
+                    return if (p.isEmpty()) null else p.any { it > 0 }
+                }
+                override fun closeWindows() = parkedStill() && code(call(BODY, "setAllWindowState", 2, 2, 2, 2)) == 0
+                override fun foldMirrors() = parkedStill() && mirrors(fold = true).ok
+                override fun unfoldMirrors() { if (parkedStill()) mirrors(fold = false) }
+                override fun powerOff() = remotePower(wantOn = false)
+                override fun openingOpen(): Boolean? {
+                    val door = CarHal.anyDoorOpen(); val trunk = CarHal.trunkOpen()
+                    return if (door == true || trunk == true) true else if (door == null && trunk == null) null else false
+                }
+                override fun lock() = CarHal.lock()
+                override fun locked() = CarHal.driverDoor()?.let { it == 2 }
+                override fun sleep(ms: Long) { try { Thread.sleep(ms) } catch (_: InterruptedException) {} }
+            })
+            if (CarHal.driverDoor() == 2) core.access?.lockedFromApp()
+            Log.i(TAG, "leave car: ${r.ok} ${r.message}")
+            return r
+        } finally { leaving.set(false) }
+    }
+
     private fun remotePower(wantOn: Boolean): Result {
         if (core.safeMode) return Result(false, "מצב בטוח: אין שליטה מרחוק")
         // readPowerCheck itself refuses a sample older than 1.5 s; a returned sample is fresh.
@@ -279,9 +345,10 @@ class Controls(private val core: Core) {
         return verifyPower(wantOn)
     }
 
-    /** Two consecutive matching power-level reads within 5 s. Accessory does not count as off. */
+    /** Two consecutive matching power-level reads within 5 s (12 s for off: the car shuts down slowly). Accessory does not count as off. */
     private fun verifyPower(wantOn: Boolean): Result {
-        val deadline = android.os.SystemClock.elapsedRealtime() + PowerRemote.VERIFY_MS
+        val deadline = android.os.SystemClock.elapsedRealtime() +
+            (if (wantOn) PowerRemote.VERIFY_MS else PowerRemote.VERIFY_OFF_MS)
         val seen = ArrayList<Int>()
         while (android.os.SystemClock.elapsedRealtime() < deadline) {
             CarHal.powerLevel()?.let { seen += it }
@@ -356,6 +423,7 @@ class Controls(private val core: Core) {
             call(AC, "getTemprature", 1)?.let { val t = code(it); if (t in 10..40) o.put("setpoint", t) }
             call(AC, "getAcWindLevel")?.let { val f = code(it); if (f in 0..7) o.put("fan", f) }
             CarHal.driverDoor()?.let { o.put("locked", it == 2) }
+            CarHal.getInt(SETTING, "getAutoExternalRearMirrorFollowUpSwitch")?.takeIf { it in 0..2 }?.let { o.put("mirrorsAuto", it == 1) }
             val p = livePower()
             if (p != Power.UNKNOWN) {
                 o.put("power", p.name)
@@ -377,6 +445,8 @@ class Controls(private val core: Core) {
         private const val TAG = "Controls"
         private const val AC = "android.hardware.bydauto.ac.BYDAutoAcDevice"
         private const val BODY = "android.hardware.bydauto.bodywork.BYDAutoBodyworkDevice"
+        /** SET_OUTSIDE_REARVIEW_MIRROR_FOLD_SET on the Setting device. */
+        private const val MIRROR_FOLD_SET = 0x4C10A028
         private const val SETTING = "android.hardware.bydauto.setting.BYDAutoSettingDevice"
     }
 }

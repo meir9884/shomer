@@ -41,3 +41,26 @@ test("live view keeps iPhone fallback and adds reconnect tools", () => {
   assert.match(html, /id="otaApkUpload"/);
   assert.match(app, /XMLHttpRequest/);
 });
+
+test("scripts avoid syntax the car's WebView cannot parse", () => {
+  for (const [name, src] of [["app.js", app], ["live.js", live], ["sw.js", sw]]) {
+    const code = src.replace(/^\s*(\/\/|\/?\*).*$/gm, "");
+    assert.doesNotMatch(code, /\?\.[A-Za-z_([]|\?\?|\|\|=|&&=/, name);
+  }
+});
+
+test("home starts with lock, unlock and climate; power-off also locks", () => {
+  const hero = html.slice(html.indexOf('id="hero"'));
+  const at = (s) => { const i = hero.indexOf(s); assert.ok(i > 0, s); return i; };
+  assert.ok(at('data-a="lock"') < at('data-a="unlock"'));
+  assert.ok(at('data-a="unlock"') < at('id="quickAc"'));
+  assert.ok(at('id="quickAc"') < at('id="heroSoc"'));
+  assert.equal(html.match(/data-a="power_off" data-confirm="לכבות ולנעול/g).length, 2);
+});
+
+test("activity list reloads on a new entry and the climate slider sends on release", () => {
+  assert.match(app, /window\.activityChanged\(s\.activityRev\)/);
+  assert.match(app, /rev === actRev/);
+  assert.match(app, /\$\('tSlider'\)\.onchange/);
+  assert.match(html, /id="tSlider"[^>]*min="17" max="33"/);
+});
