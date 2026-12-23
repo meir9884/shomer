@@ -62,6 +62,22 @@ class SessionBioParkedTest {
         dir.deleteRecursively()
     }
 
+    @Test fun sessionSlidesWhileUsedAndExpiresWhenIdle() {
+        var now = 1_000_000L
+        val dir = createTempDir()
+        val a = Auth(File(dir, "token"), File(dir, "pin"), sessionsFile = File(dir, "sessions"), clock = { now })
+        assertTrue(a.setPin("4821"))
+        val id = a.login("4821")!!
+        val cookie = Request("GET", "/api/session", mapOf("cookie" to "shomer=$id"), ByteArray(0), "10.0.0.2")
+        // Used every 20 days for 100 days: still signed in, far past the 30-day lifetime.
+        repeat(5) { now += 20L * 24 * 3600 * 1000; assertTrue(a.isSignedIn(cookie)) }
+        assertTrue(a.renewCookie(cookie)!!.contains("Max-Age=${Auth.SESSION_MS / 1000}"))
+        // Then left alone for longer than the lifetime: has to log in again.
+        now += Auth.SESSION_MS + 1
+        assertFalse(a.isSignedIn(cookie))
+        dir.deleteRecursively()
+    }
+
     @Test fun webAuthnRegisterVerifyAndLanFallback() {
         assertFalse(BioGate.required(false, true, "unlock"))
         assertFalse(BioGate.required(true, false, "unlock"))

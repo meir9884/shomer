@@ -25,13 +25,21 @@ function show(which) {
 async function boot() {
   try {
     const s = await api('/api/session');
+    // No answer from Shomer itself (the tunnel's own error page, the car asleep or out of signal):
+    // never show the login form for that, it would look as if the phone was forgotten.
+    if (s._status !== 200 || typeof s.signedIn !== 'boolean') {
+      $('sub').textContent = 'הרכב לא עונה כרגע. מנסה שוב…';
+      $('offline').hidden = false; $('loginForm').hidden = true; show('login');
+      setTimeout(boot, 4000); return;
+    }
+    $('offline').hidden = true; $('loginForm').hidden = false;
     if (s.signedIn) { show('app'); poll(); loadEvents(); window.loadParks?.(); }
     else {
       show('login');
       $('sub').textContent = 'מחובר לרכב';
       if (!s.hasPin) $('loginMsg').textContent = 'עוד לא נקבע קוד. קבעו קוד במסך של Shomer ברכב, בכפתור "קוד לטלפון".';
     }
-  } catch (e) { $('sub').textContent = 'אין חיבור לרכב. מנסה שוב…'; setTimeout(boot, 5000); }
+  } catch (e) { $('sub').textContent = 'אין חיבור לרכב. מנסה שוב…'; $('offline').hidden = false; $('loginForm').hidden = true; show('login'); setTimeout(boot, 4000); }
 }
 
 function render(s) {

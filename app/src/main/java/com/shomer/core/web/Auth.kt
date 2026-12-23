@@ -90,7 +90,7 @@ class Auth(
         return c
     }
 
-    /** Checks the Telegram code; a session for a week on success. */
+    /** Checks the Telegram code; a session for 90 days on success, renewed while the phone keeps using it. */
     @Synchronized
     fun remoteLogin(given: String, label: String = "דפדפן"): String? {
         val c = code ?: return null
@@ -98,6 +98,13 @@ class Auth(
         if (!Tokens.constantEq(c, given.trim())) { limiter.record(false); return null }
         code = null
         return newSession(REMOTE_SESSION_MS, label, remote = true)
+    }
+
+    /** A fresh Set-Cookie for a live cookie session, so the browser's copy slides with the server's. */
+    fun renewCookie(r: Request): String? {
+        val id = r.cookie(COOKIE) ?: return null
+        val s = sessions.current(id) ?: return null
+        return cookieHeader(id, remote = s.remote)
     }
 
     fun logout(r: Request) {
@@ -162,7 +169,7 @@ class Auth(
         const val COOKIE = "shomer"
         const val TUNNEL = "tunnel"
         const val SESSION_MS = 30L * 24 * 3600 * 1000
-        const val REMOTE_SESSION_MS = 7L * 24 * 3600 * 1000
+        const val REMOTE_SESSION_MS = 90L * 24 * 3600 * 1000
     }
 }
 

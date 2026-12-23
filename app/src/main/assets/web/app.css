@@ -498,3 +498,7 @@ input[type=range]{accent-color:var(--accent)}
 .park-card .pc-top{flex-wrap:wrap}
 .park-card .pc-top .v,.park-card.long .pc-top b::after{white-space:nowrap}
 .park-card.long .pc-top b::after{display:inline-block}
+.offline{text-align:center;padding:26px 20px;margin-bottom:14px}
+.offline h2{margin:12px 0 6px}
+.offline .spin{display:inline-block;width:26px;height:26px;border-radius:50%;border:3px solid rgba(108,182,255,.25);border-top-color:var(--accent);animation:spin 0.9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}

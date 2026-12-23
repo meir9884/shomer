@@ -156,11 +156,15 @@ class WebModule : Module {
         return when {
             r.method == "GET" && !r.path.startsWith("/api/") -> asset(core, r.path)
 
-            r.path == "/api/session" -> Response.json(
-                JSONObject().put("signedIn", auth.allowed(r)).put("hasPin", auth.hasPin)
-                    .put("https", BioGate.https(auth.isRemote(r), r.header("x-forwarded-proto")))
-                    .put("bio", if (::bio.isInitialized) bio.enabled else false).toString()
-            )
+            r.path == "/api/session" -> {
+                val signed = auth.allowed(r)
+                Response.json(
+                    JSONObject().put("signedIn", signed).put("hasPin", auth.hasPin).put("shomer", true)
+                        .put("https", BioGate.https(auth.isRemote(r), r.header("x-forwarded-proto")))
+                        .put("bio", if (::bio.isInitialized) bio.enabled else false).toString(),
+                    headers = if (signed) auth.renewCookie(r)?.let { mapOf("Set-Cookie" to it) } ?: emptyMap() else emptyMap(),
+                )
+            }
 
             r.path == "/api/login" && r.method == "POST" && auth.isRemote(r) -> {
                 val b = jsonBody(r)
@@ -834,7 +838,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.27.1"
+        const val VERSION = "0.27.2"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

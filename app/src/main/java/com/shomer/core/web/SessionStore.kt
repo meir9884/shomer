@@ -19,7 +19,7 @@ class SessionStore(
         val label: String,
         val created: Long,
         var lastSeen: Long,
-        val expires: Long,
+        var expires: Long,
         val remote: Boolean,
     )
 
@@ -63,6 +63,10 @@ class SessionStore(
         val now = clock()
         val stale = now - s.lastSeen >= TOUCH_MS
         s.lastSeen = now
+        // Sliding: a phone that keeps using Shomer stays signed in; only a phone unused for the whole
+        // period has to log in again (PIN, plus the Telegram code from the internet).
+        val slid = now + (if (s.remote) Auth.REMOTE_SESSION_MS else Auth.SESSION_MS)
+        if (slid - s.expires >= TOUCH_MS) s.expires = slid
         if (stale) persist(force = false)
         return s
     }
