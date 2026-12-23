@@ -467,3 +467,34 @@ h3.sub{margin:14px 0 8px}
 }
 @media (min-width:1300px){main{max-width:1240px}}
 input[type=range]{accent-color:var(--accent)}
+
+/* ---- parking energy: banner and screen ---- */
+.park-banner{display:flex;align-items:center;gap:12px;background:linear-gradient(135deg,rgba(61,139,253,.22),rgba(108,182,255,.10));border:1px solid rgba(108,182,255,.35);border-radius:18px;padding:12px 12px 12px 8px;margin-bottom:14px;animation:pbIn .38s cubic-bezier(.2,.9,.3,1.2)}
+.park-banner[hidden]{display:none}
+@keyframes pbIn{from{opacity:0;transform:translateY(-14px) scale(.97)}}
+.park-banner .ic{flex:none;width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:rgba(108,182,255,.18);color:var(--accent)}
+.park-banner .ic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.pb-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.pb-main b{font-size:14.5px}
+.pb-main span{font-size:13px;color:#cfe3ff;line-height:1.4}
+.park-banner .btn{flex:none;height:38px}
+.pb-x{flex:none;width:34px;height:34px;border:0;border-radius:50%;background:none;color:var(--muted);font-size:22px;line-height:1;cursor:pointer}
+.pb-x:active{background:rgba(255,255,255,.08)}
+@media (max-width:520px){.park-banner{flex-wrap:wrap}.pb-main{flex-basis:calc(100% - 100px)}.park-banner .btn{margin-inline-start:50px}}
+#homeMenu .mi.wide small{white-space:normal}
+@media (min-width:900px){#homeMenu .mi.wide{grid-column:1/-1;min-height:64px}}
+.park-list .park-card{display:block;padding:12px 0}
+.park-card .pc-top{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.park-card .pc-top b{font-size:14px;font-weight:600}
+.park-card.long .pc-top b::after{content:"מעל 3.5 שע׳";margin-inline-start:8px;font-size:11px;font-weight:500;color:var(--accent);background:var(--accent-soft);border-radius:99px;padding:2px 8px}
+.pc-use{margin-top:4px;font-size:14px}
+.pc-meta{margin-top:3px;font-size:12px;color:var(--muted);line-height:1.5}
+.plink{color:var(--accent);text-decoration:none}
+.pspark{display:block;width:100%;height:56px;margin:8px 0 2px;background:rgba(255,255,255,.025);border-radius:10px}
+.plegend{font-size:11.5px;color:var(--muted);display:flex;gap:6px;align-items:center;margin:2px 0 10px}
+.plegend .d{display:inline-block;width:10px;height:3px;border-radius:2px;margin-inline-start:8px}
+.plegend .d.b{background:#6cb6ff}.plegend .d.a{background:#f5b942}
+.pb-main bdi,.pc-use bdi,.mi bdi{white-space:nowrap}
+.park-card .pc-top{flex-wrap:wrap}
+.park-card .pc-top .v,.park-card.long .pc-top b::after{white-space:nowrap}
+.park-card.long .pc-top b::after{display:inline-block}

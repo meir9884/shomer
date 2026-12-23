@@ -25,7 +25,7 @@ function show(which) {
 async function boot() {
   try {
     const s = await api('/api/session');
-    if (s.signedIn) { show('app'); poll(); loadEvents(); }
+    if (s.signedIn) { show('app'); poll(); loadEvents(); window.loadParks?.(); }
     else {
       show('login');
       $('sub').textContent = 'מחובר לרכב';
@@ -1864,6 +1864,7 @@ function open(id, push) {
   document.querySelectorAll('[data-open="' + id + '"]').forEach(b => b.setAttribute('aria-current', 'true'));
   if (id === 'v-access') $('accessBox').open = true;
   if (id === 'v-climate') window.refreshClimate && window.refreshClimate();
+  if (id === 'v-energy') window.loadParks && window.loadParks();
   if (push !== false && !(prev && wide() && t.classList.contains('split'))) history.pushState({view: id}, '');
   else if (push !== false) history.replaceState({view: id}, '');
   if (!(wide() && t.classList.contains('split'))) window.scrollTo(0, 0);
@@ -1903,4 +1904,125 @@ function sync() {
 setInterval(sync, 1000); sync();
 // Light haptic tick on the round quick actions (Android only; iOS ignores it).
 document.addEventListener('pointerdown', e => { if (e.target.closest('.qa') && navigator.vibrate) try { navigator.vibrate(6); } catch (x) {} }, {passive: true});
+}
+
+// ---------- parking energy: what the car's batteries lost while it was off ----------
+{
+const $ = id => document.getElementById(id);
+const BANNER_MS = 3.5 * 3600e3;
+const hm = ms => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? m + ' דק׳' : Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0') + ' שע׳'; };
+const when = t => new Date(t).toLocaleString('he-IL', {weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'});
+const clock = t => new Date(t).toLocaleTimeString('he-IL', {hour: '2-digit', minute: '2-digit'});
+const n = v => v != null && !isNaN(v);
+const v1 = v => (+v).toFixed(1);
+const ltr = t => { const s = document.createElement('bdi'); s.dir = 'ltr'; s.className = 'num'; s.textContent = t; return s; };
+function lastOf(p, i) { const a = p.pts || []; for (let k = a.length - 1; k >= 0; k--) if (a[k] && n(a[k][i])) return a[k][i]; return null; }
+// One line, e.g. "סוללה −2% (כ-0.53 קוט״ש, ₪0.34) · 12V 12.6→12.4V". HTML with numbers only (from our own API).
+const L = t => '<bdi dir="ltr">' + t + '</bdi>';
+const num = v => String(+v);
+function useText(p, live) {
+  const parts = [];
+  const s0 = p.soc0, s1 = live ? lastOf(p, 1) : p.soc1;
+  if (p.charged) parts.push('הרכב נטען בזמן החניה');
+  else if (n(s0) && n(s1)) {
+    const used = Math.max(0, s0 - s1), kwh = !live && n(p.kwh) ? p.kwh : null;
+    if (used < 0.05) parts.push('סוללה גדולה: ללא ירידה'); else parts.push('סוללה ' + L('−' + num(Math.round(used * 10) / 10) + '%') + (kwh != null ? ' (כ-' + L(num(kwh)) + ' קוט״ש, ' + L('₪' + num(p.cost)) + ')' : ''));
+  }
+  const a = p.volt0, b = live ? lastOf(p, 2) : p.volt1;
+  if (n(a) && n(b)) parts.push('מצבר ' + L('12V ' + v1(a) + '→' + v1(b) + 'V'));
+  return parts.join(' · ') || 'הרכב לא מסר נתוני סוללה';
+}
+function placeLink(p) {
+  if (!n(p.lat) || !n(p.lon)) return null;
+  const a = document.createElement('a'); a.className = 'plink'; a.target = '_blank'; a.rel = 'noopener';
+  a.href = 'https://maps.google.com/?q=' + (+p.lat).toFixed(5) + ',' + (+p.lon).toFixed(5);
+  a.textContent = 'מיקום במפה'; return a;
+}
+// Small chart: big-battery % (blue) and 12V (amber) over the parking.
+function spark(p) {
+  const a = (p.pts || []).filter(x => x && x.length >= 3);
+  if (a.length < 3) return null;
+  const end = a[a.length - 1][0] || 1;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 300 64'); svg.setAttribute('class', 'pspark'); svg.setAttribute('preserveAspectRatio', 'none');
+  [[1, '#6cb6ff'], [2, '#f5b942']].forEach(([i, color]) => {
+    const pts = a.filter(x => n(x[i])); if (pts.length < 2) return;
+    const vs = pts.map(x => +x[i]); let lo = Math.min(...vs), hi = Math.max(...vs);
+    const pad = i === 1 ? 1 : 0.1; if (hi - lo < pad) { const m = (hi + lo) / 2; lo = m - pad / 2; hi = m + pad / 2; }
+    const d = pts.map((x, k) => (k ? 'L' : 'M') + (4 + x[0] / end * 292).toFixed(1) + ' ' + (58 - (x[i] - lo) / (hi - lo) * 52).toFixed(1)).join(' ');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d); path.setAttribute('fill', 'none'); path.setAttribute('stroke', color); path.setAttribute('stroke-width', '2'); path.setAttribute('vector-effect', 'non-scaling-stroke');
+    svg.append(path);
+  });
+  return svg;
+}
+function row(label, value) {
+  const r = document.createElement('div'); r.className = 'row';
+  const a = document.createElement('span'); a.textContent = label;
+  const b = document.createElement('span'); b.className = 'v';
+  if (value instanceof Node) b.append(value); else b.textContent = value;
+  r.append(a, b); return r;
+}
+function renderNow(p) {
+  const box = $('eNow'); box.textContent = '';
+  if (!p) { const m = document.createElement('p'); m.className = 'muted'; m.textContent = 'הרכב דולק עכשיו. המדידה מתחילה כשהרכב נכבה.'; box.append(m); return; }
+  const dur = (p.last || Date.now()) - p.start;
+  box.append(row('נכבה', when(p.start)), row('זמן בחניה', hm(Date.now() - p.start)));
+  const s1 = lastOf(p, 1);
+  if (n(p.soc0) && n(s1)) box.append(row('סוללה גדולה', ltr(v1(p.soc0) + '% → ' + v1(s1) + '%' + (p.soc0 > s1 ? '  (−' + v1(p.soc0 - s1) + '%)' : ''))));
+  const b1 = lastOf(p, 2);
+  if (n(p.volt0) && n(b1)) box.append(row('מצבר 12V', ltr(v1(p.volt0) + 'V → ' + v1(b1) + 'V')));
+  if (n(p.voltMin)) box.append(row('12V הכי נמוך', ltr(v1(p.voltMin) + 'V')));
+  box.append(row('Shomer החזיק את הרכב ער', hm(p.awakeMs || 0)), row('Sentry צפה', hm(p.sentryMs || 0)));
+  box.append(row('מדידה אחרונה', ltr(clock(p.last || p.start))));
+  const pl = placeLink(p); if (pl) box.append(row('איפה', pl));
+  const sp = spark(p); if (sp) { box.append(sp); box.append(legend()); }
+  return dur;
+}
+function legend() { const l = document.createElement('p'); l.className = 'plegend'; l.innerHTML = '<i class="d b"></i>סוללה גדולה <i class="d a"></i>12V'; return l; }
+function renderList(parks) {
+  const ul = $('eList'); ul.textContent = '';
+  if (!parks.length) { const li = document.createElement('li'); li.className = 'muted'; li.textContent = 'עוד אין חניות שמורות. החניה הראשונה תישמר כשהרכב יודלק.'; ul.append(li); return; }
+  parks.slice(0, 40).forEach(p => {
+    const li = document.createElement('li'); li.className = 'park-card' + (p.end - p.start >= BANNER_MS ? ' long' : '');
+    const top = document.createElement('div'); top.className = 'pc-top';
+    const t = document.createElement('b'); t.textContent = when(p.start) + ' → ' + clock(p.end);
+    const d = document.createElement('span'); d.className = 'v'; d.textContent = hm(p.end - p.start);
+    top.append(t, d);
+    const use = document.createElement('div'); use.className = 'pc-use'; use.innerHTML = useText(p, false);
+    const meta = document.createElement('div'); meta.className = 'pc-meta';
+    const bits = ['ער בגלל Shomer ' + hm(p.awakeMs || 0)];
+    if (p.sentryMs) bits.push('Sentry ' + hm(p.sentryMs));
+    if (n(p.voltMin)) bits.push('12V מינ׳ ' + v1(p.voltMin) + 'V');
+    meta.textContent = bits.join(' · ');
+    const pl = placeLink(p); if (pl) { meta.append(' · '); meta.append(pl); }
+    li.append(top, use, meta);
+    const sp = spark(p); if (sp) li.append(sp);
+    ul.append(li);
+  });
+}
+function banner(parks, now) {
+  const b = $('parkBanner'), p = parks[0];
+  const show = p && !now && p.end - p.start >= BANNER_MS && Date.now() - p.end < 12 * 3600e3 && localStorage.getItem('parkSeen') !== String(p.start);
+  b.hidden = !show; if (!show) return;
+  $('pbTitle').textContent = 'חניה ארוכה: ' + hm(p.end - p.start);
+  $('pbLine').innerHTML = useText(p, false) + ' · הרכב היה ער ' + hm(p.awakeMs || 0);
+  b.dataset.id = String(p.start);
+}
+let last = null;
+window.loadParks = async function () {
+  let h;
+  try { const r = await fetch('/api/parks', {cache: 'no-store'}); if (!r.ok) return; h = await r.json(); } catch (e) { return; }
+  last = h;
+  const parks = h.parks || [], now = h.now || null;
+  renderNow(now); renderList(parks); banner(parks, now);
+  const sum = $('parkSum');
+  if (now) sum.innerHTML = 'מאז הכיבוי (' + hm(Date.now() - now.start) + '): ' + useText(now, true);
+  else if (parks[0]) sum.innerHTML = 'בחניה האחרונה: ' + useText(parks[0], false);
+};
+$('pbClose').onclick = () => { localStorage.setItem('parkSeen', $('parkBanner').dataset.id || ''); $('parkBanner').hidden = true; };
+$('pbMore').onclick = () => { localStorage.setItem('parkSeen', $('parkBanner').dataset.id || ''); $('parkBanner').hidden = true; window.shomerNav && window.shomerNav.open('v-energy'); };
+window.loadParks();
+setInterval(() => { if (!document.hidden) window.loadParks(); }, 120000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) window.loadParks(); });
 }

@@ -59,6 +59,9 @@ class ParkedModule : Module {
     @Volatile var lastProbe = ""
         private set
     @Volatile var lastHold = ""
+    /** True while Shomer keeps the head unit awake after ACC-OFF (the parking energy log counts this time). */
+    @Volatile var holdingNow = false
+        private set
         private set
     @Volatile private var parkTick = 0L
     @Volatile private var railsOn = false
@@ -141,6 +144,7 @@ class ParkedModule : Module {
             if (sdMounted() || sdExist().equals("true", ignoreCase = true)) sdSeenWhileOn = true
             if (wasParked) onAccOn()
             writeBeat(false)
+            holdingNow = false
             dataWanted = false
             wasParked = false
             parkTick = 0
@@ -166,6 +170,7 @@ class ParkedModule : Module {
         val radiosOk = ParkedNet.radiosAllowed(h.level, volt, soc, minSoc)
         val stop = hardStop(volt, soc, minSoc)
         val holding = conf.hold && !stop
+        holdingNow = holding
 
         if (!wasParked) {
             parkTick = 0

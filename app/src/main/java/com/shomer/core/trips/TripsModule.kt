@@ -37,6 +37,10 @@ class TripsModule : Module {
     private lateinit var tripsFile: File
     private lateinit var chargesFile: File
     private lateinit var confFile: File
+    private lateinit var parksFile: File
+    private lateinit var parkNowFile: File
+    /** The parking in progress (persisted so a core restart does not lose it). */
+    @Volatile private var park: JSONObject? = null
     @Volatile private var running = false
     private var thread: Thread? = null
     private val unsub = mutableListOf<() -> Unit>()
@@ -56,10 +60,15 @@ class TripsModule : Module {
         tripsFile = File(core.paths.state, "trips.jsonl")
         chargesFile = File(core.paths.state, "charges.jsonl")
         confFile = File(core.paths.state, "energy.conf")
+        parksFile = File(core.paths.state, "parks.jsonl")
+        parkNowFile = File(core.paths.state, "park_now.json")
+        park = try { if (parkNowFile.exists()) JSONObject(parkNowFile.readText()) else null } catch (_: Throwable) { null }
         running = true
         unsub += core.vehicle.observe { v ->
             if (v.power.on && v.gear != Gear.P && v.gear != Gear.UNKNOWN && trip == null) thread?.interrupt() // read now: a trip starts
             if (!v.power.on && trip != null) thread?.interrupt()
+            if (v.power.on && park != null) thread?.interrupt() // close the parking with the numbers from before the start
+            if (!v.power.on && park == null && trip == null) thread?.interrupt()
             if (trip != null && v.speedKmh > 0) { tripMax = maxOf(tripMax, v.speedKmh); tripSpeedSum += v.speedKmh; tripSpeedN++ }
         }
         core.trips = this
@@ -137,6 +146,8 @@ class TripsModule : Module {
         if (!soc.isNaN()) lastSoc = soc
         chargingNow = charge != null
 
+        parkStep(v.power.on, s, now, core.location.value?.takeIf { now - it.at < 30 * 60_000L })
+
         detail = buildString {
             if (!s.socPct.isNaN()) append("סוללה ${s.socPct.toInt()}%")
             if (s.evRangeKm >= 0) append(" · ${s.evRangeKm} ק״מ חשמלי")
@@ -147,6 +158,44 @@ class TripsModule : Module {
     }
 
     private var lastSoc = Double.NaN
+
+    // ---- parking energy: from switching off to switching on
+    private fun parkStep(on: Boolean, s: CarStats, now: Long, fix: com.shomer.core.vehicle.Fix?) {
+        val soc = s.socPct.takeIf { !it.isNaN() }
+        val volt = s.volt12.takeIf { !it.isNaN() }
+        val p = park
+        if (!on && p == null) {
+            if (soc == null && volt == null) return
+            park = ParkLog.start(now, soc, volt, s.fuelPct.takeIf { it >= 0 }, fix?.lat, fix?.lon)
+            savePark(); Log.i(TAG, "parking started: soc=$soc volt=$volt"); return
+        }
+        if (p == null) return
+        if (!p.has("lat")) fix?.let { p.put("lat", it.lat).put("lon", it.lon) }
+        if (!on) {
+            val awake = core.parked?.holdingNow == true
+            val st = core.recorder?.sentryState ?: ""
+            ParkLog.sample(p, now, soc, volt, awake, sentry = st == "שומר" || st.startsWith("אירוע"))
+            savePark(); return
+        }
+        park = null
+        try { parkNowFile.delete() } catch (_: Throwable) {}
+        val (cap, price) = conf()
+        val done = ParkLog.finish(p, now, soc, volt, cap, price)
+        if (now - done.getLong("start") < 5 * 60_000L) return // a quick stop is not a parking
+        append(parksFile, done)
+        core.emit("park_end")
+        Log.i(TAG, "parking saved: ${(now - done.getLong("start")) / 60_000} min, used ${done.opt("usedPct")}%, 12V ${done.opt("volt0")}→${done.opt("volt1")}")
+    }
+
+    private fun savePark() {
+        val p = park ?: return
+        try { parkNowFile.parentFile?.mkdirs(); parkNowFile.writeText(p.toString()) } catch (_: Throwable) {}
+    }
+
+    /** Parkings newest first, and the one in progress (null when the car is on). */
+    fun parks(limit: Int = 60): JSONObject = JSONObject()
+        .put("parks", tail(parksFile, limit)).put("now", park?.let { JSONObject(it.toString()) } ?: JSONObject.NULL)
+        .put("battery_kwh", conf().first).put("price_kwh", conf().second)
 
     private fun finishCharge(c: JSONObject, now: Long) {
         charge = null
