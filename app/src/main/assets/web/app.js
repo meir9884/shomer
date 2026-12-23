@@ -423,15 +423,23 @@ function live() {
 }
 
 async function loadLib() {
-  const r = await fetch('/api/library'); lib = r.ok ? await r.json() : null; drawLib();
+  if (lib) drawLib(); // what is known shows at once, then it is refreshed
+  let next = null;
+  try { const r = await fetch('/api/library'); next = r.ok ? await r.json() : null; } catch (e) {}
+  lib = next;
+  if (!$('tab-lib').hidden) drawLib();
 }
+if (window.inCar) setTimeout(() => { if (!lib) loadLib(); }, 4000); // the list is ready before it is asked for
 document.querySelectorAll('#libKind button').forEach(b => b.addEventListener('click', () => {
   kind = b.dataset.k;
   document.querySelectorAll('#libKind button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
   drawLib();
 }));
 const fmtSize = n => n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n > 1e6 ? Math.round(n / 1e6) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
-const fmtTime = t => new Date(t).toLocaleString('he-IL', {day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'});
+// One formatter for all rows: building one per row is slow.
+const DAY_HOUR = new Intl.DateTimeFormat('he-IL', {day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'});
+const HOUR = new Intl.DateTimeFormat('he-IL', {hour: '2-digit', minute: '2-digit'});
+const fmtTime = t => DAY_HOUR.format(new Date(t));
 function storeBadge(storage) {
   const b = document.createElement('i');
   const sd = storage === 'sd';
@@ -449,7 +457,7 @@ function paintStore(el, storage) {
 function clipLi(c) {
   const li = document.createElement('li');
   const a = document.createElement('span');
-  a.textContent = new Date(c.t).toLocaleTimeString('he-IL', {hour: '2-digit', minute: '2-digit'});
+  a.textContent = HOUR.format(new Date(c.t));
   const b = document.createElement('i'); b.className = 'badge' + (c.parked ? ' p' : '');
   b.textContent = c.photo ? 'תמונה' : c.id.startsWith('events/') ? 'אירוע' : c.parked ? 'חניה' : 'נסיעה'; a.append(b);
   a.append(storeBadge(c.storage));
@@ -457,9 +465,20 @@ function clipLi(c) {
   d.textContent = fmtTime(c.t) + (c.dur ? ' · ' + c.dur + ' שנ׳' : '') + ' · ' + fmtSize(c.size);
   li.append(a, d); li.addEventListener('click', () => c.photo ? openPhoto(c) : openPlayer(c)); return li;
 }
+let drawn = '', drawnKind = '', waiting = [];
+/** The first rows now, the rest as the list is scrolled. */
+function more(n) { waiting.splice(0, n).forEach(f => $('clips').append(f())); }
+window.addEventListener('scroll', () => {
+  if (waiting.length && !$('tab-lib').hidden && window.innerHeight + window.scrollY > document.documentElement.scrollHeight - 900) more(40);
+}, {passive: true});
 function drawLib() {
-  const ul = $('clips'); ul.textContent = '';
+  const sign = lib && kind + JSON.stringify(kind === 'events' || kind === 'saved' ? lib[kind] : lib);
+  if (sign && sign === drawn) return; // nothing new: keep the rows and the place in the list
+  const ul = $('clips'), rows = Math.max(40, drawnKind === kind ? ul.children.length : 0);
+  drawn = sign || ''; drawnKind = kind; waiting = [];
+  ul.textContent = '';
   if (!lib) { ul.innerHTML = '<li class="muted">אין גישה להקלטות עכשיו</li>'; return; }
+  const put = c => waiting.push(() => clipLi(c));
   const all = [];
   (lib.events || []).forEach(c => all.push(c));
   (lib.saved || []).forEach(c => all.push(c));
@@ -467,14 +486,18 @@ function drawLib() {
   (lib.photos || []).forEach(c => all.push(Object.assign({photo: true}, c)));
   if (kind === 'days') {
     for (const d of lib.days) {
-      const h = document.createElement('li'); h.className = 'day';
-      h.textContent = new Date(d.day).toLocaleDateString('he-IL', {weekday: 'long', day: 'numeric', month: 'numeric'}) + ' · ' + d.clips.length + ' קטעים';
-      ul.append(h); d.clips.forEach(c => ul.append(clipLi(c)));
+      waiting.push(() => {
+        const h = document.createElement('li'); h.className = 'day';
+        h.textContent = new Date(d.day).toLocaleDateString('he-IL', {weekday: 'long', day: 'numeric', month: 'numeric'}) + ' · ' + d.clips.length + ' קטעים';
+        return h;
+      });
+      d.clips.forEach(put);
     }
-  } else if (kind === 'all') all.sort((a, b) => b.t - a.t).forEach(c => ul.append(clipLi(c)));
-  else if (kind === 'park') all.filter(c => c.parked && !String(c.id).startsWith('events/')).forEach(c => ul.append(clipLi(c)));
-  else if (kind === 'drive') all.filter(c => !c.parked && String(c.id).startsWith('rec/')).forEach(c => ul.append(clipLi(c)));
-  else (lib[kind] || []).forEach(c => ul.append(clipLi(c)));
+  } else if (kind === 'all') all.sort((a, b) => b.t - a.t).forEach(put);
+  else if (kind === 'park') all.filter(c => c.parked && !String(c.id).startsWith('events/')).forEach(put);
+  else if (kind === 'drive') all.filter(c => !c.parked && String(c.id).startsWith('rec/')).forEach(put);
+  else (lib[kind] || []).forEach(put);
+  more(rows);
   if (!ul.children.length) ul.innerHTML = '<li class="muted">' + (kind === 'events' ? 'אין אירועים. כש-Sentry יזהה תנועה ליד הרכב, הקליפ יופיע כאן.' : 'אין כאן עדיין הקלטות') + '</li>';
 }
 

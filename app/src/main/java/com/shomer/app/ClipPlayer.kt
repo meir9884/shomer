@@ -35,7 +35,7 @@ import java.util.concurrent.TimeUnit
  * One GL pass picks a camera out of the 2x2 picture and can straighten it, as the phone's player does.
  * Everything that touches the player or GL runs on one thread; the page only reads [state].
  */
-class ClipPlayer(root: FrameLayout, private val base: String, private val cookie: () -> String?) : SurfaceHolder.Callback {
+class ClipPlayer(root: FrameLayout, private val base: String, private val onOpen: () -> Unit, private val cookie: () -> String?) : SurfaceHolder.Callback {
     private val view = SurfaceView(root.context).apply { visibility = View.GONE }
     private val thread = HandlerThread("clip-player").apply { start() }
     private val h = Handler(thread.looper)
@@ -66,6 +66,7 @@ class ClipPlayer(root: FrameLayout, private val base: String, private val cookie
     /** Plays /api/video?[query] in this part of the page (screen pixels). */
     @JavascriptInterface
     fun open(query: String, x: Int, y: Int, w: Int, height: Int) {
+        onOpen()
         view.post {
             view.layoutParams = FrameLayout.LayoutParams(w, height, Gravity.TOP or Gravity.LEFT).apply { leftMargin = x; topMargin = y }
             view.visibility = View.VISIBLE

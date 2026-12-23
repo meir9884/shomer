@@ -51,7 +51,7 @@
   try { saved = JSON.parse(localStorage.getItem('carlive') || '{}') || {}; } catch (e) {}
   const flat = saved.flat || {}, mirror = saved.mirror || {};
   let cam = 'all', wide = false, z = 1, cx = .5, cy = .5;
-  let opened = false, alive = false, frames = -1, grewAt = 0, askedAt = 0, tickT = 0, snapT = 0, sendT = 0, stillAt = 0;
+  let opened = false, alive = false, frames = -1, grewAt = 0, askedAt = 0, openedAt = 0, tickT = 0, snapT = 0, sendT = 0, stillAt = 0;
   const single = () => cam !== 'all';
 
   /** The part of the picture on screen, as fractions of it. In the wide view the top and bottom are cut to fill. */
@@ -108,6 +108,18 @@
     const r = stage.getBoundingClientRect(), k = window.devicePixelRatio || 1;
     window.ShomerPanel.show(Math.round(r.left * k), Math.round(r.top * k), Math.round(r.width * k), Math.round(r.height * k));
   }
+  /** Where the picture will be, computed while the page is still closed (car.css: 4:3, full height, on the left). */
+  function ready(how) {
+    if (!window.ShomerPanel || opened) return;
+    const k = window.devicePixelRatio || 1, h = document.documentElement.clientHeight;
+    window.ShomerPanel[how](0, 0, Math.round(h * 4 / 3 * k), Math.round(h * k));
+  }
+  setTimeout(() => ready('prepare'), 2500);
+  // The finger is on the button: start the picture now, it is there when the page opens.
+  addEventListener('load', () => {
+    const b = document.querySelector('#dock [data-tab="live"]');
+    if (b) b.addEventListener('pointerdown', () => { ready('show'); setTimeout(() => { if (!opened && window.ShomerPanel) { window.ShomerPanel.hide(); } }, 900); });
+  });
   async function tick() {
     clearTimeout(tickT);
     if (!opened) return;
@@ -122,7 +134,7 @@
       if (was !== alive) paint();
       if (was && !alive) still();
     }
-    tickT = setTimeout(tick, alive ? 1000 : 250);
+    tickT = setTimeout(tick, alive ? 1000 : Date.now() - openedAt < 2500 ? 40 : 250);
   }
 
   // ---------- stills, only while there is no video ----------
@@ -215,7 +227,7 @@
   addEventListener('resize', () => { if (opened) { paint(); place(); send(); } });
 
   window.Live = {
-    open() { opened = true; alive = false; frames = -1; grewAt = 0; stillAt = 0; img.removeAttribute('src'); paint(); place(); tick(); still(); },
+    open() { opened = true; openedAt = Date.now(); alive = false; frames = -1; grewAt = 0; stillAt = 0; img.removeAttribute('src'); paint(); place(); tick(); still(); },
     close() {
       if (!opened) return;
       opened = alive = false;

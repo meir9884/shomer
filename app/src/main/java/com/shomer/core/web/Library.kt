@@ -50,11 +50,16 @@ class Library(private val bases: List<File>) {
 
     private fun clips(dir: File, prefix: String): List<JSONObject> {
         return dir.listFiles { f -> f.name.endsWith(".mp4") }.orEmpty().map { f ->
+            val size = f.length()
+            // A finished clip never changes, so it is read once: 1500 clips took 2.3 s on every visit.
+            known[f.path]?.takeIf { it.optLong("size") == size }?.let { return@map it }
             val data = File(f.path.removeSuffix(".mp4") + ".jsonl")
-            val clip = JSONObject().put("id", prefix + f.name).put("size", f.length()).put("t", ClipTime.of(f))
+            val clip = JSONObject().put("id", prefix + f.name).put("size", size).put("t", ClipTime.of(f))
                 .put("parked", f.name.contains("_p")).put("data", data.exists())
                 .put("storage", Storage.location(f.absolutePath))
             durationS(data)?.let { clip.put("dur", it) }
+            if (known.size > 8000) known.clear()
+            known[f.path] = clip
             clip
         }
     }
@@ -123,6 +128,9 @@ class Library(private val bases: List<File>) {
     }
 
     companion object {
+        /** Path → what the list says about it; read-only once stored. */
+        private val known = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
+
         val ID = Regex("(rec/\\d{4}-\\d{2}-\\d{2}/|saved/|events/)[A-Za-z0-9_-]{1,64}\\.mp4")
         val PHOTO = Regex("(photos/|saved/|events/)[A-Za-z0-9._-]{1,80}\\.(jpg|jpeg)", RegexOption.IGNORE_CASE)
 

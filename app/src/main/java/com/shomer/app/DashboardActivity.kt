@@ -84,7 +84,7 @@ class DashboardActivity : Activity() {
         val root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()); layoutDirection = View.LAYOUT_DIRECTION_LTR }
         root.addView(web, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         panel = LivePanel(root, control)
-        clip = ClipPlayer(root, BASE) { CookieManager.getInstance().getCookie(BASE) }
+        clip = ClipPlayer(root, BASE, { panel.giveWay() }) { CookieManager.getInstance().getCookie(BASE) }
         web.addJavascriptInterface(panel, "ShomerPanel") // only our own pages load here
         web.addJavascriptInterface(clip, "ShomerClip")
         setContentView(root)
