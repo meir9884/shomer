@@ -208,18 +208,24 @@ function paintTelemetry(s) {
   }
 }
 
+let silent = 0;
 async function poll() {
   clearTimeout(timer);
   if (document.hidden) return;
+  let answered = false;
   try {
     const s = await api('/api/status');
+    answered = true; silent = 0;
     if (s._status === 401) { if (!renewInCar()) show('login'); return; }
     if (s._status !== 200 || !s.vehicle) throw Error('no status');
     render(s);
     if (window.carPaint) window.carPaint(s);
     if (window.activityChanged) window.activityChanged(s.activityRev);
     window.refreshClimate && window.refreshClimate();
-  } catch (e) { $('powerNow').textContent = 'אין חיבור'; $('lockState').textContent = 'מצב נעילה לא ידוע'; $('sub').textContent = 'החיבור לרכב נותק, מנסה שוב…'; if ($('linkPill')) { $('linkPill').textContent = 'מנותק'; $('linkPill').className = 'pill bad'; } }
+  } catch (e) { $('powerNow').textContent = 'אין חיבור'; $('lockState').textContent = 'מצב נעילה לא ידוע'; $('sub').textContent = 'החיבור לרכב נותק, מנסה שוב…'; if ($('linkPill')) { $('linkPill').textContent = 'מנותק'; $('linkPill').className = 'pill bad'; }
+    // The core is down: the app shows its start button instead of a dead page.
+    if (!answered && ++silent >= 4 && / ShomerCar/.test(navigator.userAgent)) { silent = 0; location.href = 'shomer://retry'; }
+  }
   timer = setTimeout(poll, 3000);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('app').hidden) poll(); });
@@ -388,6 +394,7 @@ $('stopYes').addEventListener('click', async () => {
   clearTimeout(timer);
   $('sub').textContent = 'Shomer נעצר. הפעלה חוזרת מהמסך ברכב.';
   $('app').hidden = true; $('logout').hidden = true;
+  if (/ ShomerCar/.test(navigator.userAgent)) location.href = 'shomer://retry';
 });
 boot();
 }
@@ -472,8 +479,8 @@ function drawLib() {
 }
 
 // Player: WebGL draws the 2x2 grid video, one camera, optionally straightened (fisheye removed).
-const v = $('pVideo'), cv = $('pCanvas');
-let gl = null, prog = null, tex = null, cur = null, cam = 'all', raf = 0;
+const v = window.carVideo || $('pVideo'), cv = $('pCanvas');
+let gl = null, prog = null, tex = null, cur = null, cam = 'all', raf = 0, dragging = false;
 const VS = 'attribute vec2 p;varying vec2 uv;void main(){uv=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}';
 const FS = `precision highp float;varying vec2 uv;uniform sampler2D t;uniform vec4 tile;uniform float s;
 const vec2 C=vec2(636.4,497.5);const float F=350.66;const float K1=1.9009;const float K2=-1.3351;
@@ -491,8 +498,13 @@ function initGl() {
   tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
   for (const [k, val] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, val);
 }
+function progress() {
+  if (v.duration) { $('pSeek').value = Math.round(v.currentTime / v.duration * 1000); $('pTime').textContent = mmss(v.currentTime) + (v.native ? ' / ' + mmss(v.duration) : ''); }
+}
+const mmss = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
 function draw() {
   raf = requestAnimationFrame(draw);
+  if (v.native) { if (!dragging) progress(); return; } // the app draws the picture itself
   if (!gl || v.readyState < 2) return;
   const single = cam !== 'all', aspect = single ? 4 / 3 : v.videoWidth / v.videoHeight || 4 / 3;
   const W = cv.clientWidth * devicePixelRatio, H = cv.clientHeight * devicePixelRatio;
@@ -504,18 +516,21 @@ function draw() {
   gl.uniform4f(gl.getUniformLocation(prog, 'tile'), single ? (i % 2) * .5 : 0, single ? Math.floor(i / 2) * .5 : 0, single ? .5 : 1, single ? .5 : 1);
   gl.uniform1f(gl.getUniformLocation(prog, 's'), single && $('pStraight').checked ? 1 : 0);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-  if (v.duration) { $('pSeek').value = Math.round(v.currentTime / v.duration * 1000); $('pTime').textContent = Math.floor(v.currentTime / 60) + ':' + String(Math.floor(v.currentTime % 60)).padStart(2, '0'); }
+  progress();
 }
 function clipQuery(c) {
   return 'f=' + encodeURIComponent(c.id) + (c.storage ? '&s=' + encodeURIComponent(c.storage) : '');
 }
 function openPlayer(c) {
-  cur = c; if (!gl) initGl();
+  cur = c; if (!gl && !v.native) initGl();
   $('pTitle').textContent = fmtTime(c.t) + ' · ' + fmtSize(c.size);
   paintStore($('pStore'), c.storage);
   $('pPhoto').hidden = true; $('pPhoto').removeAttribute('src');
   cv.hidden = false;
+  $('player').hidden = false; // the app's player takes its place on screen from the canvas
+  $('player').classList.remove('photo');
   v.src = '/api/video?' + clipQuery(c);
+  if (v.native) v.show(cam, $('pStraight').checked);
   $('pDl').href = v.src + '&dl=1';
   $('pKeep').hidden = c.id.startsWith('saved/');
   document.querySelector('.pctl').hidden = false;
@@ -532,6 +547,7 @@ function openPhoto(c) {
   $('pKeep').hidden = true;
   $('pDl').href = $('pPhoto').src + '&dl=1';
   document.querySelector('.pctl').hidden = true;
+  $('player').classList.add('photo');
   $('player').hidden = false;
   cancelAnimationFrame(raf);
 }
@@ -544,11 +560,16 @@ function closePlayer() {
 $('pClose').addEventListener('click', closePlayer);
 $('pPlay').addEventListener('click', () => v.paused ? v.play() : v.pause());
 v.addEventListener('play', () => $('pPlay').textContent = '❚❚'); v.addEventListener('pause', () => $('pPlay').textContent = '▶');
-$('pSeek').addEventListener('input', e => { if (v.duration) v.currentTime = e.target.value / 1000 * v.duration; });
+$('pSeek').addEventListener('input', e => { dragging = true; if (v.duration) v.currentTime = e.target.value / 1000 * v.duration; });
+$('pSeek').addEventListener('change', () => { setTimeout(() => { dragging = false; }, 300); });
+$('pStraight').addEventListener('change', () => { if (v.native) v.show(cam, $('pStraight').checked); });
 document.querySelectorAll('#pCam button').forEach(b => b.addEventListener('click', () => {
   cam = b.dataset.c; document.querySelectorAll('#pCam button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  if (v.native) v.show(cam, $('pStraight').checked);
 }));
-v.addEventListener('error', () => { const h = $('hint'); h.textContent = 'הדפדפן לא מצליח לנגן את הקובץ (HEVC). אפשר להוריד ולפתוח בנגן.'; h.hidden = false; });
+v.addEventListener('error', () => {
+  if (v.native) { window.shomerUI.hint('לא הצלחתי לנגן את ההקלטה. אפשר לנסות שוב, או קטע אחר.'); return; }
+  const h = $('hint'); h.textContent = 'הדפדפן לא מצליח לנגן את הקובץ (HEVC). אפשר להוריד ולפתוח בנגן.'; h.hidden = false; });
 async function act(path) {
   const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify({f: cur.id, s: cur.storage})});
   if (r.ok) { closePlayer(); loadLib(); }

@@ -37,21 +37,28 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
         </provider>
         <activity
-            android:name="com.shomer.app.MainActivity"
-            android:exported="true"
+            android:name="com.shomer.app.SystemActivity"
+            android:exported="false"
             android:screenOrientation="landscape"
-            android:configChanges="orientation|screenSize|keyboardHidden">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:configChanges="orientation|screenSize|keyboardHidden" />
 
         <activity
             android:name="com.shomer.app.DashboardActivity"
             android:exported="false"
+            android:launchMode="singleTask"
             android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- The app opens on the dashboard. The old name stays, so icons and shortcuts in the car keep working. -->
+        <activity-alias
+            android:name="com.shomer.app.MainActivity"
+            android:targetActivity="com.shomer.app.DashboardActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <receiver
             android:name="com.shomer.app.BootReceiver"

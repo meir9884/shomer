@@ -117,7 +117,6 @@
 .car #tab-trips>.me .pair{flex:1;margin-right:24px;text-align:right}
 .car #tab-trips .me b{font-size:26px}
 .car .panel h3{font-size:16px}
-.car .pbar .icon-btn,.car .pctl .icon-btn{width:60px;height:60px;font-size:22px}
 .car .list .trip-card{display:block}
 .car .trip-card svg{height:64px}
 .car .trip-card>div{flex-wrap:wrap}
@@ -175,3 +174,34 @@
 .car .cl-bar button.on{background:var(--accent);color:#04101e;font-weight:600}
 /* the video is behind the page: everything over it must be clear */
 .car.livecam,.car.livecam body,.car.livecam main,.car.livecam .cl-stage{background:transparent}
+
+/* ---------- recordings player ---------- Same layout as the cameras: picture on the left, controls beside it. */
+.car .player{right:116px;display:block}
+.car .player[hidden]{display:none}
+.car .player #pCanvas{position:absolute;top:0;left:0;width:calc(100vh*4/3);height:100vh}
+.car .player #pPhoto{position:absolute;top:0;left:0;width:100%;height:100vh;object-fit:contain}
+.car .player #pVideo{display:none}
+.car .pbar{position:absolute;top:0;right:0;left:calc(100vh*4/3);padding:14px 18px;background:#0a0d12;height:84px}
+.car .player.photo .pbar{left:auto;background:none}
+.car .ptitle{font-size:16px;margin-right:12px}
+.car .pbar .icon-btn{flex:none;width:56px;height:56px}
+.car .pbar .icon-btn svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.car .pctl{position:absolute;top:84px;bottom:0;right:0;left:calc(100vh*4/3);margin:0;padding:0 18px 16px;border:0;border-radius:0;box-shadow:none;background:#0a0d12;display:flex;flex-direction:column;justify-content:space-between}
+.car .pctl[hidden]{display:none}
+.car #pCam{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-gap:8px;background:none;border:0;padding:0}
+.car #pCam button{min-height:50px;box-shadow:none;border:1px solid var(--line2);border-radius:18px;background:rgba(255,255,255,.05);color:var(--ink);font-size:17px}
+.car #pCam button:first-child{grid-column:1/-1}
+.car #pCam button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#04101e;font-weight:600}
+.car .prow{display:block;margin:0;text-align:center}
+.car .prow .icon-btn{width:64px;height:64px;margin:0 auto 4px;background:var(--accent);border:0;color:#04101e}
+.car .prow .icon-btn svg{width:34px;height:34px;fill:currentColor}
+.car .prow input[type=range]{display:block;width:100%;height:30px;margin:0}
+.car .pctl .num{font-size:16px;direction:ltr;display:inline-block}
+.car .pctl .row{min-height:46px;padding:0;border:0}
+.car .pctl .btns{display:flex;margin:0}
+.car .pctl .btns .btn{flex:1;margin:0;min-height:52px}
+.car .pctl .btns .btn+.btn.danger-t{margin-right:10px}
+/* the video is behind the page: only the player and the rail stay drawn */
+.car.clipcam,.car.clipcam body,.car.clipcam .player{background:transparent}
+.car.clipcam main{visibility:hidden}
+.car .car-sys{display:flex;align-items:center;justify-content:center;text-decoration:none;color:var(--ink);margin:0 0 12px}

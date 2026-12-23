@@ -46,7 +46,7 @@ test("live view keeps iPhone fallback and adds reconnect tools", () => {
 });
 
 test("scripts avoid syntax the car's WebView cannot parse", () => {
-  for (const [name, src] of [["app.js", app], ["live.js", live], ["sw.js", sw], ["car.js", car], ["carlive.js", carLive]]) {
+  for (const [name, src] of [["app.js", app], ["live.js", live], ["sw.js", sw], ["car.js", car], ["carlive.js", carLive], ["carclip.js", readFileSync(new URL("../app/src/main/assets/web/carclip.js", import.meta.url), "utf8")]]) {
     const code = src.replace(/^\s*(\/\/|\/?\*).*$/gm, "");
     assert.doesNotMatch(code, /\?\.[A-Za-z_([]|\?\?|\|\|=|&&=/, name);
   }

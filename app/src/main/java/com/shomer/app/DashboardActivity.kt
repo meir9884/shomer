@@ -3,6 +3,7 @@ package com.shomer.app
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import android.view.View
@@ -25,9 +26,12 @@ import android.widget.FrameLayout
 class DashboardActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var panel: LivePanel
+    private lateinit var clip: ClipPlayer
     private val control by lazy { CoreControl(applicationContext) }
     private val retry = Runnable { open(renew = false) }
     @Volatile private var opening = false
+    private var starting = false
+    private var waitingText = ""
     private val prefs by lazy { getSharedPreferences("dash", MODE_PRIVATE) }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -42,7 +46,12 @@ class DashboardActivity : Activity() {
             webViewClient = object : WebViewClient() {
                 // Only our own dashboard opens here; links (maps, zrok) stay outside.
                 override fun shouldOverrideUrlLoading(v: WebView, url: String): Boolean {
-                    if (url.startsWith(SESSION_URL)) { open(renew = true); return true }
+                    when (url.removeSuffix("/")) {
+                        SESSION_URL -> open(renew = true)
+                        "shomer://retry" -> open(renew = false)
+                        "shomer://start" -> startCore()
+                        "shomer://system" -> startActivity(Intent(this@DashboardActivity, SystemActivity::class.java))
+                    }
                     return !url.startsWith("$BASE/")
                 }
 
@@ -75,7 +84,9 @@ class DashboardActivity : Activity() {
         val root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()); layoutDirection = View.LAYOUT_DIRECTION_LTR }
         root.addView(web, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         panel = LivePanel(root, control)
+        clip = ClipPlayer(root, BASE) { CookieManager.getInstance().getCookie(BASE) }
         web.addJavascriptInterface(panel, "ShomerPanel") // only our own pages load here
+        web.addJavascriptInterface(clip, "ShomerClip")
         setContentView(root)
         Log.i(TAG, "WebView ${WebView.getCurrentWebViewPackage()?.versionName}")
         // An older version's files must not be served from the offline cache after an update.
@@ -85,7 +96,24 @@ class DashboardActivity : Activity() {
             WebStorage.getInstance().deleteAllData()
             prefs.edit().putLong("cacheFor", build).apply()
         }
+        RecoverReceiver.schedule(applicationContext)
         open(renew = false)
+    }
+
+    /** The start button of the waiting page: the user asks, so an earlier "stop" is cleared. */
+    private fun startCore() {
+        if (starting) return
+        starting = true
+        waiting("Shomer מופעל…")
+        Thread {
+            val r = control.start(userAsked = true)
+            runOnUiThread {
+                starting = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (r.startsWith("adb")) waiting(getString(R.string.start_failed, r.removePrefix("adb: ")))
+                else open(renew = false)
+            }
+        }.start()
     }
 
     /** Gets a car session and loads the dashboard; while the core does not answer, keeps trying. */
@@ -99,13 +127,17 @@ class DashboardActivity : Activity() {
                 opening = false
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (id == null) { waiting(); return@runOnUiThread }
-                CookieManager.getInstance().setCookie(BASE, "shomer=$id; Path=/") { web.loadUrl("$BASE/") }
+                CookieManager.getInstance().setCookie(BASE, "shomer=$id; Path=/") { waitingText = ""; web.loadUrl("$BASE/") }
             }
         }.start()
     }
 
-    private fun waiting() {
-        web.loadDataWithBaseURL(null, WAITING, "text/html", "utf-8", null)
+    private fun waiting(text: String = if (starting) "Shomer מופעל…" else "Shomer לא פועל כרגע") {
+        // Reloading the same page every few seconds would swallow a press on its button.
+        if (text != waitingText) {
+            waitingText = text
+            web.loadDataWithBaseURL(null, WAITING.replace("%s", android.text.TextUtils.htmlEncode(text)), "text/html", "utf-8", null)
+        }
         web.removeCallbacks(retry)
         web.postDelayed(retry, 4_000)
     }
@@ -145,6 +177,7 @@ class DashboardActivity : Activity() {
         web.removeCallbacks(retry)
         web.destroy()
         panel.release()
+        clip.release()
         super.onDestroy()
     }
 
@@ -157,8 +190,10 @@ class DashboardActivity : Activity() {
         const val BASE = "http://127.0.0.1:8080"
         /** The page navigates here when its session is gone (see app.js); never leaves the app. */
         const val SESSION_URL = "shomer://session"
-        const val WAITING = "<html dir='rtl'><body style='background:#05070a;color:#e8edf5;font-family:sans-serif;" +
-            "display:flex;align-items:center;justify-content:center;height:90vh;text-align:center'>" +
-            "<div><h2>Shomer לא עונה כרגע</h2><p>מנסה שוב כל כמה שניות. אם זה נמשך, חזרו למסך הקודם ולחצו על הפעלה.</p></div></body></html>"
+        const val WAITING = "<html dir='rtl'><head><style>a{display:inline-block;margin:0 8px;padding:18px 34px;border-radius:18px;" +
+            "background:#6cb6ff;color:#04101e;font-size:20px;font-weight:600;text-decoration:none}a+a{background:#1a2333;color:#e8edf5}</style></head>" +
+            "<body style='background:#05070a;color:#e8edf5;font-family:sans-serif;display:flex;align-items:center;justify-content:center;" +
+            "height:90vh;text-align:center'><div><h2>%s</h2><p style='margin-bottom:30px'>כשהוא יפעל, המסך ייפתח לבד.</p>" +
+            "<a href='shomer://start'>הפעלה</a><a href='shomer://system'>מסך תחזוקה</a></div></body></html>"
     }
 }

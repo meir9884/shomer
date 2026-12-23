@@ -17,10 +17,10 @@ import java.net.NetworkInterface
 import java.util.concurrent.Executors
 
 /**
- * The screen in the car: is Shomer running, what it sees, how loaded the head unit is,
+ * Maintenance screen, opened from the dashboard (settings → system) or when the core is down: is Shomer running, what it sees, how loaded the head unit is,
  * and the two buttons that matter (start, stop now). It refreshes only while visible.
  */
-class MainActivity : Activity() {
+class SystemActivity : Activity() {
     private lateinit var control: CoreControl
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -71,7 +71,7 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.start).setOnClickListener { act(R.string.st_starting) { startCore() } }
         findViewById<Button>(R.id.stop).setOnClickListener { act(R.string.st_stopping) { control.stop() } }
         findViewById<Button>(R.id.pin).setOnClickListener { askPin() }
-        findViewById<Button>(R.id.dashboard).setOnClickListener { startActivity(android.content.Intent(this, DashboardActivity::class.java)) }
+        findViewById<Button>(R.id.dashboard).setOnClickListener { finish() }
         for ((id, action) in listOf(R.id.qLock to "lock", R.id.qUnlock to "unlock", R.id.qAcOn to "ac_on", R.id.qAcOff to "ac_off"))
             findViewById<Button>(id).setOnClickListener { carAction(it, action) }
         val update = LocalUpdate(this, control)

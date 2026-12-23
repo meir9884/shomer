@@ -66,6 +66,29 @@
   rail.querySelector('[data-tab="live"]').lastChild.textContent = 'מצלמות';
   rail.append($('linkPill'));
 
+  // the player: a back arrow like everywhere else, a drawn play button, and sound on request
+  $('pClose').innerHTML = icon('<path d="m9 5 7 7-7 7"/>');
+  $('pClose').setAttribute('aria-label', 'חזרה להקלטות');
+  const clip = window.carVideo;
+  if (clip) {
+    const face = () => { $('pPlay').innerHTML = icon(clip.paused ? '<path d="M8 5.5v13l11-6.5z"/>' : '<rect x="6.5" y="5.5" width="4" height="13" rx="1"/><rect x="13.5" y="5.5" width="4" height="13" rx="1"/>'); };
+    window.addEventListener('load', () => { clip.addEventListener('play', face); clip.addEventListener('pause', face); face(); });
+    const line = make('', '<label class="row"><span>קול</span><input type="checkbox" class="sw" id="pSound"></label>').firstChild;
+    $('pStraight').closest('label').after(line);
+    $('pStraight').previousElementSibling.textContent = 'תמונה ישרה';
+    $('pSound').addEventListener('change', e => clip.sound(e.target.checked));
+    // touching a camera in the picture opens it, touching again returns to all four
+    $('pCanvas').addEventListener('click', e => {
+      const r = e.target.getBoundingClientRect(), all = $('pCam').querySelector('[data-c="all"]');
+      const i = (e.clientX - r.left > r.width / 2 ? 1 : 0) + (e.clientY - r.top > r.height / 2 ? 2 : 0);
+      (all.getAttribute('aria-pressed') === 'true' ? $('pCam').querySelector('[data-c="' + i + '"]') : all).click();
+    });
+  }
+  rail.addEventListener('click', e => { if (e.target.closest('[data-tab]') && !$('player').hidden) $('pClose').click(); }, true);
+
+  // start, stop and maintenance live on the app's own screen
+  if (/ ShomerCar/.test(navigator.userAgent)) $('stop').before(make('', '<a class="btn car-sys" href="shomer://system">מסך תחזוקה</a>').firstChild);
+
   /** The car's back button: one step back inside the page. False lets the screen close. */
   window.carBack = () => {
     if (!$('player').hidden) { $('pClose').click(); return true; }
@@ -76,8 +99,11 @@
   };
 
   /** Moving parts work only in P: show it before the press, not only as an error after it. */
+  let wasPark = false;
   window.carPaint = s => {
     const park = !!s.vehicle && s.vehicle.gear === 'P';
+    if (wasPark && !park && clip && !clip.paused) clip.pause(); // no film for the driver, and the decoder is free
+    wasPark = park;
     grid.classList.toggle('off', !park);
     home.querySelector('.car-note').hidden = park;
     const b = s.body || {};
