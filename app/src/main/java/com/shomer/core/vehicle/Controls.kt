@@ -151,7 +151,7 @@ class Controls(private val core: Core) {
     private fun execute(action: String, value: Int): Result {
         Log.i(TAG, "control: $action $value")
         // Manual lock/unlock always run: the owner may be sitting inside. Auto walk-away lock is gated elsewhere.
-        val moving = action in setOf("windows_open", "windows_close", "windows_stop", "windows_vent", "mirrors_fold", "mirrors_unfold", "tailgate_open")
+        val moving = action in setOf("windows_open", "windows_close", "windows_stop", "windows_vent", "mirrors_fold", "mirrors_unfold", "tailgate_open", "tailgate_close")
         if (moving && !parkedStill()) return Result(false, "רק כשהרכב בחניה (P) ועומד")
         return try {
             when (action) {
@@ -224,8 +224,11 @@ class Controls(private val core: Core) {
                 "mirrors_auto" -> if (value in 0..1) mirrorsAuto(value == 1) else Result(false, "ערך לא תקין")
                 "tailgate_open" -> {
                     val r = call(SETTING, "voiceCtlBackDoor", 1)
-                    if (r != null) Result(true, "תא המטען נפתח") else Result(false, "הרכב לא ענה")
+                    if (r == null) Result(false, "הרכב לא ענה")
+                    else if (waitTrunk(open = true, 3_000)) Result(true, "תא המטען נפתח")
+                    else Result(true, "נשלחה פקודה לפתיחת תא המטען")
                 }
+                "tailgate_close" -> closeTrunk()
                 "lock" -> confirmLock()
                 "unlock" -> confirmUnlock()
                 "flash" -> findOrFlash(CarHal.KEY_FLASH, "האורות מהבהבים")
@@ -238,6 +241,26 @@ class Controls(private val core: Core) {
             Log.w(TAG, "control $action failed: ${t.message}")
             Result(false, "שגיאה: ${t.message?.take(40)}")
         }
+    }
+
+    /** Back door values: 1 open, 2 stop, 3 close. Closing goes through the feature id first, as in OverDrive. */
+    private fun closeTrunk(): Result {
+        if (CarHal.trunkOpen() == false) return Result(true, "תא המטען כבר סגור")
+        val set = CarHal.setRaw(SETTING, BACK_DOOR_SET, 3)
+        val sent = (set != null && set >= 0) || code(call(SETTING, "voiceCtlBackDoor", 3)) == 0
+        Log.i(TAG, "tailgate close: set=$set sent=$sent")
+        if (!sent) return Result(false, "הרכב לא קיבל את הפקודה לסגירת תא המטען")
+        return if (waitTrunk(open = false, 15_000)) Result(true, "תא המטען נסגר")
+        else Result(false, "הפקודה נשלחה אבל תא המטען עדיין לא נסגר")
+    }
+
+    private fun waitTrunk(open: Boolean, ms: Long): Boolean {
+        val end = android.os.SystemClock.elapsedRealtime() + ms
+        while (android.os.SystemClock.elapsedRealtime() < end) {
+            if (CarHal.trunkOpen() == open) return true
+            try { Thread.sleep(300) } catch (_: InterruptedException) { return false }
+        }
+        return false
     }
 
     private fun findOrFlash(code: Int, okMsg: String): Result {
@@ -375,7 +398,7 @@ class Controls(private val core: Core) {
             if (last.has("acOn") && last.optBoolean("acOn") == wantOn) {
                 return Result(true, climateLine(last, wantOn))
             }
-            try { Thread.sleep(250) } catch (_: InterruptedException) { break }
+            try { Thread.sleep(100) } catch (_: InterruptedException) { break }
         }
         return if (last.has("acOn") && last.optBoolean("acOn") == wantOn) Result(true, climateLine(last, wantOn))
         else Result(false, "הפקודה נשלחה אבל מצב המזגן לא השתנה")
@@ -386,7 +409,7 @@ class Controls(private val core: Core) {
         while (android.os.SystemClock.elapsedRealtime() < deadline) {
             val c = climate()
             if (c.optInt("setpoint", -1) == want) return Result(true, "הטמפרטורה כוונה ל-$want°")
-            try { Thread.sleep(250) } catch (_: InterruptedException) { break }
+            try { Thread.sleep(100) } catch (_: InterruptedException) { break }
         }
         val now = climate().optInt("setpoint", -1)
         return if (now == want) Result(true, "הטמפרטורה כוונה ל-$want°")
@@ -398,7 +421,7 @@ class Controls(private val core: Core) {
         while (android.os.SystemClock.elapsedRealtime() < deadline) {
             val c = climate()
             if (c.optInt("fan", -1) == want) return Result(true, "מהירות מאוורר $want")
-            try { Thread.sleep(250) } catch (_: InterruptedException) { break }
+            try { Thread.sleep(100) } catch (_: InterruptedException) { break }
         }
         return if (climate().optInt("fan", -1) == want) Result(true, "מהירות מאוורר $want")
         else Result(false, "הפקודה נשלחה אבל מהירות המאוורר לא השתנתה")
@@ -447,6 +470,8 @@ class Controls(private val core: Core) {
         private const val BODY = "android.hardware.bydauto.bodywork.BYDAutoBodyworkDevice"
         /** SET_OUTSIDE_REARVIEW_MIRROR_FOLD_SET on the Setting device. */
         private const val MIRROR_FOLD_SET = 0x4C10A028
+        /** SET_VOICE_CTRL_BACK_DOOR_SET on the Setting device. */
+        private const val BACK_DOOR_SET = 1125122080
         private const val SETTING = "android.hardware.bydauto.setting.BYDAutoSettingDevice"
     }
 }

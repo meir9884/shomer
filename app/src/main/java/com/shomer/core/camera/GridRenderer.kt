@@ -37,6 +37,16 @@ class GridRenderer(target: Surface) {
     private var overlayH = 0
     private val rearProgram: Int
     private val guideTexture: Int
+    private val panelProgram: Int
+    private var panel: EGLSurface? = null
+    private var panelW = 0
+    private var panelH = 0
+    var panelView = PanelView()
+    /** Off while the head unit is under strain: the live panel then keeps to the lowered recording rate. */
+    var panelFull = true
+    /** Frames drawn into the live panel since the start; the page uses it to know the picture is alive. */
+    @Volatile var panelFrames = 0L
+        private set
     val cameraTexture: Int
     private val gridProgram: Int
     private val textProgram: Int
@@ -77,6 +87,7 @@ class GridRenderer(target: Surface) {
         gridProgram = link(VS, GRID_FS)
         textProgram = link(VS, TEXT_FS)
         rearProgram = link(VS, REAR_FS)
+        panelProgram = link(VS, PANEL_FS)
         guideTexture = texture(GLES20.GL_TEXTURE_2D)
         quad = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).apply {
             asFloatBuffer().put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
@@ -110,6 +121,44 @@ class GridRenderer(target: Surface) {
         EGL14.eglDestroySurface(display, o)
     }
 
+    /** Starts drawing the live picture of the dashboard's camera page into the app's surface. */
+    fun attachPanel(target: Surface, w: Int, h: Int) {
+        detachPanel()
+        val p = EGL14.eglCreateWindowSurface(display, config, target, intArrayOf(EGL14.EGL_NONE), 0)
+            .takeIf { it != EGL14.EGL_NO_SURFACE } ?: return
+        // Interval 0: if the screen is slow to take a picture it is dropped; the recording never waits.
+        if (EGL14.eglMakeCurrent(display, p, p, context)) EGL14.eglSwapInterval(display, 0)
+        EGL14.eglMakeCurrent(display, surface, surface, context)
+        panel = p; panelW = w; panelH = h
+    }
+
+    fun detachPanel() {
+        val p = panel ?: return
+        panel = null
+        EGL14.eglMakeCurrent(display, surface, surface, context)
+        EGL14.eglDestroySurface(display, p)
+    }
+
+    private fun drawPanel(p: EGLSurface) {
+        if (!EGL14.eglMakeCurrent(display, p, p, context)) { detachPanel(); return }
+        val v = panelView
+        fun at(name: String) = GLES20.glGetUniformLocation(panelProgram, name)
+        GLES20.glViewport(0, 0, panelW, panelH)
+        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glUseProgram(panelProgram)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexture)
+        GLES20.glUniformMatrix4fv(at("uSt"), 1, false, mtx, 0)
+        GLES20.glUniform1f(at("uSlice"), v.cam?.slice?.toFloat() ?: -1f)
+        GLES20.glUniform4f(at("uCrop"), v.x, v.y, v.w, v.h)
+        GLES20.glUniform1f(at("uMirror"), if (v.mirror) 1f else 0f)
+        GLES20.glUniform1f(at("uFlat"), if (v.flat) 1f else 0f)
+        drawQuad(panelProgram)
+        val ok = EGL14.eglSwapBuffers(display, p)
+        EGL14.eglMakeCurrent(display, surface, surface, context)
+        if (ok) panelFrames++ else detachPanel()
+    }
+
     val overlayAttached get() = overlay != null
 
     /** BYD's guide-line picture for the current steering angle, over the rear view (null = none). */
@@ -129,10 +178,13 @@ class GridRenderer(target: Surface) {
         val t0 = System.nanoTime()
         st.updateTexImage() // always: frees the camera's buffer even when the frame is skipped
         val o = overlay
-        if (!draw && o == null && probes.isEmpty()) return true
+        // The reverse / turn-signal view comes first: one extra on-screen picture at a time.
+        val live = if (o == null && (draw || panelFull)) panel else null
+        if (!draw && o == null && live == null && probes.isEmpty()) return true
         st.getTransformMatrix(mtx)
         var overlayOk = true
         if (o != null) overlayOk = drawRear(o)
+        if (live != null) drawPanel(live)
         for (p in probes) drawProbe(p)
         if (!draw) return overlayOk
 
@@ -226,6 +278,7 @@ class GridRenderer(target: Surface) {
 
     fun release() {
         detachOverlay()
+        detachPanel()
         EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
         EGL14.eglDestroySurface(display, surface)
         EGL14.eglDestroyContext(display, context)
@@ -306,6 +359,44 @@ class GridRenderer(target: Surface) {
                 float x = mix(vUv.x, 1.0 - vUv.x, uMirror);
                 vec2 uv = vec2((uSlice + x) / 4.0, vUv.y);
                 gl_FragColor = texture2D(uTex, (uSt * vec4(uv, 0.0, 1.0)).xy);
+            }
+        """
+        // The camera page: one camera (uSlice 0..3) or the 2x2 grid (-1), a part of it, optionally mirrored or
+        // straightened with the lens model of the clip player (app.js), y down as on the page.
+        private const val PANEL_FS = """
+            #extension GL_OES_EGL_image_external : require
+            precision highp float;
+            varying highp vec2 vUv;
+            uniform mat4 uSt;
+            uniform float uSlice;
+            uniform vec4 uCrop;
+            uniform float uMirror;
+            uniform float uFlat;
+            uniform samplerExternalOES uTex;
+            void main() {
+                vec2 p = uCrop.xy + vec2(vUv.x, 1.0 - vUv.y) * uCrop.zw;
+                float slice = uSlice;
+                if (uSlice < 0.0) {
+                    float right = step(0.5, p.x);
+                    float low = step(0.5, p.y);
+                    slice = mix(mix(3.0, 0.0, right), mix(1.0, 2.0, right), low);
+                    p = fract(p * 2.0);
+                } else {
+                    p.x = mix(p.x, 1.0 - p.x, uMirror);
+                    if (uFlat > 0.5) {
+                        vec2 c = vec2(636.4, 497.5);
+                        vec2 d = p * vec2(1280.0, 960.0) - c;
+                        float r = length(d);
+                        if (r > 0.001) {
+                            float th = atan(r / (350.66 * 1.7));
+                            float t2 = th * th;
+                            p = (c + d / r * 350.66 * th * (1.0 + 1.9009 * t2 - 1.3351 * t2 * t2)) / vec2(1280.0, 960.0);
+                        }
+                        if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+                    }
+                }
+                vec2 uv = vec2((slice + clamp(p.x, 0.001, 0.999)) / 4.0, 1.0 - p.y);
+                gl_FragColor = vec4(texture2D(uTex, (uSt * vec4(uv, 0.0, 1.0)).xy).rgb, 1.0);
             }
         """
         // Bitmaps are stored top row first; flip y so the text is upright.

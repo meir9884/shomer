@@ -4,11 +4,12 @@
 (() => {
   const inCar = / ShomerCar/.test(navigator.userAgent) || /[?&]car\b/.test(location.search);
   if (!inCar) return;
+  window.inCar = true;
   document.documentElement.classList.add('car');
   const $ = id => document.getElementById(id);
   const make = (cls, html) => { const e = document.createElement('div'); e.className = cls; e.innerHTML = html || ''; return e; };
   const icon = d => '<svg viewBox="0 0 24 24" aria-hidden="true">' + d + '</svg>';
-  const act = (a, text, d, ask) => '<button type="button" class="ct" data-a="' + a + '"' + (ask ? ' data-confirm="' + ask + '"' : '') + '>' + icon(d) + '<span>' + text + '</span></button>';
+  const act = (a, text, d, cls) => '<button type="button" class="ct' + (cls || '') + '" data-a="' + a + '">' + icon(d) + '<span>' + text + '</span></button>';
 
   const home = make('root car-home ctl');
   home.id = 'carHome';
@@ -39,10 +40,10 @@
   // 3. actions
   const grid = make('car-acts',
     act('windows_close', 'סגירת חלונות', '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 16V9M9 11.5 12 8.5l3 3"/>') +
-    act('windows_vent', 'אוורור חלונות', '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M7.5 10c1.5-1.5 3 1.5 4.500 0s3 1.500 4.500 0M7.500 14c1.500-1.500 3 1.500 4.500 0s3 1.500 4.500 0"/>', 'לפתוח מעט את כל החלונות?') +
+    act('windows_vent', 'אוורור חלונות', '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M7.5 10c1.5-1.5 3 1.5 4.500 0s3 1.500 4.500 0M7.500 14c1.500-1.500 3 1.500 4.500 0s3 1.500 4.500 0"/>') +
     act('mirrors_fold', 'קיפול מראות', '<path d="M5 8h9a4 4 0 0 1 4 4v3H9a4 4 0 0 1-4-4z"/><path d="M20 19l-4-2"/>') +
     act('mirrors_unfold', 'פתיחת מראות', '<path d="M3 8h10a4 4 0 0 1 4 4v3H7a4 4 0 0 1-4-4z"/><path d="M17 13h4"/>') +
-    act('tailgate_open', 'תא מטען', '<path d="M4 17V11l3-5h10M4 17h16v-5"/><path d="M17 6l3-3M17 6l4 1"/>', 'לפתוח את תא המטען?') +
+    act('tailgate_open', 'פתיחת תא מטען', '', ' trunk-btn') +
     '<button type="button" class="ct" id="carClip">' + icon('<rect x="3" y="6" width="13" height="12" rx="2.500"/><path d="m16 11 5-3v8l-5-3z"/>') + '<span>שמירת קליפ</span></button>');
   const sentry = make('', '<button type="button" class="car-row" data-open="v-sentry" data-needs="sentry">' + icon('<path d="M12 3 5 6v5c0 4.500 3 8.300 7 10 4-1.700 7-5.500 7-10V6z"/>') +
     '<span><b>שמירה בחניה</b><small data-mirror="sentryState">—</small></span></button>').firstChild;
@@ -64,6 +65,15 @@
   order.forEach(t => rail.append(rail.querySelector('[data-tab="' + t + '"]')));
   rail.querySelector('[data-tab="live"]').lastChild.textContent = 'מצלמות';
   rail.append($('linkPill'));
+
+  /** The car's back button: one step back inside the page. False lets the screen close. */
+  window.carBack = () => {
+    if (!$('player').hidden) { $('pClose').click(); return true; }
+    if (!$('tab-live').hidden && window.Live.back()) return true;
+    if ($('tab-home').hidden) { rail.querySelector('[data-tab="home"]').click(); return true; }
+    if (history.state && history.state.view) { history.back(); return true; }
+    return false;
+  };
 
   /** Moving parts work only in P: show it before the press, not only as an error after it. */
   window.carPaint = s => {

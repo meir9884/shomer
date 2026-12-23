@@ -104,18 +104,6 @@
 .car .park-banner>*+*,.car .ota-banner>*+*,.car .warn.act>*+*{margin-right:12px}
 .car .pb-main b{font-size:17px}.car .pb-main span{font-size:15px}
 
-/* cameras: the picture on one side, its controls on the other */
-.car #tab-live .panel{display:grid;grid-template-columns:270px minmax(0,1fr);gap:8px 20px;align-content:start;margin:0;padding:0;border:0;background:none;box-shadow:none}
-.car #tab-live .panel>*{grid-column:1;margin:0}
-.car #tab-live .live-stage{grid-column:2;grid-row:1/6;height:calc(100vh - 28px);display:flex;align-items:center;justify-content:center}
-.car #tab-live .live{width:calc((100vh - 28px)*4/3);height:calc(100vh - 28px);max-width:100%;object-fit:contain;flex:none}
-.car #liveCams{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px}
-.car #liveCams button:first-child{grid-column:1/-1}
-.car #tab-live .panel>.row{display:block;min-height:0;padding:8px 2px;border:0}
-.car #tab-live .panel>.row input{display:block;width:100%;height:36px;margin:0}
-.car #tab-live .live-tools .pill{margin:0 0 8px}
-.car #tab-live .live-tools .btn{width:100%;margin-left:0}
-.car #tab-live .foot{font-size:14px}
 
 /* clips and trips in two columns */
 .car .clips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px}
@@ -136,13 +124,54 @@
 .car #tab-trips>.me .btn{min-height:56px;padding:0 24px}
 .car #tab-trips>.me .pair>*+*{margin-right:28px}
 .car #recNow>.rdot,.car .group .rdot{margin-left:8px}
-.car #tab-live .live-tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
-.car #tab-live .live-tools>*{margin:0}
-.car #tab-live .live-tools .pill,.car #liveReconnect{grid-column:1/-1;justify-self:start}
-.car #liveReconnect{justify-self:stretch}
-.car #tab-live .live-tools .btn{padding:0 4px;font-size:16px}
-.car #tab-live .live-stage{position:relative;overflow:hidden}
-.car #tab-live .live-stage .live{position:absolute;top:0;left:0;right:0;margin:0 auto}
-/* saving a file and full screen need a browser; this WebView has neither */
-.car #liveSnap,.car #liveFull{display:none}
 .car :focus{outline:none}
+.car .ct.trunk-btn.open{border-color:rgba(251,191,36,.6);background:rgba(251,191,36,.12)}
+.car .ct.trunk-btn.open svg{stroke:#fbbf24}
+.car .ct:active,.car .qm:active,.car .cl-tool:active{transform:scale(.97)}
+
+/* ---------- cameras ---------- The picture is 4:3 at full height; what is left holds the controls. */
+.car .cl{position:fixed;top:0;bottom:0;left:0;right:116px;display:flex}
+.car .cl-stage{position:relative;flex:none;width:calc(100vh*4/3);height:100vh;overflow:hidden;background:#05070b;touch-action:none;direction:ltr}
+.car .cl.wide .cl-stage{width:100%}
+.car .cl.wide .cl-side{display:none}
+.car .cl-clip{position:absolute;top:0;right:0;bottom:0;left:0;overflow:hidden}
+.car .cl-clip img{position:absolute;max-width:none;pointer-events:none}
+.car .cl-side{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:space-between;padding:16px 18px;background:#0a0d12}
+.car .cl-head{display:flex;align-items:center;justify-content:space-between}
+.car .cl-head b{font-size:22px;font-weight:700}
+.car .cl-live{font-size:14px;color:var(--muted)}
+.car .cl-live::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-left:7px;background:var(--faint)}
+.car .cl-live.ok{color:#6ee7b7}
+.car .cl-live.ok::before{background:#34d399}
+.car .cl-map{display:block;height:292px;margin:0 auto;max-width:100%}
+.car .cone{cursor:pointer}
+.car .cone path{fill:rgba(255,255,255,.06);stroke:rgba(255,255,255,.12);stroke-width:1}
+.car .cone text{fill:#cbd5e1;font-size:17px;font-weight:500;text-anchor:middle}
+.car .cone:active path{fill:rgba(255,255,255,.16)}
+.car .cone.on path{fill:var(--accent);stroke:var(--accent)}
+.car .cone.on text{fill:#04101e;font-weight:700}
+.car .cl-car .b{fill:#3a4658;stroke:rgba(255,255,255,.3)}
+.car .cl-car .g{fill:#0b121d}
+.car .cl-car .r{fill:#1b2a40}
+.car .cl-car .f{fill:none;stroke:#e6f0ff;stroke-width:3;stroke-linecap:round}
+.car .cl-car .t{fill:none;stroke:#ff4d4d;stroke-width:3;stroke-linecap:round}
+.car .cl-all,.car .cl-tool{display:flex;align-items:center;justify-content:center;border:1px solid var(--line2);border-radius:18px;background:rgba(255,255,255,.05);color:var(--ink);font:inherit;font-size:16px;font-weight:500}
+.car .cl-all{height:58px}
+.car .cl-tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.car .cl-tool{height:62px}
+.car .cl svg:not(.cl-map){width:24px;height:24px;flex:none;margin-left:9px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.car .cl-all.on,.car .cl-tool.on{background:var(--accent);border-color:var(--accent);color:#04101e;font-weight:600}
+.car .cl-tool:disabled{opacity:.35}
+.car .cl-names span{position:absolute;margin:12px;padding:5px 14px;border-radius:99px;background:rgba(5,7,11,.7);font-size:15px;pointer-events:none}
+.car .cl.single .cl-names{display:none}
+.car .cl-wait{position:absolute;top:45%;left:0;right:0;margin:0;text-align:center;font-size:18px;color:var(--muted);direction:rtl;pointer-events:none}
+.car .cl-back,.car .cl-zoom,.car .cl-bar{display:none;position:absolute}
+.car .cl.single .cl-back{display:flex;align-items:center;top:16px;right:16px;height:58px;padding:0 20px 0 24px;border:1px solid rgba(255,255,255,.16);border-radius:99px;background:rgba(5,7,11,.78);color:var(--ink);font:inherit;font-size:17px;font-weight:600;direction:rtl}
+.car .cl.single .cl-zoom{display:block;left:16px;bottom:16px;width:60px;border-radius:30px;background:rgba(5,7,11,.78);border:1px solid rgba(255,255,255,.16);text-align:center}
+.car .cl-zoom button{display:block;width:58px;height:58px;border:0;background:none;color:var(--ink);font-size:28px;line-height:1}
+.car .cl-zoom b{display:block;font-size:14px;color:var(--muted)}
+.car .cl.wide .cl-bar{display:flex;bottom:16px;left:50%;transform:translateX(-50%);padding:5px;border-radius:99px;background:rgba(5,7,11,.78);border:1px solid rgba(255,255,255,.16)}
+.car .cl-bar button{height:54px;padding:0 26px;border:0;border-radius:99px;background:none;color:var(--ink);font:inherit;font-size:17px}
+.car .cl-bar button.on{background:var(--accent);color:#04101e;font-weight:600}
+/* the video is behind the page: everything over it must be clear */
+.car.livecam,.car.livecam body,.car.livecam main,.car.livecam .cl-stage{background:transparent}

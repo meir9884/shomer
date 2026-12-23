@@ -2,16 +2,20 @@ package com.shomer.app
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.os.Bundle
 import android.util.Log
+import android.view.View
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.JsResult
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 
 /**
  * The same dashboard as on the phone, on the car's own screen, so everything can be set from the car.
@@ -20,6 +24,7 @@ import android.webkit.WebViewClient
  */
 class DashboardActivity : Activity() {
     private lateinit var web: WebView
+    private lateinit var panel: LivePanel
     private val control by lazy { CoreControl(applicationContext) }
     private val retry = Runnable { open(renew = false) }
     @Volatile private var opening = false
@@ -29,7 +34,7 @@ class DashboardActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         web = WebView(this).apply {
-            setBackgroundColor(0xFF000000.toInt())
+            setBackgroundColor(0) // the camera page shows the live picture through itself
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             // The page asks for a car session instead of showing the PIN form, and skips the offline cache.
@@ -49,6 +54,16 @@ class DashboardActivity : Activity() {
                 }
             }
             webChromeClient = object : WebChromeClient() {
+                // The built-in dialog has a "the page at http://… says" title; ours asks only the question.
+                override fun onJsConfirm(v: WebView, url: String, message: String, result: JsResult): Boolean {
+                    if (isFinishing) { result.cancel(); return true }
+                    AlertDialog.Builder(this@DashboardActivity).setMessage(message)
+                        .setPositiveButton("אישור") { _, _ -> result.confirm() }
+                        .setNegativeButton("ביטול") { _, _ -> result.cancel() }
+                        .setOnCancelListener { result.cancel() }.show()
+                    return true
+                }
+
                 // A script the car's old WebView cannot run is otherwise a silent, endless "connecting".
                 override fun onConsoleMessage(m: ConsoleMessage): Boolean {
                     if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR)
@@ -57,7 +72,11 @@ class DashboardActivity : Activity() {
                 }
             }
         }
-        setContentView(web)
+        val root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()); layoutDirection = View.LAYOUT_DIRECTION_LTR }
+        root.addView(web, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        panel = LivePanel(root, control)
+        web.addJavascriptInterface(panel, "ShomerPanel") // only our own pages load here
+        setContentView(root)
         Log.i(TAG, "WebView ${WebView.getCurrentWebViewPackage()?.versionName}")
         // An older version's files must not be served from the offline cache after an update.
         val build = BuildStamp.of(this)
@@ -115,12 +134,17 @@ class DashboardActivity : Activity() {
 
     @Deprecated("Activity back handling on Android 10")
     override fun onBackPressed() {
-        if (web.canGoBack() && web.url?.startsWith(BASE) == true) web.goBack() else super.onBackPressed()
+        web.evaluateJavascript("window.carBack ? window.carBack() : false") { if (it != "true") finish() }
     }
+
+    /** Off screen the page stops polling and the cameras are released (document.hidden). */
+    override fun onPause() { web.onPause(); super.onPause() }
+    override fun onResume() { super.onResume(); web.onResume() }
 
     override fun onDestroy() {
         web.removeCallbacks(retry)
         web.destroy()
+        panel.release()
         super.onDestroy()
     }
 

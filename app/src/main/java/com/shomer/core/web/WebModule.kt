@@ -325,6 +325,14 @@ class WebModule : Module {
                             )
                         Response.json((rec.storageInfo() ?: JSONObject()).toString())
                     }
+                    // The camera page on the car's own screen; the phone has its own stream.
+                    "/api/recorder/panel" -> {
+                        if (auth.isRemote(r)) return Response.error(403, "רק במסך הרכב")
+                        val b = jsonBody(r)
+                        val view = if (!b.has("cam")) null else com.shomer.core.camera.PanelView.of(b.optString("cam"),
+                            b.optDouble("x"), b.optDouble("y"), b.optDouble("w"), b.optDouble("h"), b.optBoolean("mirror"), b.optBoolean("flat"))
+                        Response.json(JSONObject().put("frames", rec.panel(if (b.has("on")) b.optBoolean("on") else null, view)).toString())
+                    }
                     "/api/recorder/reverse" -> { rec.setReverseView(jsonBody(r).optBoolean("on")); Response.json("{\"ok\":true}") }
                     "/api/recorder/views" -> {
                         val b = jsonBody(r)
@@ -840,7 +848,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.27.5"
+        const val VERSION = "0.28.0"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

@@ -127,6 +127,8 @@ function paintHero(s) {
   const b = s.body || {}, v = s.vehicle || {}, c = window.lastClimate || {};
   const setDoor = (id, open) => { const el = $(id); if (el) el.classList.toggle('open', open === true); };
   setDoor('doorFL', b.fl); setDoor('doorFR', b.fr); setDoor('doorRL', b.rl); setDoor('doorRR', b.rr);
+  trunkOpen = b.trunk == null ? null : b.trunk === true;
+  paintTrunk();
   if ($('trunkMark')) $('trunkMark').classList.toggle('open', b.trunk === true);
   if ($('gearPill')) $('gearPill').textContent = (v.gear || '—') + ' · ' + (v.on ? 'דולק' : 'כבוי');
   if ($('lockBadge')) $('lockBadge').textContent = b.locked === true ? 'נעול' : b.locked === false ? 'לא נעול' : 'נעילה לא ידועה';
@@ -157,6 +159,27 @@ function paintHero(s) {
     $('heroState').textContent = bits.join(' · ') || ((v.on ? 'רכב דולק' : 'רכב כבוי') + ' · ' + (v.gear || ''));
   }
 }
+const TRUNK = {
+  open: '<path d="M4 13v6h16v-6"/><path d="M4 13 16 5.5"/><path d="M20 10.5V4M17.8 6.2 20 4l2.2 2.2"/>',
+  close: '<path d="M4 13v6h16v-6"/><path d="M4 13 16 5.5"/><path d="M20 3.5V10M17.8 7.8 20 10l2.2-2.2"/>'
+};
+let trunkOpen = null, trunkGoal = null;
+/** One button for the trunk: it offers what is possible now, and shows the movement from the first moment. */
+function paintTrunk() {
+  if (trunkGoal && (trunkGoal.open === trunkOpen || Date.now() > trunkGoal.until)) trunkGoal = null;
+  const open = trunkOpen === true, moving = !!trunkGoal;
+  document.querySelectorAll('.trunk-btn').forEach(b => {
+    b.dataset.a = open ? 'tailgate_close' : 'tailgate_open';
+    b.dataset.confirm = open ? 'לסגור את תא המטען? ודאו שאין יד או חפץ בדרך.' : 'לפתוח את תא המטען?';
+    const text = moving ? (trunkGoal.open ? 'נפתח…' : 'נסגר…') : open ? 'סגירת תא מטען' : 'פתיחת תא מטען';
+    const t = b.querySelector('span') || b;
+    if (t.textContent !== text) t.textContent = text;
+    const i = b.querySelector('svg');
+    if (i && i.dataset.s !== String(open)) { i.dataset.s = String(open); i.innerHTML = open ? TRUNK.close : TRUNK.open; }
+    b.classList.toggle('open', open);
+  });
+}
+window.trunkMoves = open => { trunkGoal = open == null ? null : {open, until: Date.now() + 16000}; paintTrunk(); };
 function paintTelemetry(s) {
   const c = s.car || {}, grid = $('telGrid');
   if (!grid) return;
@@ -581,20 +604,52 @@ async function control(action, value) {
   hint(message);
   return {ok: r.ok && j.ok === true, message};
 }
-let pendingUntil = 0;
-function holdClimate() { return Date.now() < pendingUntil; }
-let tT = 0, readId = 0, busy = false;
+let tT = 0, readId = 0;
+/**
+ * What was pressed shows at once; the car's answer comes later. `want` holds the pressed values and covers the
+ * readings until the car reports the same value, refuses, or 2.5 s passed after it accepted.
+ */
+const want = {};
+let lastReal = null, seq = 0;
+function merged(real) {
+  const o = Object.assign({}, real || {});
+  Object.keys(want).forEach(k => { o[k] = want[k].v; });
+  return o;
+}
+function expect(values, id) {
+  Object.keys(values).forEach(k => { want[k] = {v: values[k], id, until: 0}; });
+  repaint();
+}
+function settle(id, ok) {
+  Object.keys(want).forEach(k => {
+    if (want[k].id !== id) return;
+    if (ok) want[k].until = Date.now() + 2500; else delete want[k];
+  });
+  if (!ok) repaint();
+}
+function repaint() {
+  const j = merged(lastReal);
+  if (!Object.keys(j).length) return;
+  lastClimate = window.lastClimate = j;
+  if (j.setpoint) temp = j.setpoint;
+  paintTemp(j.setpoint ? temp : null);
+  $('climState').textContent = 'מזגן · ' + (j.acOn === undefined ? 'לא ידוע' : j.acOn ? 'פועל' : 'כבוי') +
+    (j.fan != null ? ' · מאוורר ' + j.fan : '') + ' · ' + clock(Date.now());
+  $('fanLevels').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(+b.textContent === j.fan)));
+  paintSeats(j);
+  paintQuickLive();
+}
 function paintQuickLive(passed) {
   const v = passed || window.shomerVehicle;
   const j = lastClimate;
   const power = v ? (v.on ? 'רכב דולק' : (v.power === 'ACCESSORY' ? 'מצב אביזרים' : v.power === 'OFF' ? 'רכב כבוי' : 'מצב לא ידוע')) : 'מצב לא ידוע';
-  const lock = !j || j.locked === undefined ? 'נעילה לא ידועה' : j.locked ? 'נעול' : 'לא נעול';
+  const lock = !lastReal || lastReal.locked === undefined ? 'נעילה לא ידועה' : lastReal.locked ? 'נעול' : 'לא נעול'; // never a guess
   let ac = 'מזגן לא ידוע';
   if (j && j.acOn === true) ac = 'מזגן פועל' + (j.setpoint ? ' · ' + j.setpoint + '°' : '') + (j.fan != null ? ' · מאוורר ' + j.fan : '');
   else if (j && j.acOn === false) ac = 'מזגן כבוי';
   $('quickLive').textContent = power + ' · ' + lock + ' · ' + ac;
   const acb = $('quickAc');
-  if (acb && acb.dataset && !busy) {
+  if (acb && acb.dataset) {
     const on = !!(j && j.acOn === true);
     acb.dataset.a = on ? 'ac_off' : 'ac_on';
     acb.classList.toggle('on', on);
@@ -616,24 +671,18 @@ function paintSeats(j) {
   if (j.mirrorsAuto !== undefined) $('mirAuto').checked = !!j.mirrorsAuto;
 }
 async function climate() {
-  if (busy || tT || holdClimate()) return;
   const id = ++readId;
   try {
     const j = await api('/api/climate');
     if (id !== readId) return;
     if (j._status !== 200) throw Error();
-    lastClimate = j;
-    window.lastClimate = j;
-    if (j.setpoint) temp = j.setpoint;
-    paintTemp(j.setpoint ? temp : null);
-    $('climState').textContent = 'מזגן · ' + (j.acOn === undefined ? 'לא ידוע' : j.acOn ? 'פועל' : 'כבוי') +
-      (j.fan != null ? ' · מאוורר ' + j.fan : '') + ' · ' + clock(Date.now());
+    lastReal = j;
+    Object.keys(want).forEach(k => { const w = want[k]; if (w.until && (j[k] === w.v || Date.now() > w.until)) delete want[k]; });
+    repaint();
     $('lockState').textContent = 'דלת הנהג · ' + (j.locked === undefined ? 'לא ידוע' : j.locked ? 'נעולה' : 'לא נעולה') + ' · ' + clock(Date.now());
-    $('fanLevels').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(+b.textContent === j.fan)));
-    paintSeats(j);
-    paintQuickLive();
-  } catch {
+  } catch (e) {
     if (id !== readId) return;
+    lastReal = null;
     lastClimate = null;
     $('climState').textContent = 'אין נתוני מיזוג עדכניים';
     $('lockState').textContent = 'מצב הדלתות אינו ידוע';
@@ -642,55 +691,77 @@ async function climate() {
     paintQuickLive();
   }
 }
-const climateButtons = '#prep button,#fanLevels button,#tPlus,#tMinus,#climRefresh,#app .ctl [data-a^="ac_"]';
-async function issue(action, value, button) {
-  const ac = action.startsWith('ac_');
-  const status = $('prepFeedback');
-  if (ac) {
-    if (busy) return {ok: false, message: 'פעולת מיזוג כבר מתבצעת'};
-    busy = true;
-    clearTimeout(tT); tT = 0; ++readId;
-    document.querySelectorAll(climateButtons).forEach(b => b.disabled = true);
-    status.textContent = 'ממתין לתשובת הרכב…';
-  }
-  if (button) { button.setAttribute('aria-busy', 'true'); if (button.classList) button.classList.add('pending'); }
-  pendingUntil = Date.now() + 4000;
-  try {
-    const result = await control(action, value);
-    if (ac) status.textContent = result.message;
-    return result;
-  } catch {
-    const msg = 'החיבור נותק. יש לבדוק את מצב הרכב לפני ניסיון נוסף';
-    hint(msg);
-    if (ac) status.textContent = msg;
-    return {ok: false, message: msg};
-  } finally {
-    if (button) { button.removeAttribute('aria-busy'); if (button.classList) button.classList.remove('pending'); }
-    if (ac) {
-      busy = false;
-      document.querySelectorAll(climateButtons).forEach(b => b.disabled = false);
+/**
+ * Commands wait in a lane, one lane per device, so a slow one (unlock, trunk) never holds the others and the
+ * order is kept. A newer press replaces one of the same kind that was not sent yet: the last choice wins.
+ */
+const lanes = {};
+const laneOf = a => a.startsWith('ac_') ? 'ac' : a === 'lock' || a === 'unlock' ? 'lock' : a.startsWith('tailgate_') ? 'trunk' : a;
+const kindOf = a => a === 'ac_on' || a === 'ac_off' ? 'ac_power' : a;
+function issue(action, value, button, expected) {
+  const name = laneOf(action), lane = lanes[name] || (lanes[name] = {next: [], now: null});
+  const id = ++seq;
+  if (expected) expect(expected, id);
+  return new Promise(done => {
+    const kind = kindOf(action);
+    lane.next = lane.next.filter(c => {
+      if (c.kind !== kind && kind !== 'ac_preset') return true;
+      c.done({ok: true, skipped: true, message: ''});
+      return false;
+    });
+    lane.next.push({action, value, button: expected ? null : button, id, kind, done, ac: name === 'ac'});
+    if (!lane.now) runLane(lane);
+  });
+}
+async function runLane(lane) {
+  while (lane.next.length) {
+    const c = lane.now = lane.next.shift();
+    const mark = on => { if (c.button && c.button.classList) c.button.classList.toggle('pending', on); };
+    let result;
+    mark(true);
+    try { result = await control(c.action, c.value); }
+    catch (e) {
+      result = {ok: false, message: 'החיבור נותק. יש לבדוק את מצב הרכב לפני ניסיון נוסף'};
+      hint(result.message);
     }
-    climate();
-    setTimeout(climate, 1500);
-    if (window.loadActivity) window.loadActivity();
+    mark(false);
+    settle(c.id, result.ok);
+    if (c.ac) $('prepFeedback').textContent = result.message;
+    c.done(result);
   }
+  lane.now = null;
+  climate();
+  setTimeout(climate, 1500);
+  if (window.loadActivity) window.loadActivity();
 }
 $('climRefresh').onclick = climate;
-$('prep').querySelectorAll('button').forEach(b => b.onclick = () => issue('ac_preset', +b.dataset.mode, b));
-$('fanLevels').querySelectorAll('button').forEach(b => b.onclick = () => issue('ac_fan', +b.textContent, b));
+const PRESET = {1: [19, 5], 2: [22, 2], 3: [25, 3]};
+$('prep').querySelectorAll('button').forEach(b => b.onclick = () => {
+  const p = PRESET[b.dataset.mode], v = window.shomerVehicle;
+  clearTimeout(tT); tT = 0;
+  // The presets are refused unless the car is on and in P, so only then they show at once.
+  return issue('ac_preset', +b.dataset.mode, b, v && v.on && v.gear === 'P' ? {acOn: true, setpoint: p[0], fan: p[1]} : null);
+});
+$('fanLevels').querySelectorAll('button').forEach(b => b.onclick = () => issue('ac_fan', +b.textContent, b, {fan: +b.textContent}));
+const SHOWS = {ac_on: {acOn: true}, ac_off: {acOn: false}};
+const SENDS = {lock: 'נועל…', unlock: 'פותח…', windows_close: 'החלונות נסגרים…', windows_vent: 'פותח חלונות לאוורור…', mirrors_fold: 'מקפל מראות…',
+  mirrors_unfold: 'פותח מראות…', tailgate_open: 'תא המטען נפתח…', tailgate_close: 'תא המטען נסגר…'};
 document.querySelectorAll('#app .ctl [data-a]').forEach(b => b.addEventListener('click', () => {
-  if (b.dataset.confirm && !confirm(b.dataset.confirm)) return;
   const key = b.dataset.a;
-  const group = key === 'lock' || key === 'unlock' ? ['lock','unlock'] : [key];
-  const buttons = Array.from(document.querySelectorAll('#app .ctl [data-a]')).filter(x => group.includes(x.dataset.a));
+  // In the car the driver sees what moves, so one press is enough; from the phone it still asks.
+  if (b.dataset.confirm && !window.inCar && !confirm(b.dataset.confirm)) return;
+  const lane = lanes[laneOf(key)];
+  if (!SHOWS[key] && lane && lane.now && lane.now.action === key && !lane.next.length) return; // a double tap
   const line = $('quickResult');
-  line.hidden = false;
-  line.textContent = 'ממתין לרכב…';
-  buttons.forEach(x => x.disabled = true);
-  issue(key, 0, b).then(result => {
-    buttons.forEach(x => x.disabled = false);
-    line.textContent = ((result && result.message) || 'לא התקבל אישור מהרכב') + ' · ' + clock(Date.now());
-    climate();
+  if (!SHOWS[key]) { line.hidden = false; line.textContent = SENDS[key] || 'נשלח לרכב…'; }
+  if (key.startsWith('tailgate_')) window.trunkMoves && window.trunkMoves(key === 'tailgate_open');
+  issue(key, 0, b, SHOWS[key]).then(result => {
+    if (result.skipped) return;
+    if (key.startsWith('tailgate_') && !result.ok) window.trunkMoves && window.trunkMoves(null);
+    if (SHOWS[key] && result.ok) { line.hidden = true; return; }
+    line.hidden = false;
+    line.textContent = (result.message || 'לא התקבל אישור מהרכב') + ' · ' + clock(Date.now());
+    if (window.inCar && result.ok) setTimeout(() => { line.hidden = true; }, 5000);
   });
 }));
 function tempWord(t) { return t <= 18 ? 'קר מאוד' : t <= 21 ? 'קריר' : t <= 24 ? 'נעים' : t <= 28 ? 'חמים' : 'חם מאוד'; }
@@ -700,47 +771,28 @@ function paintTemp(t) {
   if (t != null) $('tSlider').value = String(t);
 }
 function pickTemp(t, wait) {
-  ++readId;
   temp = Math.max(17, Math.min(33, t));
-  paintTemp(temp);
+  expect({setpoint: temp}, ++seq);
   clearTimeout(tT);
   tT = setTimeout(sendTemp, wait);
 }
-/** Sends the last chosen degree. While another climate command runs it waits, so the choice is not lost. */
 function sendTemp() {
-  if (busy) { tT = setTimeout(sendTemp, 400); return; }
   tT = 0;
   const v = window.shomerVehicle;
-  if (v && v.on === false && !confirm('הרכב כבוי. כיוון הטמפרטורה ידליק אותו. להמשיך?')) { climate(); return; }
-  issue('ac_temp', temp);
+  if (v && v.on === false && !window.inCar && !confirm('הרכב כבוי. כיוון הטמפרטורה ידליק אותו. להמשיך?')) { delete want.setpoint; repaint(); return; }
+  issue('ac_temp', temp, null, {setpoint: temp});
 }
-const setTemp = d => pickTemp(temp + d, 700);
+const setTemp = d => pickTemp(temp + d, 350);
 $('tMinus').onclick = () => setTemp(-1);
 $('tPlus').onclick = () => setTemp(1);
 // Dragging only shows the degree; the car gets one command, when the finger lifts.
 $('tSlider').oninput = () => pickTemp(+$('tSlider').value || 22, 5000);
 $('tSlider').onchange = () => pickTemp(+$('tSlider').value || 22, 150);
-document.querySelectorAll('#app [data-seat]').forEach(seg => seg.querySelectorAll('button').forEach(b => b.onclick = async () => {
-  const buttons = seg.querySelectorAll('button');
-  buttons.forEach(x => x.disabled = true);
-  await issue(seg.dataset.seat, +b.dataset.v, b);
-  buttons.forEach(x => { x.disabled = false; });
-  climate();
-}));
-$('wheelHeat').onchange = async e => {
-  const input = e.target;
-  input.disabled = true;
-  const heat = await issue('wheel_heat', +input.checked);
-  if (!heat || !heat.ok) input.checked = !input.checked;
-  input.disabled = false;
-};
-$('mirAuto').onchange = async e => {
-  const input = e.target, on = input.checked;
-  input.disabled = true;
-  const r = await issue('mirrors_auto', +on);
-  if (!r || !r.ok) input.checked = !on;
-  input.disabled = false;
-};
+const SEAT = {seat_heat_driver: 'heatDriver', seat_heat_passenger: 'heatPassenger', seat_vent_driver: 'ventDriver', seat_vent_passenger: 'ventPassenger'};
+document.querySelectorAll('#app [data-seat]').forEach(seg => seg.querySelectorAll('button').forEach(b => b.onclick = () =>
+  issue(seg.dataset.seat, +b.dataset.v, b, {[SEAT[seg.dataset.seat]]: +b.dataset.v})));
+$('wheelHeat').onchange = e => issue('wheel_heat', +e.target.checked, null, {wheelHeat: e.target.checked});
+$('mirAuto').onchange = e => issue('mirrors_auto', +e.target.checked, null, {mirrorsAuto: e.target.checked});
 function clock(ms) {
   return new Date(ms).toLocaleTimeString('he-IL', {hour:'2-digit',minute:'2-digit',hour12:false});
 }
@@ -1981,6 +2033,11 @@ document.querySelectorAll('#tabs button, #dock button').forEach(b => b.addEventL
   setTimeout(splitDefault, 0);
 }));
 addEventListener('resize', () => { if (!current) splitDefault(); });
+// A choice in a row of buttons is marked at once; the saved value repaints it a moment later.
+document.addEventListener('click', e => {
+  const b = e.target.closest('.seg button[aria-pressed]');
+  if (b && !b.disabled) b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+}, true);
 $('quickClip').addEventListener('click', () => $('saveClip').click());
 // Menu rows show a live one-line summary and hide when their feature is off.
 const needs = {rec: 'rec', sentry: 'sentry', views: 'views', tg: 'tg'};

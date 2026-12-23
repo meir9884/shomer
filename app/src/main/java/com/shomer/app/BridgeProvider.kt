@@ -45,6 +45,10 @@ class BridgeProvider : ContentProvider() {
                 latch.await(1500, TimeUnit.MILLISECONDS)
                 result
             }
+            // The camera page's live picture (LivePanel); empty when it is not on screen.
+            "panelSurface" -> LivePanel.surface?.takeIf { it.isValid }?.let { s ->
+                Bundle().apply { putParcelable("surface", s); putInt("w", LivePanel.width); putInt("h", LivePanel.height) }
+            } ?: Bundle()
             "overlayLabel" -> { val t = extras?.getString("label"); main.post { if (t != null) ReverseOverlay.label(t) }; Bundle() }
             "overlayHide" -> { main.post { ReverseOverlay.hide() }; Bundle() }
             "audioStart" -> {

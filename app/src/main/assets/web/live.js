@@ -264,17 +264,11 @@ window.Live = (() => {
     const f = LENS.f / 1280 * off.width;
     for (let y = 0; y < off.height; y++) {
       for (let x = 0; x < off.width; x++) {
+        // Straight picture: the angle of the output pixel, then the lens model (same as the clip player).
         const xn = (x - off.width / 2) / (f * zoom);
         const yn = (y - off.height / 2) / (f * zoom);
-        const r = Math.hypot(xn, yn);
-        let th = r;
-        for (let i = 0; i < 5; i++) {
-          const th2 = th * th;
-          const rd = th * (1 + LENS.k1 * th2 + LENS.k2 * th2 * th2);
-          const d = 1 + 3 * LENS.k1 * th2 + 5 * LENS.k2 * th2 * th2;
-          th -= (rd - r) / (d || 1);
-        }
-        const scale = r < 1e-6 ? 1 : (th * (1 + LENS.k1 * th * th + LENS.k2 * th ** 4)) / r;
+        const r = Math.hypot(xn, yn), th = Math.atan(r / 1.7), t2 = th * th;
+        const scale = r < 1e-6 ? 1 : th * (1 + LENS.k1 * t2 + LENS.k2 * t2 * t2) / r;
         const mx = (1 - strength) + strength * scale;
         const u = off.width / 2 + xn * f * mx;
         const v = off.height / 2 + yn * f * mx;

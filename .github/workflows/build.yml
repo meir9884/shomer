@@ -67,7 +67,7 @@ jobs:
       - name: Relay tests
         run: node --test --test-force-exit relay/test/*.test.mjs
       - name: Web scope tests
-        run: node --test --test-force-exit tools/test-web.mjs
+        run: node --test --test-force-exit tools/test-web.mjs tools/test-dash.mjs && node tools/test-climate.cjs && node tools/test-power.cjs
       - name: Build APK
         env:
           SHOMER_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}

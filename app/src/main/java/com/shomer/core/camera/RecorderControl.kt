@@ -44,6 +44,13 @@ interface RecorderControl {
     /** A picture of all four cameras now (JPEG), or null; the callback runs on another thread. */
     fun snapshot(done: (ByteArray?) -> Unit)
 
+    /**
+     * The live picture on the car's own screen: [on] attaches or releases the app's surface, [view] chooses
+     * the camera and the part of it. Returns how many frames were drawn so far (it stops growing when nothing
+     * is drawn, e.g. while the reverse view is on screen).
+     */
+    fun panel(on: Boolean?, view: PanelView?): Long = 0
+
     /** Shomer's folder on the card (rec/, saved/, events/), or null while unknown. */
     val storageBase: java.io.File?
 

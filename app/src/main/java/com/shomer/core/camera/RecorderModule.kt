@@ -82,7 +82,7 @@ class RecorderModule : Module, RecorderControl {
         var audioAskedAt = 0L
     }
 
-    private var session: Session? = null
+    @Volatile private var session: Session? = null
     private var pendingStart: Runnable? = null
     private var lastGear = Gear.UNKNOWN
     private var gearChangedAt = 0L
@@ -537,6 +537,33 @@ class RecorderModule : Module, RecorderControl {
         if (wasAsked) ui.execute { AppBridge.call("overlayHide", token) }
     }
 
+    // ---------- live picture on the dashboard's camera page (car screen) ----------
+
+    private var panelWanted = false
+    @Volatile private var panelView = PanelView()
+
+    override fun panel(on: Boolean?, view: PanelView?): Long {
+        if (view != null) panelView = view
+        if (on != null) h?.post {
+            panelWanted = on
+            if (on) askPanel() else session?.renderer?.detachPanel()
+        }
+        return session?.renderer?.panelFrames ?: 0
+    }
+
+    /** Fetches the app's surface and draws into it. Module thread; also after a new session started. */
+    private fun askPanel() = ui.execute {
+        val r = AppBridge.call("panelSurface", token)
+        @Suppress("DEPRECATION")
+        val surface = r?.getParcelable<Surface>("surface")
+        h?.post {
+            val s = session
+            if (r == null || surface == null || s == null || !panelWanted) return@post
+            try { s.renderer.attachPanel(surface, r.getInt("w"), r.getInt("h")) }
+            catch (t: Throwable) { Log.w(TAG, "live panel failed: ${Deadline.rootCause(t)}") }
+        }
+    }
+
     /** Settings from the app or the dashboard, applied right away. */
     override fun setViews(reverse: Boolean?, signal: String?, sensors: Boolean?, guides: Boolean?) {
         var c = config
@@ -646,6 +673,7 @@ class RecorderModule : Module, RecorderControl {
             askAudio(s)
             handler.post(tick)
             updateView(core.vehicle.value)
+            if (panelWanted) askPanel()
         } catch (t: Throwable) {
             Log.e(TAG, "could not start recording: ${Deadline.rootCause(t)}", t)
             endSession("start failed")
@@ -708,6 +736,8 @@ class RecorderModule : Module, RecorderControl {
                 if (t - lastProbeAt >= PROBE_MS) { lastProbeAt = t; motionProbe?.let { probes += it } }
             } else if (motionReader != null) stopMotion(s)
             if (snapNeeded) { snapNeeded = false; snapProbe?.let { probes += it } }
+            s.renderer.panelView = panelView
+            s.renderer.panelFull = core.health.value.level != Level.STRAINED
             val overlayOk = s.renderer.frame(s.texture, draw, now, probes)
             val shown = viewShown
             if (!overlayOk && shown != null) {

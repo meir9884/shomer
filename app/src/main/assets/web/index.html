@@ -107,7 +107,7 @@
     </div>
 
     <div id="tab-live" class="tabview narrow" hidden>
-      <div class="panel glass">
+      <div class="panel glass" data-nocar>
         <h2 data-nocar>מבט חי</h2>
         <p class="sec" data-nocar>אותה הקלטה של הרכב, בלי קידוד נוסף. יישור עין-דג וזום רצים בטלפון.</p>
         <div class="seg" id="liveCams">
@@ -272,7 +272,7 @@
           <button class="btn" data-a="windows_stop" type="button">עצירה</button>
           <button class="btn" data-a="mirrors_fold" type="button">קיפול מראות</button>
           <button class="btn" data-a="mirrors_unfold" type="button">פתיחת מראות</button>
-          <button class="btn" data-a="tailgate_open" data-confirm="לפתוח את תא המטען?" type="button">תא מטען</button>
+          <button class="btn trunk-btn" data-a="tailgate_open" data-confirm="לפתוח את תא המטען?" type="button">פתיחת תא מטען</button>
         </div>
         <label class="row"><span>מראות אוטומטיות<small class="sec" style="display:block">הרכב מקפל בכיבוי ופותח בהדלקה</small></span><input type="checkbox" class="sw" id="mirAuto"></label>
       </div>
@@ -878,6 +878,7 @@
   <button type="button" data-tab="settings" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>הגדרות</button>
 </nav>
 <script src="/live.js" defer></script>
+<script src="/carlive.js" defer></script>
 <script src="/car.js" defer></script>
 <script src="/app.js" defer></script>
 </body>
