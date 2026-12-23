@@ -840,7 +840,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.27.4"
+        const val VERSION = "0.27.5"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

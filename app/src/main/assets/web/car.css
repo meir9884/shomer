@@ -141,3 +141,8 @@
 .car #tab-live .live-tools .pill,.car #liveReconnect{grid-column:1/-1;justify-self:start}
 .car #liveReconnect{justify-self:stretch}
 .car #tab-live .live-tools .btn{padding:0 4px;font-size:16px}
+.car #tab-live .live-stage{position:relative;overflow:hidden}
+.car #tab-live .live-stage .live{position:absolute;top:0;left:0;right:0;margin:0 auto}
+/* saving a file and full screen need a browser; this WebView has neither */
+.car #liveSnap,.car #liveFull{display:none}
+.car :focus{outline:none}

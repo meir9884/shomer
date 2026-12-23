@@ -66,6 +66,7 @@ window.Live = (() => {
     const direct = usingVideo && gotFrame && simpleView() && !usingSnap;
     const snapDirect = usingSnap && simpleView();
     if (video) {
+      video.hidden = usingSnap; // an empty player must not sit next to the pictures
       video.classList.toggle("live-direct", direct);
       video.classList.toggle("live-decode", usingVideo && !direct);
     }
