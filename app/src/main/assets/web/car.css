@@ -1,0 +1,143 @@
+/* The car's own screen (landscape, about 1280×604 CSS px, WebView 74: grid gap works, flex gap does not).
+   No blur and no entry animations here: this GPU also draws the car's own system. */
+.car *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.car [data-nocar],.car header,.car #tabs{display:none!important}
+.car #tab-home>*,.car #tab-settings>*,.car .view,.car .park-banner{animation:none}
+.car body{font-size:17px;background:#000}
+.car main{max-width:none;padding:14px 132px 14px 16px}
+.car ::-webkit-scrollbar{width:0;height:0}
+
+/* rail */
+.car .dock:not([hidden]){display:flex!important;flex-direction:column;top:0;right:0;bottom:0;left:auto;width:116px;max-width:none;margin:0;padding:14px 10px;border:0;border-left:1px solid var(--line);border-radius:0;background:#0a0d12;box-shadow:none}
+.car .dock button{flex:1 1 0;justify-content:center;font-size:15px;border-radius:20px;margin-bottom:6px;padding:4px 0}
+.car .dock button svg{width:30px;height:30px;margin-bottom:5px}
+.car .dock button[aria-pressed="true"]{background:rgba(108,182,255,.16)}
+.car .dock .pill{flex:none;justify-content:center;font-size:13px;padding:5px 4px;margin-top:4px}
+.car .dock .pill.ok::before{margin-left:6px}
+
+/* home: car | air | actions */
+.car .car-home{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.32fr) minmax(0,.98fr);gap:14px;min-height:calc(100vh - 28px)}
+.car .cc{display:flex;flex-direction:column}
+.car .cc-air,.car .cc-act{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:14px}
+.car .hero{flex:1;display:flex;flex-direction:column;align-items:stretch;margin:0;padding:22px 20px 14px;border-radius:24px;box-shadow:none}
+.car #quickMore{display:none}
+.car .hero-info{padding:0}
+.car .hero-soc b{font-size:84px}
+.car .hero-soc small{font-size:26px;margin-left:4px}
+.car .hero-range{font-size:18px;margin-top:6px}
+.car .hero-tags>*{margin:0 0 6px 6px}
+.car .tag{font-size:15px;padding:6px 14px}
+.car .rec-tag .rdot{margin-left:7px;animation:none}
+.car .car-stage{flex:1;display:flex;align-items:center;margin:0;max-width:none}
+.car .hero-state{text-align:center;font-size:17px;padding:0;color:var(--warn)}
+.car .telemetry{margin:12px 0 0;border:0;border-top:1px solid var(--line);border-radius:0;padding:6px 0 0}
+.car .tel-grid{grid-template-columns:.75fr 1.05fr 1.3fr}
+.car .tel-grid div{padding:6px 8px}
+.car .tel-grid span{font-size:13.5px}
+.car .tel-grid b{font-size:15px;white-space:nowrap}
+
+/* air */
+.car .cc-air{justify-content:space-between}
+.car .air-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.car .air-top .qm{flex-direction:row;min-height:62px;font-size:18px;padding:0 14px}
+.car .air-top .qm svg{margin:0 0 0 10px}
+.car .air-top .qm small{position:static;font-size:15px;margin-right:10px}
+.car .air-top .row{min-height:62px;border:1px solid var(--line2);border-radius:20px;padding:0 18px;background:rgba(255,255,255,.04);font-size:17px}
+.car .cc-air .temp{margin:0;padding:6px 4px 0;border:0;background:none}
+.car .temp-now{margin:0!important}
+.car .temp-now b{font-size:62px}
+.car .temp-now span{font-size:16px;margin-top:2px}
+.car .temp-now .icon-btn{width:64px;height:64px;font-size:32px}
+.car .temp-slider{margin:4px 0 0!important;height:48px}
+.car .temp-slider::-webkit-slider-thumb{width:40px;height:40px;margin-top:-13px}
+.car .temp-scale{margin:0!important;font-size:14px}
+.car .cc-air .row.col{border:0;padding:0;min-height:0;gap:0;font-size:15px;color:var(--muted)}
+.car .cc-air>.row.col{flex-direction:row;align-items:center}
+.car .cc-air>.row.col>span{flex:none;width:74px;padding:0 4px}
+.car .cc-air>.row.col .seg{flex:1}
+.car .cc-air .row.col>span{padding:0 4px 4px}
+.car .cc-air .seg button{min-height:46px!important;font-size:16px}
+.car .prep{gap:10px}
+.car .prep button{height:52px;padding:0 2px;font-size:17px}
+.car .prep small{display:inline;font-size:15px;margin:0 6px 0 0;direction:ltr;unicode-bidi:isolate}
+.car .seats{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 14px}
+
+/* actions */
+.car #quickRow{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin:0 0 10px}
+.car #quickRow .qm{min-height:118px;font-size:20px}
+.car #quickRow .qm svg{width:38px;height:38px}
+.car .hero-result{margin:0 0 8px;font-size:15px}
+.car .car-acts{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.car .ct{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:84px;border:1px solid var(--line2);border-radius:20px;background:rgba(255,255,255,.05);color:var(--ink);font:inherit;font-size:16px;font-weight:500}
+.car .ct svg,.car .car-row svg{width:30px;height:30px;margin-bottom:6px;fill:none;stroke:var(--accent);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.car .ct:active,.car .qm:active,.car .car-row:active{background:rgba(255,255,255,.14)}
+.car .car-acts.off [data-a]{opacity:.35}
+.car .car-note{color:var(--muted);font-size:14px;text-align:center;margin-top:8px}
+.car .car-row{display:flex;align-items:center;width:100%;min-height:68px;margin-top:10px;padding:8px 16px;border:1px solid var(--line2);border-radius:20px;background:rgba(255,255,255,.05);color:var(--ink);font:inherit;text-align:right}
+.car .car-row svg{flex:none;margin:0 0 0 14px}
+.car .car-row b{display:block;font-size:16.5px;font-weight:600;line-height:1.3}
+.car .car-row small{display:block;color:var(--muted);font-size:14px;line-height:1.3}
+
+/* the other screens use the whole width */
+.car .tabview.narrow,.car #tab-home>.view{max-width:none;margin:0}
+.car #tab-home>.view{max-width:900px;margin:0 auto}
+.car .view-head h2{font-size:26px}
+.car .view-head .back{width:56px;height:56px;margin-left:14px}
+.car .row{min-height:64px;font-size:17px}
+.car .sec,.car .muted,.car .mt small{font-size:15px}
+.car .mt b{font-size:17px}
+.car .glabel{font-size:15px}
+.car .btn,.car .primary,.car .danger,.car .group .btn{min-height:56px;font-size:17px}
+.car .seg button{min-height:52px;font-size:16px}
+.car .chip{min-height:52px;font-size:17px;padding:6px 22px}
+.car .chips>*,.car .live-tools>*,.car .btns.wrap>*{margin:0 0 8px 8px}
+.car .btns>*+*{margin-right:10px}
+.car .mi>*+*{margin-right:14px}
+.car .sw{width:62px;height:36px}
+.car .sw::after{width:30px;height:30px;top:3px;right:3px}
+.car .sw:checked::after{transform:translateX(-26px)}
+.car .hint{bottom:26px;font-size:18px;padding:12px 26px;background:#1a2333}
+.car .split{grid-template-columns:360px minmax(0,1fr)}
+.car .split>.root{top:0}
+.car .split>.root .glabel:first-child{margin-top:0}
+.car .ota-banner,.car .park-banner{margin-bottom:12px}
+.car .park-banner>*+*,.car .ota-banner>*+*,.car .warn.act>*+*{margin-right:12px}
+.car .pb-main b{font-size:17px}.car .pb-main span{font-size:15px}
+
+/* cameras: the picture on one side, its controls on the other */
+.car #tab-live .panel{display:grid;grid-template-columns:270px minmax(0,1fr);gap:8px 20px;align-content:start;margin:0;padding:0;border:0;background:none;box-shadow:none}
+.car #tab-live .panel>*{grid-column:1;margin:0}
+.car #tab-live .live-stage{grid-column:2;grid-row:1/6;height:calc(100vh - 28px);display:flex;align-items:center;justify-content:center}
+.car #tab-live .live{width:calc((100vh - 28px)*4/3);height:calc(100vh - 28px);max-width:100%;object-fit:contain;flex:none}
+.car #liveCams{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px}
+.car #liveCams button:first-child{grid-column:1/-1}
+.car #tab-live .panel>.row{display:block;min-height:0;padding:8px 2px;border:0}
+.car #tab-live .panel>.row input{display:block;width:100%;height:36px;margin:0}
+.car #tab-live .live-tools .pill{margin:0 0 8px}
+.car #tab-live .live-tools .btn{width:100%;margin-left:0}
+.car #tab-live .foot{font-size:14px}
+
+/* clips and trips in two columns */
+.car .clips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px}
+.car .clips .day,.car .clips .muted:only-child{grid-column:1/-1}
+.car .list li{font-size:17px;padding:16px 4px}
+.car .list .v{font-size:15px}
+.car .badge{font-size:13px}
+.car #tab-trips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+.car #tab-trips[hidden]{display:none!important}
+.car #tab-trips>.me{grid-column:1/-1;margin:0}
+.car #tab-trips>.me .pair{flex:1;margin-right:24px;text-align:right}
+.car #tab-trips .me b{font-size:26px}
+.car .panel h3{font-size:16px}
+.car .pbar .icon-btn,.car .pctl .icon-btn{width:60px;height:60px;font-size:22px}
+.car .list .trip-card{display:block}
+.car .trip-card svg{height:64px}
+.car .trip-card>div{flex-wrap:wrap}
+.car #tab-trips>.me .btn{min-height:56px;padding:0 24px}
+.car #tab-trips>.me .pair>*+*{margin-right:28px}
+.car #recNow>.rdot,.car .group .rdot{margin-left:8px}
+.car #tab-live .live-tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.car #tab-live .live-tools>*{margin:0}
+.car #tab-live .live-tools .pill,.car #liveReconnect{grid-column:1/-1;justify-self:start}
+.car #liveReconnect{justify-self:stretch}
+.car #tab-live .live-tools .btn{padding:0 4px;font-size:16px}

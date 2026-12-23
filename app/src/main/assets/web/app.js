@@ -193,6 +193,7 @@ async function poll() {
     if (s._status === 401) { if (!renewInCar()) show('login'); return; }
     if (s._status !== 200 || !s.vehicle) throw Error('no status');
     render(s);
+    if (window.carPaint) window.carPaint(s);
     if (window.activityChanged) window.activityChanged(s.activityRev);
     window.refreshClimate && window.refreshClimate();
   } catch (e) { $('powerNow').textContent = 'אין חיבור'; $('lockState').textContent = 'מצב נעילה לא ידוע'; $('sub').textContent = 'החיבור לרכב נותק, מנסה שוב…'; if ($('linkPill')) { $('linkPill').textContent = 'מנותק'; $('linkPill').className = 'pill bad'; } }

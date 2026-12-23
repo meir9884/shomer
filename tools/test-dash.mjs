@@ -6,6 +6,8 @@ const html = readFileSync(new URL("../app/src/main/assets/web/index.html", impor
 const css = readFileSync(new URL("../app/src/main/assets/web/app.css", import.meta.url), "utf8");
 const app = readFileSync(new URL("../app/src/main/assets/web/app.js", import.meta.url), "utf8");
 const live = readFileSync(new URL("../app/src/main/assets/web/live.js", import.meta.url), "utf8");
+const car = readFileSync(new URL("../app/src/main/assets/web/car.js", import.meta.url), "utf8");
+const carCss = readFileSync(new URL("../app/src/main/assets/web/car.css", import.meta.url), "utf8");
 const sw = readFileSync(new URL("../app/src/main/assets/web/sw.js", import.meta.url), "utf8");
 
 test("dashboard is local-only: no CDN map or unpkg", () => {
@@ -43,7 +45,7 @@ test("live view keeps iPhone fallback and adds reconnect tools", () => {
 });
 
 test("scripts avoid syntax the car's WebView cannot parse", () => {
-  for (const [name, src] of [["app.js", app], ["live.js", live], ["sw.js", sw]]) {
+  for (const [name, src] of [["app.js", app], ["live.js", live], ["sw.js", sw], ["car.js", car]]) {
     const code = src.replace(/^\s*(\/\/|\/?\*).*$/gm, "");
     assert.doesNotMatch(code, /\?\.[A-Za-z_([]|\?\?|\|\|=|&&=/, name);
   }
@@ -63,4 +65,18 @@ test("activity list reloads on a new entry and the climate slider sends on relea
   assert.match(app, /rev === actRev/);
   assert.match(app, /\$\('tSlider'\)\.onchange/);
   assert.match(html, /id="tSlider"[^>]*min="17" max="33"/);
+});
+
+test("the car screen has its own layout and leaves out what is set from the phone", () => {
+  assert.ok(html.indexOf('src="/car.js"') < html.indexOf('src="/app.js"'), "car.js moves the controls before app.js binds them");
+  assert.match(sw, /"\/car\.css", "\/car\.js"/);
+  assert.match(html, /id="proxWarn" data-nocar/);
+  for (const v of ["v-auto", "v-remote", "v-parked", "v-tg", "v-devices", "v-activity"])
+    assert.match(html, new RegExp(`data-nocar data-open="${v}"`), v);
+  assert.doesNotMatch(car, /v-access|power_off/);
+  for (const a of ["windows_close", "windows_vent", "mirrors_fold", "mirrors_unfold", "tailgate_open"]) assert.ok(car.includes(`'${a}'`), a);
+  // Chrome 74 does not know these
+  assert.doesNotMatch(carCss, /\binset:|aspect-ratio|clamp\(|\bmin\(|(?:margin|padding)-inline:/);
+  // every rule is scoped, so the phone never changes
+  for (const line of carCss.split("\n")) if (/^[.#a-z]/.test(line)) assert.ok(line.startsWith(".car "), line);
 });
