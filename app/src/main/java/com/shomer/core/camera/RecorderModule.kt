@@ -960,8 +960,8 @@ class RecorderModule : Module, RecorderControl {
         // Parked clips wait on internal storage until migrateParked(); list both so the badge is honest.
         val dirs = listOf(st.parkedEvents, st.events).distinctBy { it.absolutePath }
         return dirs.flatMap { dir -> dir.listFiles { f -> f.name.endsWith(".mp4") }.orEmpty().toList() }
-            .sortedByDescending { it.lastModified() }.take(limit)
-            .map { RecEvent(it.name, it.lastModified(), "", Storage.location(it.absolutePath)) }
+            .sortedByDescending { ClipTime.of(it) }.take(limit)
+            .map { RecEvent(it.name, ClipTime.of(it), "", Storage.location(it.absolutePath)) }
     }
 
     override fun snapshot(done: (ByteArray?) -> Unit) {

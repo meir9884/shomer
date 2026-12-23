@@ -1,5 +1,6 @@
 package com.shomer.core.web
 
+import com.shomer.core.camera.ClipTime
 import com.shomer.core.camera.Storage
 import org.json.JSONArray
 import org.json.JSONObject
@@ -50,7 +51,7 @@ class Library(private val bases: List<File>) {
     private fun clips(dir: File, prefix: String): List<JSONObject> {
         return dir.listFiles { f -> f.name.endsWith(".mp4") }.orEmpty().map { f ->
             val data = File(f.path.removeSuffix(".mp4") + ".jsonl")
-            val clip = JSONObject().put("id", prefix + f.name).put("size", f.length()).put("t", f.lastModified())
+            val clip = JSONObject().put("id", prefix + f.name).put("size", f.length()).put("t", ClipTime.of(f))
                 .put("parked", f.name.contains("_p")).put("data", data.exists())
                 .put("storage", Storage.location(f.absolutePath))
             durationS(data)?.let { clip.put("dur", it) }
@@ -61,7 +62,7 @@ class Library(private val bases: List<File>) {
     private fun photos(dir: File, prefix: String): List<JSONObject> {
         return dir.listFiles { f -> f.name.endsWith(".jpg", ignoreCase = true) || f.name.endsWith(".jpeg", ignoreCase = true) }
             .orEmpty().map { f ->
-                JSONObject().put("id", prefix + f.name).put("size", f.length()).put("t", f.lastModified())
+                JSONObject().put("id", prefix + f.name).put("size", f.length()).put("t", ClipTime.of(f))
                     .put("storage", Storage.location(f.absolutePath))
             }
     }
