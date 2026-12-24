@@ -67,11 +67,14 @@
 .car #quickRow .qm{min-height:118px;font-size:20px}
 .car #quickRow .qm svg{width:38px;height:38px}
 .car .hero-result{margin:0 0 8px;font-size:15px}
-.car .car-acts{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.car .car-acts{flex:1;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+.car .car-acts>*{grid-column:span 3}
+.car .car-acts>.win{grid-column:span 2;font-size:15px;padding:0 4px}
+.car .ct.go{border-color:var(--accent);background:rgba(108,182,255,.2)}
 .car .ct{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:84px;border:1px solid var(--line2);border-radius:20px;background:rgba(255,255,255,.05);color:var(--ink);font:inherit;font-size:16px;font-weight:500}
 .car .ct svg,.car .car-row svg{width:30px;height:30px;margin-bottom:6px;fill:none;stroke:var(--accent);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .car .ct:active,.car .qm:active,.car .car-row:active{background:rgba(255,255,255,.14)}
-.car .car-acts.off [data-a]{opacity:.35}
+.car .car-acts.off [data-a]:not(.win){opacity:.35}
 .car .car-note{color:var(--muted);font-size:14px;text-align:center;margin-top:8px}
 .car .car-row{display:flex;align-items:center;width:100%;min-height:68px;margin-top:10px;padding:8px 16px;border:1px solid var(--line2);border-radius:20px;background:rgba(255,255,255,.05);color:var(--ink);font:inherit;text-align:right}
 .car .car-row svg{flex:none;margin:0 0 0 14px}
@@ -100,6 +103,8 @@
 .car .split{grid-template-columns:360px minmax(0,1fr)}
 .car .split>.root{top:0}
 .car .split>.root .glabel:first-child{margin-top:0}
+/* a banner that appears must be seen, not pushed above the edge */
+.car,.car body{overflow-anchor:none}
 .car .ota-banner,.car .park-banner{margin-bottom:12px}
 .car .park-banner>*+*,.car .ota-banner>*+*,.car .warn.act>*+*{margin-right:12px}
 .car .pb-main b{font-size:17px}.car .pb-main span{font-size:15px}

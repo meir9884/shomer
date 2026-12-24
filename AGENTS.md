@@ -44,13 +44,15 @@ remote dashboard on the phone. The one rule above all: **never slow down or free
   - `vehicle/CarHal.kt` raw BYD writes (remote-key frame, controller wake/sleep); `access/` phone + key-fob proximity lock.
   - `remote/TunnelModule.kt` zrok v2 (built by CI from a pinned source commit for GOOS=android with the NDK, as jniLibs/libzrok.so) or Cloudflare Tunnel (official linux-arm64 `cloudflared` as libcloudflared.so, SHA-256 pinned). Both share only 127.0.0.1:8081 — every request there is remote: PIN + Telegram code, no app token (`Auth.isRemote`).
   - Rule from Meir: build only what OverDrive has (done smarter) until he asks for new ideas.
-  - `telegram/` alerts + commands; `vehicle/Controls.kt` car controls (moving parts only in P);
+  - `telegram/` alerts + commands; `vehicle/Controls.kt` car controls (mirrors/tailgate only in P; windows also while driving, from inside the car only);
     `trips/` trips, charging, 12V, tyres; `auto/` event-driven rules. `Core.emit(name)` feeds automations.
 - `tools/cal/` Python calibration (lens, camera pose, steering model) — see `docs/CALIBRATION.md`.
 
 ## How to work here
 - Several agents (Claude, Grok, …) work on this repo in turns. **Before starting, `git fetch` and check `git log HEAD..origin/main`; if there are new commits, pull and read what changed.** Push when done. GitHub `main` is the truth, not a local copy or zip.
 - Small, clear modules; comments say *why*. Keep the code far smaller than OverDrive's. Facts from OverDrive (MIT) are fine, its code is not copied.
+- After every install Meir must open BYD's autostart list on the car and turn the switch next to Shomer off, or a head-unit restart leaves Shomer down.
+- Logs without the car: private repo `meir9884/shomer-logs` (once its token is set in the dashboard).
 - Every change that touches cameras: test reverse (BYD view must appear instantly), start after parking, overnight parking.
 - Verify on the car with `adb shell screencap` before saying something works.
 - Commit messages in English; end with a co-author line for the model you are.

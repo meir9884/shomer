@@ -54,6 +54,11 @@ class Core(
     @Volatile
     var ota: com.shomer.core.ota.OtaManager? = null
 
+    @Volatile
+    var cloudLog: com.shomer.core.cloud.CloudLogModule? = null
+
+    val boot by lazy { BootWatch(java.io.File(paths.state, "boot")) }
+
     /** Set by [CoreMain]; ends the process in an orderly way. */
     @Volatile
     var shutdown: (reason: String) -> Unit = {}

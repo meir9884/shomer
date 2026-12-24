@@ -42,6 +42,13 @@ class CoreControl(private val ctx: Context) {
      * so "stop" really means stopped until the user says otherwise.
      */
     fun start(userAsked: Boolean, afterUpdate: Boolean = false): String {
+        val r = launch(userAsked, afterUpdate)
+        if (r != "already") AppLog.add(ctx, "core was down, start(user=$userAsked, update=$afterUpdate): $r")
+        AppLog.handOver(ctx, this)
+        return r
+    }
+
+    private fun launch(userAsked: Boolean, afterUpdate: Boolean): String {
         if (isRunning()) {
             adb.run(CoreWatchdog.writeAndLaunchCmd(ROOT, pinPrefix()), 15)
             return "already"

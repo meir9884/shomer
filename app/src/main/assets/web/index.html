@@ -41,6 +41,10 @@
   </section>
 
   <section id="app" hidden>
+    <div class="ota-banner" id="bootBanner" hidden>
+      <div><b>לאפשר ל-Shomer לעלות לבד</b><p class="sec">אחרי עדכון BYD חוסם את זה. כבו את המתג ליד Shomer.</p></div>
+      <a class="primary slim" href="shomer://autostart">פתיחה</a>
+    </div>
     <div class="ota-banner" id="otaBanner" hidden>
       <div><b id="otaBannerTitle">יש עדכון ל-Shomer</b><p class="sec" id="otaBannerNote"></p></div>
       <button class="primary slim" type="button" id="otaBannerGo">עדכון בלחיצה</button>
@@ -264,7 +268,7 @@
           <button class="btn" type="button" data-a="power_off" data-confirm="לכבות ולנעול את הרכב? חלונות פתוחים ייסגרו והמראות יתקפלו. ודאו שאין איש ברכב ושאין נסיעה.">כיבוי ונעילה</button>
         </div>
       </div>
-      <h3 class="glabel">חלונות, מראות ותא מטען · רק בחניה</h3>
+      <h3 class="glabel">חלונות · מראות ותא מטען רק בחניה</h3>
       <div class="group">
         <div class="grid3">
           <button class="btn" data-a="windows_vent" data-confirm="לפתוח מעט את כל החלונות?" type="button">אוורור</button>
@@ -812,6 +816,21 @@
       <div class="group">
         <label class="row first"><span>המסייע הקולי של BYD</span><input type="checkbox" class="sw" id="vrOn"></label>
         <p class="sec" id="vrNow">כיבוי מפנה ליבת מעבד שלמה ל־CarPlay · הפיך בכל רגע</p>
+      </div>
+      <h3 class="glabel">הפעלה אוטומטית</h3>
+      <div class="group" id="bootBox">
+        <p class="sec" id="bootNow">—</p>
+        <p class="sec">אחרי כל עדכון BYD חוסם מחדש הפעלה אוטומטית. ברשימה של BYD המתג ליד Shomer צריך להיות כבוי. אפשר לשנות רק במסך הרכב.</p>
+      </div>
+      <h3 class="glabel" data-nocar>יומן בענן</h3>
+      <div class="group" data-nocar id="cloudBox">
+        <p class="sec" id="clNow">—</p>
+        <details class="adv"><summary>חיבור למאגר היומנים</summary>
+          <p class="sec">ב-GitHub יוצרים טוקן מסוג Fine-grained, רק למאגר shomer-logs, עם הרשאת Contents: Read and write. מדביקים כאן פעם אחת.</p>
+          <input class="txt" id="clToken" type="password" placeholder="טוקן GitHub" autocomplete="off">
+          <button class="btn" type="button" id="clSave">שמירה ושליחה</button>
+        </details>
+        <button class="btn" type="button" id="clSend">שליחת היומן עכשיו</button>
       </div>
       <h3 class="glabel">רכיבים</h3>
       <div class="group">

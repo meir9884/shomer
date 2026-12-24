@@ -286,6 +286,31 @@ class WebModule : Module {
 
             r.path == "/api/vehicle" -> Response.json(vehicle(core).toString(), headers = mapOf("Cache-Control" to "no-store"))
 
+            // What the app saw while the core was down (boot, failed starts): into the same log.
+            r.path == "/api/applog" && r.method == "POST" -> {
+                if (!auth.isAppCall(r)) return Response.error(403, "מהאפליקציה בלבד")
+                jsonBody(r).optString("text").lines().filter { it.isNotBlank() }.takeLast(200).forEach { Log.i("App", it.take(300)) }
+                Response.json("{\"ok\":true}")
+            }
+
+            r.path == "/api/autostart" && r.method == "POST" -> {
+                if (!auth.isAppCall(r)) return Response.error(403, "רק מהמסך ברכב")
+                core.boot.onConfirmed(VERSION)
+                Response.json("{\"ok\":true}")
+            }
+
+            r.path == "/api/cloudlog" && r.method == "GET" -> {
+                val c = core.cloudLog ?: return Response.error(409, "היומן בענן לא פעיל")
+                Response.json(c.snapshot().toString(), headers = mapOf("Cache-Control" to "no-store"))
+            }
+
+            r.path == "/api/cloudlog" && r.method == "POST" -> {
+                val c = core.cloudLog ?: return Response.error(409, "היומן בענן לא פעיל")
+                val b = jsonBody(r)
+                if (b.has("token") && !c.setToken(b.optString("token"))) return Response.error(400, "הטוקן לא נראה תקין")
+                Response.json(c.sendNow().toString())
+            }
+
             r.path == "/api/location" && r.method == "POST" -> {
                 if (!auth.isAppCall(r)) return Response.error(403, "מיקום מהאפליקציה בלבד")
                 val b = jsonBody(r)
@@ -463,7 +488,7 @@ class WebModule : Module {
                         "{\"need\":\"bio\",\"error\":\"צריך לאשר עם Face ID או טביעת אצבע\"}".toByteArray())
                 }
                 val src = if (auth.isAppCall(r)) "app" else "dashboard"
-                val res = core.controls.run(action, b.optInt("value"))
+                val res = core.controls.run(action, b.optInt("value"), inCar = !auth.isRemote(r))
                 val ev = when (action) { "lock" -> "manual_lock"; "unlock" -> "manual_unlock"; else -> "control" }
                 try { core.activity.append(ev, src, detail = res.message, ok = res.ok) } catch (_: Throwable) {}
                 if (res.ok) Response.json(JSONObject().put("ok", true).put("message", res.message).toString())
@@ -735,6 +760,7 @@ class WebModule : Module {
                 .put("recording", it.recordingFile ?: JSONObject.NULL) })
             .put("telegram", core.telegram?.state)
             .put("ota", core.ota?.snapshot())
+            .put("boot", core.boot.read().let { JSONObject().put("lateMin", it.lateMin).put("checkAutostart", it.confirmed != VERSION) })
             .put("location", core.location.value?.let { JSONObject().put("lat", it.lat).put("lon", it.lon).put("acc", it.accuracyM).put("at", it.at) })
             .put("car", core.stats.value.let { st -> JSONObject().put("soc", if (st.socPct.isNaN()) null else st.socPct)
                 .put("evRange", st.evRangeKm).put("fuel", st.fuelPct).put("odo", if (st.odometerKm.isNaN()) null else st.odometerKm)
@@ -848,7 +874,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.30.0"
+        const val VERSION = "0.31.0"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

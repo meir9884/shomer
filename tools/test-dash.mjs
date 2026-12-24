@@ -75,7 +75,7 @@ test("the car screen has its own layout and leaves out what is set from the phon
   for (const v of ["v-auto", "v-remote", "v-parked", "v-tg", "v-devices", "v-activity"])
     assert.match(html, new RegExp(`data-nocar data-open="${v}"`), v);
   assert.doesNotMatch(car, /v-access|power_off/);
-  for (const a of ["windows_close", "windows_vent", "mirrors_fold", "mirrors_unfold", "tailgate_open"]) assert.ok(car.includes(`'${a}'`), a);
+  for (const a of ["windows_open", "windows_close", "windows_vent", "mirrors_fold", "mirrors_unfold", "tailgate_open"]) assert.ok(car.includes(`'${a}'`), a);
   // Chrome 74 does not know these
   assert.doesNotMatch(carCss, /\binset:|aspect-ratio|clamp\(|\bmin\(|(?:margin|padding)-inline:/);
   // every rule is scoped, so the phone never changes

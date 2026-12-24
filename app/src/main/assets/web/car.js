@@ -39,15 +39,27 @@
 
   // 3. actions
   const grid = make('car-acts',
-    act('windows_close', 'סגירת חלונות', '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 16V9M9 11.5 12 8.5l3 3"/>') +
-    act('windows_vent', 'אוורור חלונות', '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M7.5 10c1.5-1.5 3 1.5 4.500 0s3 1.500 4.500 0M7.500 14c1.500-1.500 3 1.500 4.500 0s3 1.500 4.500 0"/>') +
+    act('windows_open', 'פתיחת חלונות', '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v7M9 12.5l3 3 3-3"/>', ' win') +
+    act('windows_vent', 'אוורור חלונות', '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M7.5 10c1.5-1.5 3 1.5 4.5 0s3 1.5 4.5 0M7.5 14c1.5-1.5 3 1.5 4.5 0s3 1.5 4.5 0"/>', ' win') +
+    act('windows_close', 'סגירת חלונות', '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 16V9M9 11.5 12 8.5l3 3"/>', ' win') +
     act('mirrors_fold', 'קיפול מראות', '<path d="M5 8h9a4 4 0 0 1 4 4v3H9a4 4 0 0 1-4-4z"/><path d="M20 19l-4-2"/>') +
     act('mirrors_unfold', 'פתיחת מראות', '<path d="M3 8h10a4 4 0 0 1 4 4v3H7a4 4 0 0 1-4-4z"/><path d="M17 13h4"/>') +
     act('tailgate_open', 'פתיחת תא מטען', '', ' trunk-btn') +
     '<button type="button" class="ct" id="carClip">' + icon('<rect x="3" y="6" width="13" height="12" rx="2.500"/><path d="m16 11 5-3v8l-5-3z"/>') + '<span>שמירת קליפ</span></button>');
   const sentry = make('', '<button type="button" class="car-row" data-open="v-sentry" data-needs="sentry">' + icon('<path d="M12 3 5 6v5c0 4.500 3 8.300 7 10 4-1.700 7-5.500 7-10V6z"/>') +
     '<span><b>שמירה בחניה</b><small data-mirror="sentryState">—</small></span></button>').firstChild;
-  col[2].append($('quickRow'), $('quickResult'), grid, make('car-note', 'חלונות, מראות ותא מטען פועלים רק ב-P'), sentry);
+  col[2].append($('quickRow'), $('quickResult'), grid, make('car-note', 'מראות ותא מטען פועלים רק ב-P'), sentry);
+  // While the windows move, the button that moved them stops them (app.js reads data-a on the same click, so wait for it).
+  let undo = null, undoT = 0;
+  grid.querySelectorAll('.win').forEach(b => b.addEventListener('click', () => setTimeout(() => {
+    const stop = b.dataset.a === 'windows_stop';
+    if (undo) undo();
+    if (stop || b.dataset.a === 'windows_vent') return; // vent stops by itself
+    const a = b.dataset.a, t = b.querySelector('span'), text = t.textContent;
+    b.dataset.a = 'windows_stop'; t.textContent = 'עצירה'; b.classList.add('go');
+    undo = () => { clearTimeout(undoT); undo = null; b.dataset.a = a; t.textContent = text; b.classList.remove('go'); };
+    undoT = setTimeout(() => undo && undo(), 7000);
+  }, 0)));
   $('carClip').addEventListener('click', () => $('saveClip').click());
 
   // the car folds and opens its own mirrors: a one-time choice, next to the camera views
@@ -87,6 +99,7 @@
   rail.addEventListener('click', e => { if (e.target.closest('[data-tab]') && !$('player').hidden) $('pClose').click(); }, true);
 
   // start, stop and maintenance live on the app's own screen
+  if (/ ShomerCar/.test(navigator.userAgent)) $('bootBox').append(make('', '<a class="btn" href="shomer://autostart">פתיחת הרשימה של BYD</a>').firstChild);
   if (/ ShomerCar/.test(navigator.userAgent)) $('stop').before(make('', '<a class="btn car-sys" href="shomer://system">מסך תחזוקה</a>').firstChild);
 
   /** The car's back button: one step back inside the page. False lets the screen close. */

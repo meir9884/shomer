@@ -50,6 +50,7 @@ class DashboardActivity : Activity() {
                         SESSION_URL -> open(renew = true)
                         "shomer://retry" -> open(renew = false)
                         "shomer://start" -> startCore()
+                        "shomer://autostart" -> openAutostart()
                         "shomer://system" -> startActivity(Intent(this@DashboardActivity, SystemActivity::class.java))
                     }
                     return !url.startsWith("$BASE/")
@@ -114,6 +115,21 @@ class DashboardActivity : Activity() {
                 else open(renew = false)
             }
         }.start()
+    }
+
+    /** BYD's own "disable autostart" list. After every install it blocks Shomer again, and only the user can change it there. */
+    private fun openAutostart() {
+        val pkg = "com.byd.appstartmanagement"
+        val tries = listOf(
+            Intent().setClassName(pkg, "$pkg.frame.AppStartManagement"),
+            packageManager.getLaunchIntentForPackage(pkg),
+        )
+        val opened = tries.filterNotNull().any { i ->
+            try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true }
+            catch (t: Exception) { Log.w(TAG, "autostart screen: ${t.message}"); false }
+        }
+        if (opened) Thread { control.call("/api/autostart", org.json.JSONObject()) }.start()
+        else android.widget.Toast.makeText(this, "המסך של BYD לא נפתח. חפשו ברכב: ניהול הפעלה אוטומטית", android.widget.Toast.LENGTH_LONG).show()
     }
 
     /** Gets a car session and loads the dashboard; while the core does not answer, keeps trying. */

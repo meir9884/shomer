@@ -80,9 +80,11 @@ object CoreMain {
         core.host.add(com.shomer.core.remote.RelayModule())
         core.host.add(com.shomer.core.parked.ParkedModule())
         core.host.add(com.shomer.core.ota.OtaManager())
+        core.host.add(com.shomer.core.cloud.CloudLogModule())
 
         core.shutdown = { reason ->
             Log.i(TAG, "shutdown: $reason")
+            if (reason.startsWith("stopped")) core.boot.onUserStop()
             core.host.stopAll()
             journal.endRunCleanly()
             try {
@@ -98,7 +100,18 @@ object CoreMain {
             if (t.name.startsWith("mod-")) core.host.fail(t.name.removePrefix("mod-"), "קריסה: ${e.javaClass.simpleName}", e)
         }
 
+        val lateMin = try {
+            core.boot.onStart(ShellSettings.get("global", "boot_count").orEmpty(), android.os.SystemClock.elapsedRealtime())
+        } catch (t: Throwable) { Log.w(TAG, "boot watch: ${t.message}"); 0 }
+
         core.host.startAll(safeMode)
+        if (lateMin > 0) {
+            Log.w(TAG, "head unit restarted and Shomer came up only $lateMin min later: autostart is probably blocked by BYD")
+            Thread({
+                Thread.sleep(90_000) // Telegram needs a moment to connect
+                try { core.notifier?.send("⚠️ מחשב הרכב הופעל מחדש, ו-Shomer עלה רק אחרי $lateMin דק׳. כנראה BYD חוסם הפעלה אוטומטית. ברכב: הגדרות ← מערכת ואבחון ← הפעלה אוטומטית.") } catch (_: Throwable) {}
+            }, "late-boot").apply { isDaemon = true; start() }
+        }
         try { LocationGrant.apply(force = true) } catch (t: Throwable) { Log.w(TAG, "location grant: ${t.message}") }
         Thread({
             try { com.shomer.core.parked.BydWhitelist.apply() } catch (t: Throwable) { Log.w(TAG, "byd whitelist: ${t.message}") }

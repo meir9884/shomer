@@ -10,7 +10,8 @@ import org.json.JSONObject
  *
  * Safety:
  * - Only a fixed list of actions, each with a checked value range.
- * - Anything that moves (windows, mirrors, tailgate) only in P at 0 km/h.
+ * - Mirrors and tailgate only in P at 0 km/h. Windows also while driving, like the car's own buttons, but then
+ *   only from inside the car (its screen or a phone on its network) — never remotely or by an automation.
  * - Power on/off only when the car is confirmed off, or on in P at 0 km/h with a fresh reading.
  * - Every call has a deadline (BYD's HAL can hang) and is logged.
  * BYD's return codes: 0 ok, 1 failed, 2 timeout, 3 busy, 4 invalid value.
@@ -120,19 +121,39 @@ class Controls(private val core: Core) {
 
     private fun acAlreadyOn() = code(call(AC, "getAcStartState")) == 1
 
+    /** Counts window commands: the newest one wins over a vent that is still running. */
+    private val windowTurn = java.util.concurrent.atomic.AtomicInteger()
+
+    /** 1 open, 2 close. Says the windows move only after a position really changed. */
+    private fun moveWindows(open: Boolean): Result {
+        fun read() = (1..4).map { CarHal.windowOpenPercent(it) }
+        val before = read()
+        val state = if (open) 1 else 2
+        val sent = ok(call(BODY, "setAllWindowState", state, state, state, state), if (open) "החלונות נפתחים" else "החלונות נסגרים")
+        if (!sent.ok || before.any { it == null }) return sent
+        if (before.all { it == if (open) 100 else 0 }) return Result(true, if (open) "החלונות כבר פתוחים" else "החלונות כבר סגורים")
+        val end = android.os.SystemClock.elapsedRealtime() + 2_500
+        while (android.os.SystemClock.elapsedRealtime() < end) {
+            try { Thread.sleep(150) } catch (_: InterruptedException) { break }
+            if (read() != before) return sent
+        }
+        return Result(false, "הפקודה נשלחה אבל החלונות לא זזו")
+    }
+
     /** Closed-loop 15% vent. Never sends 5 to the side windows; reports honestly if nothing moved. */
-    private fun ventSideWindows(): Result = WindowVent.run(
+    private fun ventSideWindows(turn: Int): Result = WindowVent.run(
         read = { area -> CarHal.windowOpenPercent(area) },
-        write = { lf, rf, lr, rr -> code(call(BODY, "setAllWindowState", lf, rf, lr, rr)) },
+        // A newer window command took over: end now, and do not send the closing "stop" into its movement.
+        write = { lf, rf, lr, rr -> if (windowTurn.get() != turn) 0 else code(call(BODY, "setAllWindowState", lf, rf, lr, rr)) },
         sleep = { ms -> try { Thread.sleep(ms) } catch (_: InterruptedException) {} },
-        now = { android.os.SystemClock.elapsedRealtime() },
+        now = { if (windowTurn.get() != turn) Long.MAX_VALUE else android.os.SystemClock.elapsedRealtime() },
         carOff = livePower() == Power.OFF || !core.vehicle.value.power.on,
         mapWrite = { c, what -> ok(c, what) },
     )
 
     /** Runs one action. [value] is the action's number (temperature, level, side…) where it has one. */
-    fun run(action: String, value: Int = 0): Result {
-        if (!action.startsWith("ac_")) return execute(action, value)
+    fun run(action: String, value: Int = 0, inCar: Boolean = false): Result {
+        if (!action.startsWith("ac_")) return execute(action, value, inCar)
         if (!climateBusy.compareAndSet(false, true)) return Result(false, "פעולת מיזוג כבר מתבצעת")
         lastClimateWoke = false
         return try {
@@ -141,18 +162,21 @@ class Controls(private val core: Core) {
                 wakeVehicleIfOff()?.let { return it }
                 val applied = ClimatePreset.apply(value, {
                     val v = core.vehicle.value
-                    !core.safeMode && livePower() == Power.ON && v.gear == Gear.P && v.speedKmh == 0
-                }, ::execute)
+                    !core.safeMode && v.power.on && livePower() == Power.ON
+                }, { a, n -> execute(a, n) })
                 if (!applied.ok) applied else confirmAc(wantOn = true, fallback = applied.message)
             }
         } finally { climateBusy.set(false) }
     }
 
-    private fun execute(action: String, value: Int): Result {
+    private fun execute(action: String, value: Int, inCar: Boolean = false): Result {
         Log.i(TAG, "control: $action $value")
         // Manual lock/unlock always run: the owner may be sitting inside. Auto walk-away lock is gated elsewhere.
-        val moving = action in setOf("windows_open", "windows_close", "windows_stop", "windows_vent", "mirrors_fold", "mirrors_unfold", "tailgate_open", "tailgate_close")
-        if (moving && !parkedStill()) return Result(false, "רק כשהרכב בחניה (P) ועומד")
+        val windows = action.startsWith("windows_")
+        val moving = windows || action in setOf("mirrors_fold", "mirrors_unfold", "tailgate_open", "tailgate_close")
+        if (moving && !(windows && inCar) && !parkedStill())
+            return Result(false, if (windows) "בנסיעה אפשר להזיז חלונות רק מתוך הרכב" else "רק כשהרכב בחניה (P) ועומד")
+        val turn = if (windows) windowTurn.incrementAndGet() else 0
         return try {
             when (action) {
                 "ac_on" -> {
@@ -215,10 +239,10 @@ class Controls(private val core: Core) {
                     ok(r, if (value == 1) "חימום ההגה הופעל" else "חימום ההגה כובה")
                 }
                 // setAllWindowState(lf, rf, lr, rr): 1 open, 2 close, 3 stop. 5 is sunroof breath only.
-                "windows_open" -> ok(call(BODY, "setAllWindowState", 1, 1, 1, 1), "החלונות נפתחים")
-                "windows_close" -> ok(call(BODY, "setAllWindowState", 2, 2, 2, 2), "החלונות נסגרים")
+                "windows_open" -> moveWindows(open = true)
+                "windows_close" -> moveWindows(open = false)
                 "windows_stop" -> ok(call(BODY, "setAllWindowState", 3, 3, 3, 3), "החלונות נעצרו")
-                "windows_vent" -> ventSideWindows()
+                "windows_vent" -> ventSideWindows(turn)
                 "mirrors_fold" -> mirrors(fold = true)
                 "mirrors_unfold" -> mirrors(fold = false)
                 "mirrors_auto" -> if (value in 0..1) mirrorsAuto(value == 1) else Result(false, "ערך לא תקין")

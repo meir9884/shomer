@@ -1,7 +1,7 @@
 {
 const $ = id => document.getElementById(id);
 const STATE = {RUNNING:'פועל', STARTING:'מופעל…', WAITING_RETRY:'ממתין לניסיון חוזר', FAILED_OFF:'כבוי אחרי תקלות', DISABLED:'כבוי', OFF:'כבוי'};
-const NAMES = {vehicle:'נתוני רכב', health:'שומר בריאות', web:'דשבורד', recorder:'הקלטה ומצלמות', location:'מיקום', access:'קרבה ונעילה', remote:'גישה מרחוק', relay:'ריליי', telegram:'טלגרם', trips:'נסיעות', auto:'אוטומציות', parked:'רשת בחניה', ota:'עדכון גרסה'};
+const NAMES = {vehicle:'נתוני רכב', health:'שומר בריאות', web:'דשבורד', recorder:'הקלטה ומצלמות', location:'מיקום', access:'קרבה ונעילה', remote:'גישה מרחוק', relay:'ריליי', cloudlog:'יומן בענן', telegram:'טלגרם', trips:'נסיעות', auto:'אוטומציות', parked:'רשת בחניה', ota:'עדכון גרסה'};
 const POWER = {ON:'דולק', ACCESSORY:'אביזרים', OFF:'כבוי', UNKNOWN:'לא ידוע'};
 if (typeof CSS === 'undefined' || !CSS.supports || !CSS.supports('inset', '0')) { if (document.documentElement) document.documentElement.classList.add('nogap'); }
 let rec = null, timer = 0, hintT = 0, painting = false;
@@ -65,6 +65,7 @@ async function boot() {
 function render(s) {
   $('sub').textContent = 'BYD Seal U';
   paintOta(s.ota);
+  paintBoot(s.boot);
   paintVr(s.vrAssistant);
   paintHeader(s);
   paintHero(s);
@@ -783,12 +784,12 @@ const PRESET = {1: [19, 5], 2: [22, 2], 3: [25, 3]};
 $('prep').querySelectorAll('button').forEach(b => b.onclick = () => {
   const p = PRESET[b.dataset.mode], v = window.shomerVehicle;
   clearTimeout(tT); tT = 0;
-  // The presets are refused unless the car is on and in P, so only then they show at once.
-  return issue('ac_preset', +b.dataset.mode, b, v && v.on && v.gear === 'P' ? {acOn: true, setpoint: p[0], fan: p[1]} : null);
+  // The presets are refused unless the car is on, so only then they show at once.
+  return issue('ac_preset', +b.dataset.mode, b, v && v.on ? {acOn: true, setpoint: p[0], fan: p[1]} : null);
 });
 $('fanLevels').querySelectorAll('button').forEach(b => b.onclick = () => issue('ac_fan', +b.textContent, b, {fan: +b.textContent}));
 const SHOWS = {ac_on: {acOn: true}, ac_off: {acOn: false}};
-const SENDS = {lock: 'נועל…', unlock: 'פותח…', windows_close: 'החלונות נסגרים…', windows_vent: 'פותח חלונות לאוורור…', mirrors_fold: 'מקפל מראות…',
+const SENDS = {lock: 'נועל…', unlock: 'פותח…', windows_open: 'החלונות נפתחים…', windows_stop: 'עוצר…', windows_close: 'החלונות נסגרים…', windows_vent: 'פותח חלונות לאוורור…', mirrors_fold: 'מקפל מראות…',
   mirrors_unfold: 'פותח מראות…', tailgate_open: 'תא המטען נפתח…', tailgate_close: 'תא המטען נסגר…'};
 document.querySelectorAll('#app .ctl [data-a]').forEach(b => b.addEventListener('click', () => {
   const key = b.dataset.a;
@@ -1924,6 +1925,37 @@ function paintVr(v) {
   };
 }
 
+function paintBoot(b) {
+  if (!b) return;
+  document.getElementById('bootNow').textContent = b.lateMin > 0
+    ? 'בהפעלה האחרונה של מחשב הרכב Shomer עלה רק אחרי ' + b.lateMin + ' דק׳. כנראה הוא חסום.'
+    : b.checkAutostart ? 'עוד לא נבדק מאז העדכון האחרון' : 'המסך של BYD נפתח מאז העדכון האחרון';
+  document.getElementById('bootBanner').hidden = !(/ ShomerCar/.test(navigator.userAgent) && b.checkAutostart);
+}
+{
+  const el = id => document.getElementById(id);
+  const paint = c => {
+    el('clNow').textContent = c.error && c.hasToken ? 'השליחה האחרונה נכשלה: ' + c.error
+      : !c.hasToken ? 'לא מחובר. היומן נשמר רק ברכב.'
+      : c.lastOk ? 'נשלח לאחרונה ' + new Date(c.lastOk).toLocaleString('he-IL', {day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'}) : 'מחובר, עוד לא נשלח';
+    el('clSend').disabled = !c.hasToken;
+  };
+  const send = async (b, body) => {
+    b.disabled = true; el('clNow').textContent = 'שולח…';
+    const r = await window.shomerUI.api('/api/cloudlog', body);
+    if ('hasToken' in r) paint(r); else el('clNow').textContent = r.error || 'השליחה נכשלה';
+    b.disabled = false;
+    return r;
+  };
+  el('clSend').onclick = () => send(el('clSend'), {});
+  el('clSave').onclick = async () => {
+    const t = el('clToken').value.trim();
+    if (t && (await send(el('clSave'), {token: t})).ok) el('clToken').value = '';
+  };
+  document.addEventListener('click', e => {
+    if (e.target.closest('[data-open="v-system"]')) fetch('/api/cloudlog').then(r => r.json()).then(c => 'hasToken' in c && paint(c)).catch(() => {});
+  });
+}
 function paintOta(o) {
   const el = id => document.getElementById(id);
   if (!o || !el('otaNow')) return;

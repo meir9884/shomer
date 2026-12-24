@@ -1,0 +1,40 @@
+package com.shomer.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.io.File
+
+class BootWatchTest {
+    private fun watch() = BootWatch(File.createTempFile("boot", "").apply { delete() })
+    private val min = 60_000L
+
+    @Test fun lateFirstStartIsReportedOnceAndAsksForAutostartAgain() {
+        val w = watch()
+        assertEquals(0, w.onStart("7", 500 * min))
+        w.onConfirmed("1.0")
+        assertEquals(420, w.onStart("8", 420 * min))
+        assertEquals("", w.read().confirmed)
+        assertEquals(0, w.onStart("8", 430 * min))
+        assertEquals(420, w.read().lateMin)
+    }
+
+    @Test fun promptStartKeepsTheConfirmation() {
+        val w = watch()
+        w.onStart("7", min); w.onConfirmed("1.0")
+        assertEquals(0, w.onStart("8", 2 * min))
+        assertEquals("1.0", w.read().confirmed)
+    }
+
+    @Test fun userStopIsNotALateStart() {
+        val w = watch()
+        w.onStart("7", min); w.onUserStop()
+        assertEquals(0, w.onStart("8", 300 * min))
+        assertEquals(300, w.onStart("9", 300 * min))
+    }
+
+    @Test fun unknownBootNumberNeverAccuses() {
+        val w = watch()
+        w.onStart("7", min)
+        assertEquals(0, w.onStart("", 300 * min))
+    }
+}

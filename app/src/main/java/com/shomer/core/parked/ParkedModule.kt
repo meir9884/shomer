@@ -225,6 +225,7 @@ class ParkedModule : Module {
             writeBeat(true)
             if (holding) bluetoothTick()
             probeTick(h.level)
+            if (radiosOk) core.cloudLog?.hourly()
         }
     }
 

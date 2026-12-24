@@ -92,7 +92,7 @@ class KeeperService : Service() {
     private fun reviveCore() {
         try {
             val c = CoreControl(applicationContext)
-            if (!c.isRunning()) c.start(userAsked = false)
+            if (!c.isRunning()) c.start(userAsked = false) else AppLog.handOver(applicationContext, c)
         } catch (t: Throwable) {
             Log.w(TAG, "core revive: ${t.message}")
         }
