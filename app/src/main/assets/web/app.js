@@ -1947,6 +1947,7 @@ function paintBoot(b) {
     b.disabled = false;
     return r;
   };
+  el('bootOpen').onclick = () => { location.href = 'shomer://autostart'; };
   el('clSend').onclick = () => send(el('clSend'), {});
   el('clSave').onclick = async () => {
     const t = el('clToken').value.trim();

@@ -104,7 +104,7 @@
 .car .split>.root{top:0}
 .car .split>.root .glabel:first-child{margin-top:0}
 /* a banner that appears must be seen, not pushed above the edge */
-.car,.car body{overflow-anchor:none}
+.car body{overflow-anchor:none}
 .car .ota-banner,.car .park-banner{margin-bottom:12px}
 .car .park-banner>*+*,.car .ota-banner>*+*,.car .warn.act>*+*{margin-right:12px}
 .car .pb-main b{font-size:17px}.car .pb-main span{font-size:15px}
