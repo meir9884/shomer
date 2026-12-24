@@ -65,6 +65,13 @@ object AccessGuard {
     fun lockWithoutDeparture(exitSeen: Boolean, allAway: Boolean, phoneSeen: Boolean, alreadyLeft: Boolean): Boolean =
         exitSeen && allAway && phoneSeen && !alreadyLeft
 
+    /**
+     * The core came up while the car was already off (the head unit restarts itself around 02:17), so it did
+     * not see the owner leave. A locked car with every phone away means they did: the next approach may unlock.
+     */
+    fun resumeAway(startedWhileOff: Boolean, power: Power, allAway: Boolean, driverDoor: Int?): Boolean =
+        startedWhileOff && power == Power.OFF && allAway && driverDoor == 2
+
     /** True when a door or the trunk reports open. Unknown does not count as open. */
     fun openingBlocksLock(anyDoorOpen: Boolean?, trunkOpen: Boolean?): Boolean =
         anyDoorOpen == true || trunkOpen == true

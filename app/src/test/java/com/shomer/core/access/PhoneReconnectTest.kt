@@ -9,7 +9,7 @@ class PhoneReconnectTest {
     private val mac = "AA:BB:CC:DD:EE:01"
     private val other = "BB:BB:CC:DD:EE:02"
 
-    @Test fun backoffStartsAtThreeSecondsAndCapsAtTwoMinutes() {
+    @Test fun backoffStartsAtThreeSecondsAndCapsAtTenSeconds() {
         val r = PhoneReconnect()
         var now = 0L
         val waits = ArrayList<Long>()
@@ -22,7 +22,7 @@ class PhoneReconnectTest {
             assertEquals(PhoneReconnect.Action.WAIT, r.decide(now + 1, listOf(mac), emptySet(), true, null).action)
             now += wait
         }
-        assertEquals(listOf(3_000L, 6_000L, 12_000L, 24_000L, 48_000L, 96_000L, 120_000L, 120_000L), waits)
+        assertEquals(listOf(3_000L, 6_000L, 10_000L, 10_000L, 10_000L, 10_000L, 10_000L, 10_000L), waits)
     }
 
     @Test fun explicitConnectSkipsWaitAndGearButNotAnotherPhone() {

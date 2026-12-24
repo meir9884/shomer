@@ -49,7 +49,7 @@ class Library(private val bases: List<File>) {
     fun photos(): JSONArray = list().getJSONArray("photos")
 
     private fun clips(dir: File, prefix: String): List<JSONObject> {
-        return dir.listFiles { f -> f.name.endsWith(".mp4") }.orEmpty().map { f ->
+        return dir.listFiles { f -> f.name.endsWith(".mp4") && f.length() > 0 }.orEmpty().map { f ->
             val size = f.length()
             // A finished clip never changes, so it is read once: 1500 clips took 2.3 s on every visit.
             known[f.path]?.takeIf { it.optLong("size") == size }?.let { return@map it }

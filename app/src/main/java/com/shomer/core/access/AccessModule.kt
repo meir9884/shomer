@@ -34,6 +34,10 @@ class AccessModule : Module {
     private var lastRadioTry = -1L
     /** A real walk-away happened since the car was switched off: only then may an approach unlock. */
     @Volatile private var leftSinceOff = false
+    /** No switch-on seen yet by this core: it may have started in the middle of a parking. */
+    private var startedWhileOff = true
+    private var lastReconnectLog = -1L
+    private var lastReconnectWait = 0L
     private var radioBackAt = 0L
         private set
     @Volatile private var running = false
@@ -260,7 +264,10 @@ class AccessModule : Module {
                             Log.w(TAG, "reconnect: ${e.message}"); false
                         }
                         val wait = reconnect.noteAttempt(t)
-                        Log.i(TAG, "hfp reconnect $addr -> $ok (next ${wait}ms)")
+                        if (wait != lastReconnectWait || t - lastReconnectLog >= RECONNECT_LOG_MS) {
+                            lastReconnectWait = wait; lastReconnectLog = t
+                            Log.i(TAG, "hfp reconnect $addr -> $ok (next ${wait}ms)")
+                        }
                         if (ok) requestedFocus = addr
                     }
                 }
@@ -336,12 +343,18 @@ class AccessModule : Module {
         live = next
 
         val carOn = v.power.on
-        if (carOn) { exitSeen = false; leftSinceOff = false; appLocked = false; pendingUnlock = false }
+        if (carOn) { startedWhileOff = false; exitSeen = false; leftSinceOff = false; appLocked = false; pendingUnlock = false }
         else if (!exitSeen && CarHal.anyDoorOpen() == true) {
             exitSeen = true
             Log.i(TAG, "door opened after switch-off: walk-away lock armed")
         }
         if (!carOn && c.watching) {
+            if (AccessGuard.resumeAway(startedWhileOff, v.power, fleet.allAway(), CarHal.driverDoor())) {
+                startedWhileOff = false
+                exitSeen = true
+                leftSinceOff = true
+                Log.i(TAG, "started while parked: locked and no phone here, approach will unlock")
+            }
             if (event != Proximity.Event.NONE) handle(event)
             retryPendingLock()
             retryPendingUnlock()
@@ -790,6 +803,7 @@ class AccessModule : Module {
     companion object {
         private const val TAG = "Access"
         const val COOLDOWN_MS = 30_000L
+        private const val RECONNECT_LOG_MS = 600_000L
         /** Lock attempts for one walk-away, a cooldown apart, before Meir is told it failed. */
         const val MAX_LOCK_TRIES = 3
         /** Radio off while parked: try to switch it back on this often. */

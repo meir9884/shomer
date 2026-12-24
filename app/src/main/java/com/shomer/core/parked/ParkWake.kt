@@ -111,10 +111,7 @@ internal class ParkWake {
     }
 
     @Synchronized fun acquireWifiLock() {
-        if (wifiLock?.isHeld == true) {
-            Log.i(TAG, "wifi lock held=true")
-            return
-        }
+        if (wifiLock?.isHeld == true) return
         try {
             val raw = CarContext.shell() ?: CarContext.get()
             if (raw == null) {

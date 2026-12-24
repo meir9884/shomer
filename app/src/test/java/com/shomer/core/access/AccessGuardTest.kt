@@ -156,4 +156,13 @@ class ActivityLogTest {
             assertTrue(b != a && log.rev != b)
         } finally { f.delete() }
     }
+
+    @Test fun aCoreRestartedWhileParkedStillUnlocksOnReturn() {
+        assertTrue(AccessGuard.resumeAway(true, Power.OFF, true, 2))
+        assertFalse(AccessGuard.resumeAway(true, Power.OFF, true, 1)) // unlocked: maybe someone is inside
+        assertFalse(AccessGuard.resumeAway(true, Power.OFF, true, null))
+        assertFalse(AccessGuard.resumeAway(true, Power.OFF, false, 2)) // a phone is still here
+        assertFalse(AccessGuard.resumeAway(true, Power.UNKNOWN, true, 2))
+        assertFalse(AccessGuard.resumeAway(false, Power.OFF, true, 2))
+    }
 }

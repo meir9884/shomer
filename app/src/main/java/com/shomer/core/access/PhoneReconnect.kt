@@ -4,7 +4,10 @@ package com.shomer.core.access
  * When to ask the hands-free link to come back.
  *
  * DiLink drops the phone at ACC-OFF. While the car is parked or off we retry a saved, enabled
- * phone that is disconnected: first attempt right away, then 3 s, doubling until 2 min.
+ * phone that is disconnected: first attempt right away, then 3 s, 6 s, and every 10 s from there on.
+ * The car has to call the phone, so this wait is the delay at the door. It was 2 min until 0.31.0, and
+ * unlocking worked only when an attempt happened to fall on the arrival. OverDrive retries every few
+ * seconds too; its 2-min backoff applies only while another saved phone is connected.
  * An explicit "connect now" skips the wait and the gear check.
  * A phone that is already on the link is left alone — connecting a second one would steal it.
  */
@@ -63,7 +66,7 @@ class PhoneReconnect(
 
     companion object {
         const val BASE_MS = 3_000L
-        const val CAP_MS = 120_000L
+        const val CAP_MS = 10_000L
 
         /** Auto reconnect only while parked (P, not moving) or while the car is off. */
         fun autoAllowed(powerOn: Boolean, gearPark: Boolean, speedKmh: Int): Boolean =

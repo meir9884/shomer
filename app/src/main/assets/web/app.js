@@ -2162,18 +2162,27 @@ function placeLink(p) {
   a.href = 'https://maps.google.com/?q=' + (+p.lat).toFixed(5) + ',' + (+p.lon).toFixed(5);
   a.textContent = 'מיקום במפה'; return a;
 }
-// Small chart: big-battery % (blue) and 12V (amber) over the parking.
+// Samples come every ~5 min (thinned in very long parkings): a much longer step means nobody measured then.
+function gaps(p) {
+  const a = (p.pts || []).filter(x => x && x.length >= 3), st = [];
+  for (let k = 1; k < a.length; k++) st.push(a[k][0] - a[k - 1][0]);
+  const mid = st.slice().sort((x, y) => x - y)[Math.floor(st.length / 2)] || 0, lim = Math.max(15, mid * 3);
+  const at = {}; let min = 0;
+  st.forEach((d, k) => { if (d > lim) { at[a[k + 1][0]] = 1; min += d; } });
+  return {at: at, min: min};
+}
+// Small chart: big-battery % (blue) and 12V (amber) over the parking. No line where nothing was measured.
 function spark(p) {
   const a = (p.pts || []).filter(x => x && x.length >= 3);
   if (a.length < 3) return null;
-  const end = a[a.length - 1][0] || 1;
+  const end = a[a.length - 1][0] || 1, hole = gaps(p).at;
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 300 64'); svg.setAttribute('class', 'pspark'); svg.setAttribute('preserveAspectRatio', 'none');
   [[1, '#6cb6ff'], [2, '#f5b942']].forEach(([i, color]) => {
     const pts = a.filter(x => n(x[i])); if (pts.length < 2) return;
     const vs = pts.map(x => +x[i]); let lo = Math.min(...vs), hi = Math.max(...vs);
     const pad = i === 1 ? 1 : 0.1; if (hi - lo < pad) { const m = (hi + lo) / 2; lo = m - pad / 2; hi = m + pad / 2; }
-    const d = pts.map((x, k) => (k ? 'L' : 'M') + (4 + x[0] / end * 292).toFixed(1) + ' ' + (58 - (x[i] - lo) / (hi - lo) * 52).toFixed(1)).join(' ');
+    const d = pts.map((x, k) => (k && !hole[x[0]] ? 'L' : 'M') + (4 + x[0] / end * 292).toFixed(1) + ' ' + (58 - (x[i] - lo) / (hi - lo) * 52).toFixed(1)).join(' ');
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     path.setAttribute('d', d); path.setAttribute('fill', 'none'); path.setAttribute('stroke', color); path.setAttribute('stroke-width', '2'); path.setAttribute('vector-effect', 'non-scaling-stroke');
     svg.append(path);
@@ -2217,6 +2226,7 @@ function renderList(parks) {
     const meta = document.createElement('div'); meta.className = 'pc-meta';
     const bits = ['ער בגלל Shomer ' + hm(p.awakeMs || 0)];
     if (p.sentryMs) bits.push('Sentry ' + hm(p.sentryMs));
+    const off = gaps(p).min; if (off) bits.push('לא נמדד ' + hm(off * 60000));
     if (n(p.voltMin)) bits.push('12V מינ׳ ' + v1(p.voltMin) + 'V');
     meta.textContent = bits.join(' · ');
     const pl = placeLink(p); if (pl) { meta.append(' · '); meta.append(pl); }

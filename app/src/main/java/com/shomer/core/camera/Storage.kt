@@ -61,6 +61,22 @@ class Storage {
          */
         fun location(path: String): String = if (isExternalSd(path)) "sd" else "internal"
 
+        /** Free space the car's own system must always keep on internal storage (it shares /data with us). */
+        const val PARKED_FLOOR = 10 * GB
+        /** Under this, nothing parked is written at all. */
+        const val PARKED_HARD = 3 * GB
+
+        /** A removable card is mounted right now. */
+        fun cardMounted(): Boolean =
+            File("/storage").listFiles { f -> f.isDirectory && f.name.matches(SD_UUID) }.orEmpty().any { it.canRead() }
+
+        /** Which of the oldest-first [sizes] to delete so that [free] reaches [floor]. */
+        fun dropCount(sizes: List<Long>, free: Long, floor: Long): Int {
+            var f = free; var n = 0
+            while (f < floor && n < sizes.size) f += sizes[n++]
+            return n
+        }
+
         /** Path a parked segment would use, without touching the filesystem. */
         fun parkedSegmentPath(now: Long = System.currentTimeMillis()): String {
             val t = java.util.Date(now)
@@ -124,21 +140,65 @@ class Storage {
     /** Card volume is mounted and answers a space query. */
     fun cardReady(): Boolean = isCard && base.isDirectory && totalBytes() > 0
 
-    /** Card is back: move parked events to the card (copy, then delete). Returns how many. */
-    @Synchronized fun migrateParked(): Int {
-        if (!cardReady()) return 0
-        val files = parkedEvents.listFiles()?.filter { it.isFile } ?: return 0
+    /**
+     * Parked clips share /data with the car's own system. On 2026-12-24 six hours of street motion filled it:
+     * every write failed for two hours, ours and the car's. So the oldest parked clips go before each new one.
+     */
+    fun makeParkedRoom() {
+        val free = parkedFree()
+        if (free < 0 || free >= PARKED_FLOOR) return
+        val clips = (parkedEvents.listFiles().orEmpty().toList() + File(parkedBase, "rec").walkTopDown().toList())
+            .filter { it.isFile && it.name.endsWith("_p.mp4") }.sortedBy { it.lastModified() }
+        val n = dropCount(clips.map { it.length() }, free, PARKED_FLOOR)
+        for (f in clips.take(n)) { f.delete(); File(f.path.removeSuffix(".mp4") + ".jsonl").delete() }
+        if (n > 0) Log.i(TAG, "parked: internal storage low, removed $n oldest parked clips, free ${parkedFree() / GB}GB")
+    }
+
+    private fun parkedFree(): Long = try { StatFs(parkedBase.path).availableBytes } catch (_: Throwable) { -1 }
+
+    /** False when internal storage is nearly full even without our clips: Sentry then only watches. */
+    fun parkedWritable(): Boolean = parkedFree().let { it < 0 || it >= PARKED_HARD }
+
+    /**
+     * True only while the car is on. At switch-off vold unmounts the card within seconds and kills whoever
+     * has a file open on it: a copy still running did that to the core on 2026-12-24 16:30.
+     */
+    @Volatile var cardAllowed = false
+    private val migrating = java.util.concurrent.atomic.AtomicBoolean()
+
+    /** Moves parked events to the card (copy, then delete), stopping at once at switch-off. Returns how many. */
+    fun migrateParked(): Int {
+        if (!cardAllowed || !cardReady() || !migrating.compareAndSet(false, true)) return 0
         var n = 0
-        events.mkdirs()
-        for (f in files) {
-            val dest = File(events, f.name)
-            try {
-                if (!f.renameTo(dest)) { f.copyTo(dest, overwrite = true); f.delete() }
-                n++
-            } catch (t: Throwable) { Log.w(TAG, "migrate ${f.name}: ${t.message}"); break }
-        }
-        if (n > 0) Log.i(TAG, "moved $n parked event files to the card")
+        try {
+            events.mkdirs()
+            for (f in parkedEvents.listFiles()?.filter { it.isFile }.orEmpty().sortedBy { it.name }) {
+                if (!cardAllowed) break
+                if (f.length() == 0L) { f.delete(); continue } // written while storage was full
+                val part = File(events, f.name + ".part")
+                try {
+                    if (!copyWhile(f, part) { cardAllowed }) break // the partial file is overwritten next time
+                    if (!part.renameTo(File(events, f.name))) throw java.io.IOException("rename failed")
+                    f.delete()
+                    n++
+                } catch (t: Throwable) { part.delete(); Log.w(TAG, "migrate ${f.name}: ${t.message}"); break }
+            }
+        } finally { migrating.set(false) }
+        if (n > 0) Log.i(TAG, "moved $n parked event files to the card, ${parkedWaiting()} waiting")
         return n
+    }
+
+    /** Copies while [go] holds. False = stopped early; both files are closed either way. */
+    internal fun copyWhile(from: File, to: File, go: () -> Boolean): Boolean {
+        from.inputStream().use { i -> to.outputStream().use { o ->
+            val b = ByteArray(1 shl 18)
+            while (true) {
+                if (!go()) return false
+                val k = i.read(b)
+                if (k < 0) return true
+                o.write(b, 0, k)
+            }
+        } }
     }
 
     private fun pickRoot(): File {

@@ -264,6 +264,7 @@ class RecorderModule : Module, RecorderControl {
 
     private fun trackPower(v: VehicleState) {
         if (parked(v)) {
+            storage?.cardAllowed = false
             if (parkedSince == 0L) {
                 parkedSince = SystemClock.elapsedRealtime()
                 // Instant: vold unmounts the SD ~5 s later and SIGINTs whoever still holds a file there.
@@ -271,6 +272,7 @@ class RecorderModule : Module, RecorderControl {
                 if (config.sentry) core.notifier?.send("🅿️ הרכב כבוי. Sentry שומר על הרכב.")
             }
         } else if (v.power.on) {
+            storage?.cardAllowed = true
             if (parkedSince != 0L) storage?.let { st -> Thread({ try { st.migrateParked() } catch (_: Throwable) {} }, "migrate-events").start() }
             parkedSince = 0L; cameraLost = false; eventUntil = 0L; batteryStop = null
             eventPeak = Severity.NOTICE; eventMotionAt = 0L; eventSent = null
@@ -282,7 +284,7 @@ class RecorderModule : Module, RecorderControl {
 
     /** Parked and quiet → nothing to disk (memory pre-roll only); an event → write. */
     private fun applyHold(s: Session) {
-        val hold = parked(core.vehicle.value) && !inEvent()
+        val hold = parked(core.vehicle.value) && (!inEvent() || storage?.parkedWritable() == false)
         s.encoder.preRollUs = config.preSeconds * 1_000_000L
         if (s.encoder.holding != hold) {
             s.encoder.holding = hold
@@ -629,15 +631,27 @@ class RecorderModule : Module, RecorderControl {
 
     // ---------- session ----------
 
-    private fun beginSession() {
+    /** Started while parked the card is not mounted, so recordings went to internal storage: move to the card once it is. */
+    private fun useCardIfBack() {
         val st = storage ?: return
+        if (st.isCard || !core.vehicle.value.power.on || !Storage.cardMounted()) return
+        val now = try { Storage() } catch (_: Throwable) { return }
+        if (now.isCard) { now.cardAllowed = true; storage = now }
+    }
+
+    private fun beginSession() {
+        useCardIfBack()
+        if (storage == null) return
         val handler = h ?: return
         try {
-            if (!parked(core.vehicle.value)) st.makeRoom(maxGb = config.maxGb, keepDays = config.keepDays, protectSaved = config.protectSaved)
+            if (!parked(core.vehicle.value)) storage?.makeRoom(maxGb = config.maxGb, keepDays = config.keepDays, protectSaved = config.protectSaved)
             val encoder = SegmentEncoder(
                 GridRenderer.GRID_W, GridRenderer.GRID_H, config.fps, config.bitrateMbps * 1_000_000,
                 nextFile = {
                     val p = parked(core.vehicle.value)
+                    useCardIfBack()
+                    val st = storage!!
+                    if (p) st.makeParkedRoom()
                     if (!p) {
                         st.makeRoom(maxGb = config.maxGb, keepDays = config.keepDays, protectSaved = config.protectSaved)
                         // Parked events left behind (e.g. the head unit rebooted while parked) go to the card now.
@@ -669,7 +683,7 @@ class RecorderModule : Module, RecorderControl {
             val t0 = SystemClock.elapsedRealtime()
             camera.start(cameraSurface)
             sessionsStarted++
-            Log.i(TAG, "recording started in ${SystemClock.elapsedRealtime() - t0}ms → ${st.base} (${encoder.mime})")
+            Log.i(TAG, "recording started in ${SystemClock.elapsedRealtime() - t0}ms → ${storage?.base} (${encoder.mime})")
             askAudio(s)
             handler.post(tick)
             updateView(core.vehicle.value)
