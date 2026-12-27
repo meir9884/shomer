@@ -584,6 +584,13 @@ class RecorderModule : Module, RecorderControl {
 
     @Volatile private var steerRunning = false
     private var steerThread: Thread? = null
+    /** [time, wheel angle] while manoeuvring, saved next to the clip: the guide lines are calibrated from real driving. */
+    private val steerLog = java.util.concurrent.ConcurrentLinkedQueue<String>()
+
+    private fun drainSteer(): String {
+        val rows = generateSequence { steerLog.poll() }.toList()
+        return if (rows.isEmpty()) "" else ",\"steer\":[${rows.joinToString(",")}]"
+    }
 
     private fun steerLoop() {
         val dev = try {
@@ -596,9 +603,17 @@ class RecorderModule : Module, RecorderControl {
         val bufs = Array(3) { android.graphics.Bitmap.createBitmap(GuidePainter.W, GuidePainter.H_PX, android.graphics.Bitmap.Config.ARGB_8888) }
         var next = 0
         var shown = Double.NaN
+        var loggedAt = 0L
         while (steerRunning) {
             val s = session
             val showRear = viewShown?.cam == Cam.REAR && config.guides
+            val v = core.vehicle.value
+            val log = dev != null && s?.data != null && v.power.on && v.gear.label != "P" && v.speedKmh < STEER_LOG_KMH
+            if (log && SystemClock.elapsedRealtime() - loggedAt >= 95) {
+                loggedAt = SystemClock.elapsedRealtime()
+                val a = try { dev!!.second.invoke(dev.first, 1) as Double } catch (_: Throwable) { Double.NaN }
+                if (!a.isNaN() && abs(a) < 800 && steerLog.size < 50) steerLog.add("[${System.currentTimeMillis()},$a]")
+            }
             if (s != null) {
                 if (!showRear || dev == null) { s.renderer.guideImage = null; shown = Double.NaN }
                 else {
@@ -611,7 +626,7 @@ class RecorderModule : Module, RecorderControl {
                     }
                 }
             }
-            try { Thread.sleep(if (showRear) 50 else 400) } catch (_: InterruptedException) { break }
+            try { Thread.sleep(if (showRear) 50 else if (log) 100 else 400) } catch (_: InterruptedException) { break }
         }
     }
 
@@ -814,7 +829,7 @@ class RecorderModule : Module, RecorderControl {
             try {
                 s.data?.apply {
                     val loc = if (fix != null) ",\"lat\":${fix.lat},\"lon\":${fix.lon},\"acc\":${fix.accuracyM}" else ""
-                    write("{\"t\":$now,\"speed\":${v.speedKmh},\"gear\":\"${v.gear.label}\",\"power\":\"${v.power.name}\"$loc}\n")
+                    write("{\"t\":$now,\"speed\":${v.speedKmh},\"gear\":\"${v.gear.label}\",\"power\":\"${v.power.name}\"$loc${drainSteer()}}\n")
                     flush()
                 }
             } catch (_: Throwable) {}
@@ -1022,6 +1037,7 @@ class RecorderModule : Module, RecorderControl {
         private const val IMPACT_ALERT_GAP_MS = 60_000L
         private const val SNAP_W = 1280
         private const val SNAP_H = 960
+        private const val STEER_LOG_KMH = 20
         private const val TAG = "Recorder"
         private const val QUIET_MS = 3_000L
         private val STAMP = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
