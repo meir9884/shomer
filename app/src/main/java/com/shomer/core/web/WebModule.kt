@@ -674,11 +674,11 @@ class WebModule : Module {
                 val id = r.query["f"] ?: ""
                 val storage = r.query["s"]
                 if (r.path == "/api/videodata") {
-                    val f = lib.file(id, ".jsonl", storage) ?: return Response.error(404, "אין נתונים")
+                    val f = lib.playable(id, ".jsonl", storage) ?: return Response.error(404, "אין נתונים")
                     if (sdHeldWhileParked(core, f)) return Response.error(409, "כרטיס ה-SD לא זמין בחניה")
                     return Response(200, "application/x-ndjson", f.readBytes().let { if (it.size > 2_000_000) it.copyOf(2_000_000) else it })
                 }
-                val f = lib.file(id, storage = storage) ?: return Response.error(404, "לא נמצא")
+                val f = lib.playable(id, storage = storage) ?: return Response.error(404, "לא נמצא")
                 if (sdHeldWhileParked(core, f)) return Response.error(409, "כרטיס ה-SD לא זמין בחניה")
                 Videos.response(f, id, r.header("range"), Videos.wantsDownload(r.query))
             }
@@ -887,7 +887,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.35.0"
+        const val VERSION = "0.35.1"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

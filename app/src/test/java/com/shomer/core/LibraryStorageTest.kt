@@ -32,6 +32,17 @@ class LibraryStorageTest {
         root.deleteRecursively()
     }
 
+    @Test fun keptClipIsStillFoundByItsOldId() {
+        val root = newRoot("keep")
+        writeClip(root, "rec/2026-12-28/001302.mp4")
+        val lib = Library(root)
+        assertTrue(lib.keep("rec/2026-12-28/001302.mp4"))
+        assertEquals("2026-12-28_001302.mp4", lib.playable("rec/2026-12-28/001302.mp4")!!.name)
+        assertEquals(null, lib.file("rec/2026-12-28/001302.mp4"))
+        assertEquals("saved/2026-12-28_001302.mp4", Library.keptId("rec/2026-12-28/001302.mp4"))
+        root.deleteRecursively()
+    }
+
     @Test fun libraryTagsSdRootAsSd() {
         val root = sdRoot()
         if (root == null) {

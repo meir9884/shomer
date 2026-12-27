@@ -84,6 +84,10 @@ class Library(private val bases: List<File>, private val writing: File? = null) 
         return find(id.removeSuffix(".mp4") + ext, storage)
     }
 
+    /** For watching: a clip kept while it plays has moved to saved/, and the player still asks by its old id. */
+    fun playable(id: String, ext: String = ".mp4", storage: String? = null): File? =
+        file(id, ext, storage) ?: file(keptId(id), ext, storage)
+
     fun photo(id: String, storage: String? = null): File? {
         if (!PHOTO.matches(id)) return null
         return find(id, storage)
@@ -105,7 +109,7 @@ class Library(private val bases: List<File>, private val writing: File? = null) 
         if (id.startsWith("saved/")) return true
         val root = rootOf(f) ?: return false
         val dir = File(root, "saved").apply { mkdirs() }
-        val name = (if (id.startsWith("rec/")) id.split('/')[1] + "_" else "") + f.name
+        val name = keptId(id).removePrefix("saved/")
         File(f.path.removeSuffix(".mp4") + ".jsonl").renameTo(File(dir, name.removeSuffix(".mp4") + ".jsonl"))
         val dest = File(dir, name)
         return f.renameTo(dest).also { com.shomer.core.camera.Gallery.changed(f, dest) }
@@ -134,6 +138,9 @@ class Library(private val bases: List<File>, private val writing: File? = null) 
 
         val ID = Regex("(rec/\\d{4}-\\d{2}-\\d{2}/|saved/|events/)[A-Za-z0-9_-]{1,64}\\.mp4")
         val PHOTO = Regex("(photos/|saved/|events/)[A-Za-z0-9._-]{1,80}\\.(jpg|jpeg)", RegexOption.IGNORE_CASE)
+
+        /** The id a clip has after [keep]. */
+        fun keptId(id: String) = "saved/" + id.substringAfter('/').replace('/', '_')
 
         /**
          * Human-readable download name from a clip id.

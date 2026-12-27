@@ -545,7 +545,9 @@ function beside(c, step) {
   const l = (kind === 'days' ? [].concat(...(lib.days || []).map(d => d.clips || [])) : listOf(lib, kind))
     .filter(x => !x.photo).sort((a, b) => a.t - b.t);
   const i = l.findIndex(x => x.id === c.id && x.storage === c.storage);
-  return i < 0 ? null : l[i + step] || null;
+  if (i >= 0) return l[i + step] || null;
+  // just kept, so it left this list: go on from its time
+  return (step > 0 ? l.find(x => x.t > c.t) : l.filter(x => x.t < c.t).pop()) || null;
 }
 function drawLib() {
   const sign = lib && kind + JSON.stringify(kind === 'events' || kind === 'saved' ? lib[kind] : lib);
@@ -626,7 +628,7 @@ function openPlayer(c) {
   v.defaultPlaybackRate = v.playbackRate = speed;
   if (v.native) v.show(cam, $('pStraight').checked);
   $('pDl').href = v.src + '&dl=1';
-  $('pKeep').hidden = c.id.startsWith('saved/');
+  paintKeep(c);
   $('pPrev').disabled = !beside(c, -1); $('pNext').disabled = !beside(c, 1);
   document.querySelector('.pctl').hidden = false;
   $('player').hidden = false; v.play().catch(() => {}); cancelAnimationFrame(raf); draw();
@@ -680,7 +682,28 @@ async function act(path) {
   const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify({f: cur.id, s: cur.storage})});
   if (r.ok) { closePlayer(); loadLib(); }
 }
-$('pKeep').addEventListener('click', () => act('/api/library/keep'));
+function paintKeep(c) {
+  const kept = c.id.startsWith('saved/');
+  $('pKeep').hidden = false; $('pKeep').disabled = kept;
+  $('pKeep').textContent = kept ? '✓ שמור לתמיד' : 'שמירה לתמיד';
+}
+/** Keeps the clip and goes on playing it. */
+$('pKeep').addEventListener('click', async () => {
+  const c = cur, b = $('pKeep');
+  b.disabled = true;
+  let ok = false;
+  try { ok = (await fetch('/api/library/keep', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify({f: c.id, s: c.storage})})).ok; } catch (e) {}
+  if (ok) {
+    if (lib) {
+      const rest = l => (l || []).filter(x => x !== c);
+      lib.events = rest(lib.events); (lib.days || []).forEach(d => { d.clips = rest(d.clips); });
+      lib.saved = [c].concat(rest(lib.saved)).sort((x, y) => y.t - x.t);
+    }
+    c.id = 'saved/' + c.id.slice(c.id.indexOf('/') + 1).replace('/', '_');
+    drawLib();
+  } else window.shomerUI.hint('השמירה לא הצליחה. אפשר לנסות שוב.');
+  if (cur === c) { paintKeep(c); $('pDl').href = '/api/video?' + clipQuery(c) + '&dl=1'; }
+});
 $('pDel').addEventListener('click', () => { if (confirm('למחוק את הקליפ? אי אפשר לשחזר.')) act('/api/library/delete'); });
 }
 

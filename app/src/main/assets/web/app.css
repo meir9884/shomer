@@ -93,6 +93,7 @@ input.txt{font-size:16px;letter-spacing:0;text-align:left;direction:ltr;height:4
 #clips li{justify-content:flex-start}
 #clips .what{flex:1;min-width:0}
 #clips .what .v{display:block;margin-top:4px;text-align:right}
+#pKeep:disabled{opacity:1;color:var(--ok-ink,var(--on-soft))}
 .prow #pSpeed{flex:none;min-width:54px;margin:0;padding:8px 6px}
 #clips .thumb{flex:none;width:96px;height:72px;margin-left:12px;border-radius:10px;object-fit:cover;background:var(--raise);opacity:.5}
 #clips .thumb.ok{opacity:1}
