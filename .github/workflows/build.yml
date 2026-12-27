@@ -73,7 +73,8 @@ jobs:
           SHOMER_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: gradle :app:assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
-        continue-on-error: true # the release carries the APK; a full artifact quota must not block it
+        if: github.ref != 'refs/heads/main' # on main the release carries the APK; a second copy only takes space
+        continue-on-error: true
         with:
           name: shomer-apk
           path: app/build/outputs/apk/debug/app-debug.apk
@@ -110,15 +111,10 @@ jobs:
           else
             gh release create "$TAG" "$APK" "$RUNNER_TEMP/release/latest.json" --title "Shomer ${VER}" --notes "$NOTES" --latest
           fi
-          if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest "$APK" "$RUNNER_TEMP/release/latest.json" --clobber
-            gh release edit latest --title "Shomer latest" --notes "$NOTES" --latest=false
-          else
-            gh release create latest "$APK" "$RUNNER_TEMP/release/latest.json" --title "Shomer latest" --notes "$NOTES" --latest=false
-          fi
       - uses: actions/upload-artifact@v4
         continue-on-error: true # the release carries the APK; a full artifact quota must not block it
         if: failure()
         with:
           name: test-reports
           path: app/build/reports/tests
+          retention-days: 3

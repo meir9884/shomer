@@ -19,15 +19,15 @@ remote dashboard on the phone. The one rule above all: **never slow down or free
 3. Delete anything on the car only with his explicit OK. Keep backups.
 4. **Never close our AVM camera around a gear change** — it once crashed bmmcameraserver and the reverse view went black.
 5. Inside `adb shell` never `pkill -f shomer.core` (kills the shell itself); use `pidof`.
-6. No watchdog scripts, no synchronous broadcasts (`am broadcast -W`), no polling loops when the car is off — **one exception**: `parked/ParkedModule` ticks every 10 s while parked to keep the head unit awake (sleep-timer poke, ISP vote, controller re-wake), exactly as OverDrive does; Meir requires Shomer to work while the car is off. It stops at the battery limits.
+6. No watchdog scripts, no synchronous broadcasts (`am broadcast -W`), no polling loops when the car is off — **one exception**: `parked/ParkedModule` ticks every 10 s while parked to keep the head unit awake (sleep-timer poke, ISP vote, controller re-wake), exactly as OverDrive does; Meir requires Shomer to work while the car is off. It stops at the battery limits. The app also has one persisted 15-minute job (`ReviveJob`): it only checks that the core is up and never wakes the head unit by itself.
 7. The signing key (`../shomer-builds/signing`, GitHub secrets `SIGNING_KEYSTORE_B64`, `SIGNING_PASSWORD`) must never be lost or committed.
 
 ## Build & deploy
-- No Android Studio / Java on the Mac. Build = push to GitHub → Actions (`.github/workflows/build.yml`) → artifact `shomer-apk`.
+- No Android Studio / Java on the Mac. Build = push to GitHub → Actions (`.github/workflows/build.yml`) → release `v<ver>`. On other branches the APK is an artifact `shomer-apk` (3 days). The APK is kept once, not three times: do not bring back the rolling `latest` release.
   ```bash
   git push && R=$(gh run list -L 1 --json databaseId -q '.[0].databaseId') && gh run watch $R --exit-status
-  gh run download $R -n shomer-apk -D ../shomer-builds/<ver>
-  tools/deploy.sh ../shomer-builds/<ver>/app-debug.apk      # P only; restarts the core safely
+  gh release download v<ver> -D ../shomer-builds/<ver>
+  tools/deploy.sh ../shomer-builds/<ver>/shomer-<ver>.apk      # P only; restarts the core safely
   ```
 - Car ADB: at home `adb connect 10.0.0.142:5555` (was .144; the address can change; Wi-Fi "Home 3"); on Meir's phone hotspot `172.20.10.10:5555`. Car Wi-Fi may sleep — scans can miss it; ask Meir for the IP from the car's Wi-Fi screen. The car usually has its own SIM; remote access is the zrok tunnel (remote/TunnelModule.kt).
 - Core status from the car: `adb shell 'T=$(cat /data/local/tmp/shomer/state/token); curl -s -H "x-shomer-token: $T" http://127.0.0.1:8080/api/status'`

@@ -1518,7 +1518,7 @@ $('aSafeHere').addEventListener('click', async () => {
   const r = await fetch('/api/access', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-shomer-req': '1'}, body: JSON.stringify({safeZoneHere: true})});
   const j = await r.json().catch(() => ({})); say(r.ok ? 'המיקום הנוכחי הוגדר כאזור בטוח' : (j.error || 'אין מיקום')); loadAccess();
 });
-const EV = {approach:'התקרבות', leave:'התרחקות', auto_lock:'נעילה אוטומטית', auto_unlock:'פתיחה אוטומטית',
+const EV = {ota_check:'בדיקת עדכון', ota_updated:'עודכנה גרסה', ota_install:'התקנת עדכון', ota_failed:'עדכון', approach:'התקרבות', leave:'התרחקות', auto_lock:'נעילה אוטומטית', auto_unlock:'פתיחה אוטומטית',
   manual_lock:'נעילה ידנית', manual_unlock:'פתיחה ידנית', control:'שליטה ברכב', blocked_door_open:'נעילה נחסמה: דלת פתוחה',
   blocked_door_unknown:'נעילה דולגה: מצב הדלתות לא ידוע', blocked_inside:'נעילה דולגה: הנהג ברכב',
   blocked_safe_zone:'פתיחה נחסמה: אזור בטוח', fob_near:'השלט התקרב', fob_away:'השלט התרחק',

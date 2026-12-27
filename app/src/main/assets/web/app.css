@@ -552,3 +552,5 @@ input[type=range]{accent-color:var(--accent)}
 .nogap .hero-tags>*,.nogap .pills>*,.nogap .chips>*,.nogap .btns>*,.nogap .live-tools>*{margin:0 0 6px 6px}
 .nogap header>*+*,.nogap .stepper>*+*,.nogap .mi>*+*,.nogap .tag>*+*,.nogap .warn.act>*+*,.nogap .phone-acts>*+*{margin-inline-start:10px}
 .door-by{margin:8px 0 0;font-size:13px;color:var(--muted)}
+.light .warn.act .btn{background:#ffffff;color:var(--warn-ink);border-color:rgba(138,75,0,.25)}
+.light .temp-scale .cold{color:#0b6bcb}.light .temp-scale .hot{color:#c2410c}
