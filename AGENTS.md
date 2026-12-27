@@ -51,7 +51,7 @@ remote dashboard on the phone. The one rule above all: **never slow down or free
 ## How to work here
 - Several agents (Claude, Grok, …) work on this repo in turns. **Before starting, `git fetch` and check `git log HEAD..origin/main`; if there are new commits, pull and read what changed.** Push when done. GitHub `main` is the truth, not a local copy or zip.
 - Small, clear modules; comments say *why*. Keep the code far smaller than OverDrive's. Facts from OverDrive (MIT) are fine, its code is not copied.
-- After every install Meir must open BYD's autostart list on the car and turn the switch next to Shomer off, or a head-unit restart leaves Shomer down.
+- Every install makes BYD block Shomer's autostart again. `AutostartSwitch` clears it on BYD's own screen (Meir's request, 27.12.2026): only in P with the car on and the screen lit, only the row "Shomer", two tries per core start. If it fails, the notice stays and Meir turns the switch off by hand.
 - Logs without the car: private repo `meir9884/shomer-logs` (once its token is set in the dashboard).
 - Every change that touches cameras: test reverse (BYD view must appear instantly), start after parking, overnight parking.
 - Verify on the car with `adb shell screencap` before saying something works.
