@@ -204,6 +204,7 @@ class RecorderModule : Module, RecorderControl {
     // ---------- decisions ----------
 
     private val strain = StrainGate()
+    private val driveInputs = com.shomer.core.vehicle.DriveInputs()
 
     private fun wanted(v: VehicleState, health: Health): Boolean =
         // While stopped, wait for the load to pass; while recording, ride out a short peak.
@@ -803,9 +804,12 @@ class RecorderModule : Module, RecorderControl {
             val v = core.vehicle.value
             val fix = core.location.value?.takeIf { it.fresh(now) }
 
+            // Pedals, lights and belts: about 5 ms, and only while the car is on.
+            val drive = if (v.power.on) driveInputs.read() else com.shomer.core.vehicle.DriveState()
+
             if (config.burnIn) {
                 val gps = if (fix != null) "   %.5f %.5f".format(Locale.US, fix.lat, fix.lon) else ""
-                s.renderer.setText("${STAMP.format(Date(now))}   ${"%3d".format(v.speedKmh)} km/h   ${v.gear.label}$gps")
+                s.renderer.setText("${STAMP.format(Date(now))}   ${"%3d".format(v.speedKmh)} km/h   ${v.gear.label}$gps", drive.stamp())
             }
 
             val parkedNow = parked(v)
@@ -837,8 +841,9 @@ class RecorderModule : Module, RecorderControl {
             }
             try {
                 s.data?.apply {
+                    val turn = if (v.turn == com.shomer.core.vehicle.Turn.NONE) "" else ",\"turn\":\"${v.turn.name}\""
                     val loc = if (fix != null) ",\"lat\":${fix.lat},\"lon\":${fix.lon},\"acc\":${fix.accuracyM}" else ""
-                    write("{\"t\":$now,\"speed\":${v.speedKmh},\"gear\":\"${v.gear.label}\",\"power\":\"${v.power.name}\"$loc${drainSteer()}}\n")
+                    write("{\"t\":$now,\"speed\":${v.speedKmh},\"gear\":\"${v.gear.label}\",\"power\":\"${v.power.name}\"$loc${drive.json()}$turn${drainSteer()}}\n")
                     flush()
                 }
             } catch (_: Throwable) {}

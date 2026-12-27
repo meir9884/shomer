@@ -95,10 +95,11 @@ class GridRenderer(target: Surface) {
     }
 
     /** Redraws the data line (call about once a second, not per frame). Empty text hides it. */
-    fun setText(line: String) {
+    fun setText(line: String, upper: String = "") {
         text.eraseColor(Color.TRANSPARENT)
         if (line.isEmpty()) { textReady = false; return }
         canvas.drawText(line, 16f, TEXT_H - 16f, paint)
+        if (upper.isNotEmpty()) canvas.drawText(upper, 16f, TEXT_H - 60f, paint)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textTexture)
         GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, text, 0)
         textReady = true
@@ -323,7 +324,7 @@ class GridRenderer(target: Surface) {
         const val GRID_W = 2560
         const val GRID_H = 1920
         private const val TEXT_W = 1280
-        private const val TEXT_H = 56
+        private const val TEXT_H = 100
         private const val EGL_RECORDABLE_ANDROID = 0x3142
 
         private const val VS = """

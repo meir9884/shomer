@@ -591,7 +591,47 @@ function initGl() {
   tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
   for (const [k, val] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, val);
 }
+// What the car was doing at this second of the clip, from the data file beside it.
+let rows = [], rowAt = -1;
+async function loadData(c) {
+  rows = []; rowAt = -1; $('pData').hidden = true;
+  let got = [];
+  try {
+    const r = await fetch('/api/videodata?' + clipQuery(c));
+    if (r.ok) (await r.text()).split('\n').forEach(l => { try { got.push(JSON.parse(l)); } catch (e) {} });
+  } catch (e) {}
+  if (cur === c) rows = got.filter(x => x && x.t);
+}
+/** Short facts for one line of data; [text, kind]. What the car did not report is left out. */
+function facts(d) {
+  const out = [];
+  if (d.speed != null) out.push([d.speed + ' קמ״ש', 'big']);
+  if (d.gear) out.push([d.gear, '']);
+  if (d.gas != null) out.push(['גז ' + d.gas + '%', d.gas > 0 ? 'on' : '']);
+  if (d.brake != null) out.push(['ברקס ' + d.brake + '%', d.brake > 0 ? 'stop' : '']);
+  if (d.high === 1) out.push(['אור גבוה', 'on']);
+  else if (d.low === 1) out.push(['אור נמוך', 'on']);
+  else if (d.low === 0) out.push(['אורות כבויים', '']);
+  if (d.fog === 1) out.push(['ערפל', 'on']);
+  const turn = {LEFT: 'איתות שמאלה', RIGHT: 'איתות ימינה', HAZARD: 'אורות חירום'}[d.turn];
+  if (turn) out.push([turn, 'turn']);
+  if (d.belt && d.belt[0] === 1) out.push(['נהג חגור', '']);
+  if (d.belt && d.belt[0] === 0) out.push(['נהג לא חגור', 'stop']);
+  return out;
+}
+function paintData() {
+  if (!rows.length) return;
+  const t = rows[0].t + v.currentTime * 1000;
+  let i = Math.max(0, Math.min(rows.length - 1, Math.floor(v.currentTime)));
+  while (i > 0 && rows[i].t > t) i--;
+  while (i < rows.length - 1 && rows[i + 1].t <= t) i++;
+  if (i === rowAt) return;
+  rowAt = i;
+  const box = $('pData'); box.textContent = ''; box.hidden = false;
+  facts(rows[i]).forEach(f => { const s = document.createElement('span'); s.className = f[1]; s.textContent = f[0]; box.append(s); });
+}
 function progress() {
+  paintData();
   if (v.duration) { $('pSeek').value = Math.round(v.currentTime / v.duration * 1000); $('pTime').textContent = mmss(v.currentTime) + (v.native ? ' / ' + mmss(v.duration) : ''); }
 }
 const mmss = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
@@ -628,7 +668,7 @@ function openPlayer(c) {
   v.defaultPlaybackRate = v.playbackRate = speed;
   if (v.native) v.show(cam, $('pStraight').checked);
   $('pDl').href = v.src + '&dl=1';
-  paintKeep(c);
+  paintKeep(c); loadData(c);
   $('pPrev').disabled = !beside(c, -1); $('pNext').disabled = !beside(c, 1);
   document.querySelector('.pctl').hidden = false;
   $('player').hidden = false; v.play().catch(() => {}); cancelAnimationFrame(raf); draw();
@@ -638,7 +678,7 @@ function openPhoto(c) {
   $('pTitle').textContent = fmtTime(c.t) + ' · ' + fmtSize(c.size);
   paintStore($('pStore'), c.storage);
   v.pause(); v.removeAttribute('src');
-  cv.hidden = true;
+  cv.hidden = true; rows = []; $('pData').hidden = true;
   $('pPhoto').hidden = false;
   $('pPhoto').src = '/api/photo?' + clipQuery(c);
   $('pKeep').hidden = true;

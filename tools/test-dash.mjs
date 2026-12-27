@@ -135,3 +135,13 @@ test("player: next and previous follow the time order of the chosen list", () =>
   assert.equal(id(drive.beside(kept, 1)), "rec/2/c.mp4");
   assert.equal(drive.beside(kept, -1), null);
 });
+
+test("player: driving data is shown in words, and unknown values are left out", () => {
+  const src = readFileSync(new URL("../app/src/main/assets/web/app.js", import.meta.url), "utf8");
+  const facts = new Function(src.slice(src.indexOf("function facts("), src.indexOf("function paintData(")) + ";return facts")();
+  const words = d => facts(d).map(f => f[0]);
+  assert.deepEqual(words({speed: 90, gear: "D"}), ["90 קמ״ש", "D"]); // clips from before
+  assert.deepEqual(words({speed: 0, gear: "D", gas: 0, brake: 35, low: 1, high: 0, turn: "LEFT", belt: [0, null, null, null, 0]}),
+    ["0 קמ״ש", "D", "גז 0%", "ברקס 35%", "אור נמוך", "איתות שמאלה", "נהג לא חגור"]);
+  assert.ok(!words({belt: [null, null]}).some(w => w.includes("חגור")));
+});
