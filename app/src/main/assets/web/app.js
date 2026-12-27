@@ -124,6 +124,23 @@ function paintHeader(s) {
     if (soc != null) $('socPill').textContent = Math.round(soc) + '%';
   }
 }
+/** Who opened or locked the car. Every way has its own words, in the list and on the home page. */
+const DOOR_BY = {dashboard:'מהאפליקציה', app:'ממסך הרכב', telegram:'מהטלגרם', phone:'אוטומטית, בקרבת הטלפון (בלוטות׳)',
+  fob:'אוטומטית, בקרבת השלט', automation:'מאוטומציה', handle:'בידית הדלת', key_button:'בכפתור השלט'};
+const DOOR_EV = {auto_lock:'נעילה', manual_lock:'נעילה', auto_unlock:'פתיחה', manual_unlock:'פתיחה', handle_unlock:'פתיחה', key_button_unlock:'פתיחה'};
+function doorTitle(event, source) {
+  return DOOR_EV[event] && DOOR_BY[source] ? DOOR_EV[event] + ' ' + DOOR_BY[source] : '';
+}
+/** Only when it explains what the door reads now: a lock by the original key is not ours to sign. */
+function doorText(e, locked) {
+  if (!e || !DOOR_EV[e.event] || !DOOR_BY[e.source] || locked == null) return '';
+  const lock = DOOR_EV[e.event] === 'נעילה';
+  if (lock !== locked) return '';
+  const d = new Date(e.t), today = new Date().toDateString() === d.toDateString();
+  const when = d.toLocaleString('he-IL', today ? {hour:'2-digit', minute:'2-digit'} : {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'});
+  return (lock ? 'ננעל ' : 'נפתח ') + DOOR_BY[e.source] + ' · ' + when;
+}
+window.shomerDoor = {doorTitle, doorText};
 function paintHero(s) {
   const b = s.body || {}, v = s.vehicle || {}, c = window.lastClimate || {};
   const setDoor = (id, open) => { const el = $(id); if (el) el.classList.toggle('open', open === true); };
@@ -133,6 +150,11 @@ function paintHero(s) {
   if ($('trunkMark')) $('trunkMark').classList.toggle('open', b.trunk === true);
   if ($('gearPill')) $('gearPill').textContent = (v.gear || '—') + ' · ' + (v.on ? 'דולק' : 'כבוי');
   if ($('lockBadge')) $('lockBadge').textContent = b.locked === true ? 'נעול' : b.locked === false ? 'לא נעול' : 'נעילה לא ידועה';
+  if ($('doorBy')) {
+    const t = doorText(s.lastDoor, b.locked);
+    $('doorBy').hidden = !t;
+    $('doorBy').textContent = t;
+  }
   if ($('hvPill')) {
     const charging = !!(s.car && s.car.charging);
     $('hvPill').hidden = !charging;
@@ -1310,9 +1332,9 @@ function paintAccessLog(j) {
   rows.slice(0, 40).forEach(e => {
     const li = document.createElement('li');
     const when = e.at ? new Date(e.at).toLocaleString('he-IL', {hour:'2-digit', minute:'2-digit', day:'2-digit', month:'2-digit'}) : '';
-    const src = e.source === 'fob' || e.source === 'key_button' ? 'שלט' : e.source === 'handle' ? 'ידית' : 'טלפון';
+    const src = doorTitle(e.type, e.source) ? '' : SRC[e.source] || e.source || '';
     li.innerHTML = '<span></span><span class="v"></span>';
-    li.querySelector('span').textContent = (EV[e.type] || e.type) + (e.ok === false ? ' · נכשל' : '');
+    li.querySelector('span').textContent = (doorTitle(e.type, e.source) || EV[e.type] || e.type) + (e.ok === false ? ' · נכשל' : '');
     li.querySelector('.v').textContent = [src, e.rssi != null ? e.rssi + ' dBm' : '', e.detail || '', when].filter(Boolean).join(' · ');
     ul.append(li);
   });
@@ -1502,7 +1524,7 @@ const EV = {approach:'התקרבות', leave:'התרחקות', auto_lock:'נעי
   blocked_safe_zone:'פתיחה נחסמה: אזור בטוח', fob_near:'השלט התקרב', fob_away:'השלט התרחק',
   blocked_no_exit:'נעילה דולגה: עוד לא יצאת מהרכב', phone_auto:'טלפון נבחר אוטומטית', vr_assistant:'עוזר קולי',
   handle_unlock:'פתיחה בידית', key_button_unlock:'פתיחה בכפתור השלט'};
-const SRC = {app:'מסך הרכב', system:'מערכת', phone:'טלפון', fob:'שלט', dashboard:'דשבורד', telegram:'טלגרם', automation:'אוטומציה', handle:'ידית', key_button:'כפתור שלט'};
+const SRC = {app:'מסך הרכב', system:'מערכת', phone:'קרבת הטלפון', fob:'קרבת השלט', dashboard:'האפליקציה', telegram:'טלגרם', automation:'אוטומציה', handle:'ידית', key_button:'כפתור שלט'};
 let actFilter = 'all', actRev = null, actAt = 0, actId = 0;
 /** Status carries a counter that moves with every new entry (every 3 s); the list reloads only then. */
 window.activityChanged = rev => {
@@ -1527,8 +1549,8 @@ async function loadActivity() {
       const li = document.createElement('li');
       const when = e.t ? new Date(e.t).toLocaleString('he-IL', {hour:'2-digit', minute:'2-digit', day:'2-digit', month:'2-digit'}) : '';
       li.innerHTML = '<span></span><span class="v"></span>';
-      li.querySelector('span').textContent = (EV[e.event] || e.event) + (e.ok === false ? ' · נכשל' : '');
-      li.querySelector('.v').textContent = [SRC[e.source] || e.source, e.rssi != null ? e.rssi + ' dBm' : '', e.detail || '', when].filter(Boolean).join(' · ');
+      li.querySelector('span').textContent = (doorTitle(e.event, e.source) || EV[e.event] || e.event) + (e.ok === false ? ' · נכשל' : '');
+      li.querySelector('.v').textContent = [doorTitle(e.event, e.source) ? '' : SRC[e.source] || e.source, e.rssi != null ? e.rssi + ' dBm' : '', e.detail || '', when].filter(Boolean).join(' · ');
       ul.append(li);
     });
   } catch (e) { if (id === actId) $('actFresh').textContent = 'אין חיבור לרכב כרגע. הרשימה תתעדכן כשהוא יחזור'; }

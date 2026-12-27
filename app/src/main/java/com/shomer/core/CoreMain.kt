@@ -20,6 +20,10 @@ object CoreMain {
     private const val TAG = "Core"
     private const val INSTANCE_LOCK = "shomer.core.lock"
     private const val BOOT_GRACE_MS = 60_000L
+    private const val BOOT_GRACE_DARK_MS = 30_000L
+
+    fun graceLeft(upMs: Long, screenOn: Boolean): Long =
+        ((if (screenOn) BOOT_GRACE_MS else BOOT_GRACE_DARK_MS) - upMs).coerceAtLeast(0)
 
     @JvmStatic
     fun main(args: Array<String>) {
@@ -57,15 +61,18 @@ object CoreMain {
         val apk = System.getenv("CLASSPATH")?.split(':')?.lastOrNull { it.endsWith(".apk") } ?: ""
         Log.i(TAG, "start pid=${android.os.Process.myPid()} uid=${android.os.Process.myUid()} safe=$safeMode apk=$apk")
 
-        // Right after boot the car's own services need the CPU: wait until the head unit has been up a minute.
-        val up = android.os.SystemClock.uptimeMillis()
-        if (up < BOOT_GRACE_MS) {
-            Log.i(TAG, "boot grace: waiting ${(BOOT_GRACE_MS - up) / 1000}s")
-            Thread.sleep(BOOT_GRACE_MS - up)
-        }
-
         Looper.prepareMainLooper()
         ShellIdentity.apply()
+        // Before anything that waits: after BYD's nightly restart the head unit is asleep again within ~20 s.
+        val bootWake = com.shomer.core.parked.ParkWake()
+        bootWake.acquire()
+
+        // Right after boot the car's own services need the CPU: wait until the head unit has been up a minute.
+        // With the screen off nobody is using the car, so half of that is enough and Shomer beats the sleep timer.
+        while (graceLeft(android.os.SystemClock.uptimeMillis(), bootWake.screenOn()) > 0) {
+            bootWake.poke()
+            Thread.sleep(1_000)
+        }
         val core = Core(paths, apk, safeMode, now)
         core.host.add(HealthModule())
         core.host.add(WebModule())
@@ -105,6 +112,7 @@ object CoreMain {
         } catch (t: Throwable) { Log.w(TAG, "boot watch: ${t.message}"); 0 }
 
         core.host.startAll(safeMode)
+        bootWake.release() // from here ParkedModule decides, including the battery limits
         if (lateMin > 0) {
             Log.w(TAG, "head unit restarted and Shomer came up only $lateMin min later: autostart is probably blocked by BYD")
             Thread({

@@ -52,7 +52,7 @@ object CoreWatchdog {
     }
 
     fun launchCmd(root: String): String =
-        "nohup sh $root/$SCRIPT_NAME >/dev/null 2>&1 &"
+        "nohup sh $root/$SCRIPT_NAME </dev/null >/dev/null 2>&1 &"
 
     /** Kill the watchdog loop. Does not touch shomer.core. */
     fun stopCmd(root: String): String =

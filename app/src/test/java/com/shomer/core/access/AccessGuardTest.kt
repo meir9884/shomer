@@ -165,4 +165,29 @@ class ActivityLogTest {
         assertFalse(AccessGuard.resumeAway(true, Power.UNKNOWN, true, 2))
         assertFalse(AccessGuard.resumeAway(false, Power.OFF, true, 2))
     }
+
+    /** 27.12 09:40 and 10:08: locked from the app, no door seen opening, and the car stayed shut on return. */
+    @Test fun aCarLockedAfterSwitchOffOpensOnReturn() {
+        assertTrue(AccessGuard.approachMayUnlock(left = false, lockedSinceOff = true, driverDoor = 2))
+        assertTrue(AccessGuard.approachMayUnlock(left = true, lockedSinceOff = false, driverDoor = 1))
+        assertFalse(AccessGuard.approachMayUnlock(left = false, lockedSinceOff = false, driverDoor = 2)) // locked since the drive
+        assertFalse(AccessGuard.approachMayUnlock(left = false, lockedSinceOff = true, driverDoor = 1))
+        assertTrue(AccessGuard.lockedSinceOff(seenUnlocked = true, driverDoor = 2))
+        assertFalse(AccessGuard.lockedSinceOff(seenUnlocked = false, driverDoor = 2))
+        assertFalse(AccessGuard.lockedSinceOff(seenUnlocked = true, driverDoor = null))
+    }
+
+    @Test fun lastDoorKeepsWhoDidItAcrossRestarts() {
+        val f = File.createTempFile("activity", ".jsonl")
+        try {
+            val log = ActivityLog(f)
+            log.append("manual_unlock", "telegram")
+            log.append("auto_lock", "phone", ok = false)
+            log.append("control", "dashboard")
+            assertTrue(log.lastDoor!!.contains("\"source\":\"telegram\""))
+            assertEquals(log.lastDoor, ActivityLog(f).lastDoor)
+            log.clear()
+            assertNull(log.lastDoor)
+        } finally { f.delete() }
+    }
 }

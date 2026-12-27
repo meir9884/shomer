@@ -12,6 +12,7 @@
 <link rel="apple-touch-icon" href="/icon.svg">
 <link rel="stylesheet" href="/app.css">
 <link rel="stylesheet" href="/car.css">
+<script src="/theme.js"></script>
 </head>
 <body>
 <main>
@@ -166,6 +167,7 @@
           <span class="tag" id="hvPill" hidden></span>
           <span class="tag rec-tag" id="recTag" hidden><span class="rdot"></span>מקליט</span>
         </div>
+        <p class="door-by" id="doorBy" hidden></p>
       </div>
       <div class="car-stage">
         <svg class="car-svg" id="carSvg" viewBox="0 0 560 280" role="img" aria-label="BYD Seal U מלמעלה">
@@ -189,7 +191,7 @@
             <filter id="glow" x="-50%" y="-200%" width="200%" height="500%"><feGaussianBlur stdDeviation="2.4"/></filter>
           </defs>
           <ellipse cx="280" cy="140" rx="276" ry="132" fill="url(#floorGlow)"/>
-          <rect x="70" y="58" width="432" height="176" rx="80" fill="#000" opacity=".6" filter="url(#soft)"/>
+          <rect x="70" y="58" width="432" height="176" rx="80" class="hero-floor" fill="#000" opacity=".6" filter="url(#soft)"/>
           <!-- wheels peek out from under the body -->
           <rect class="wheel" x="108" y="37" width="58" height="14" rx="6"/><rect class="wheel" x="108" y="229" width="58" height="14" rx="6"/>
           <rect class="wheel" x="386" y="37" width="58" height="14" rx="6"/><rect class="wheel" x="386" y="229" width="58" height="14" rx="6"/>
@@ -535,6 +537,14 @@
       <div class="group list-menu" data-nocar>
         <button type="button" class="mi" data-nocar data-open="v-devices"><i class="ic"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg></i><span class="mt"><b>מכשירים מחוברים</b><small>ניתוק ואישור ביומטרי</small></span></button>
         <button type="button" class="mi" data-nocar data-open="v-activity"><i class="ic"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></i><span class="mt"><b>יומן פעילות</b><small>מה קרה ומאיפה</small></span></button>
+      </div>
+      <h3 class="glabel">מראה</h3>
+      <div class="group">
+        <div class="seg" id="themeSeg" role="group" aria-label="מראה">
+          <button type="button" data-theme="auto" aria-pressed="true">לפי המערכת</button>
+          <button type="button" data-theme="light" aria-pressed="false">בהיר</button>
+          <button type="button" data-theme="dark" aria-pressed="false">כהה</button>
+        </div>
       </div>
       <h3 class="glabel">מערכת</h3>
       <div class="group list-menu">

@@ -34,6 +34,8 @@ internal class ParkWake {
         }
     }
 
+    fun screenOn(): Boolean = try { powerManager()?.isInteractive ?: true } catch (_: Throwable) { true }
+
     /**
      * Resets the head unit's sleep timer without lighting the screen: PowerManager.userActivity(time, noChangeLights=true).
      * A wake lock alone is not enough on BYD: at ACC-OFF their power manager suspends the unit when the

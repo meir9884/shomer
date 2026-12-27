@@ -25,8 +25,13 @@ class ActivityLog(private val file: File, private val cap: Int = CAP) {
     @Volatile var rev: Long = System.currentTimeMillis()
         private set
 
+    /** The last lock or unlock that worked, as its JSON line: the home page says who did it and when. */
+    @Volatile var lastDoor: String? = lines().lastOrNull { l -> l.endsWith("\"ok\":true}") && DOOR.any { "\"event\":\"$it\"" in l } }
+        private set
+
     @Synchronized
     fun append(e: Entry) {
+        if (e.ok && e.event in DOOR) lastDoor = line(e)
         file.parentFile?.mkdirs()
         file.appendText(line(e) + "\n")
         trim()
@@ -44,6 +49,7 @@ class ActivityLog(private val file: File, private val cap: Int = CAP) {
     @Synchronized
     fun clear() {
         try { file.writeText("") } catch (_: Throwable) {}
+        lastDoor = null
         rev++
     }
 
@@ -87,6 +93,7 @@ class ActivityLog(private val file: File, private val cap: Int = CAP) {
             else -> true
         }
 
+        private val DOOR = setOf("auto_lock", "auto_unlock", "manual_lock", "manual_unlock", "handle_unlock", "key_button_unlock")
         private val LOCK = setOf(
             "auto_lock", "auto_unlock", "manual_lock", "manual_unlock",
             "blocked_door_open", "blocked_door_unknown", "blocked_inside",

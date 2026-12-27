@@ -59,8 +59,11 @@ class AccessModule : Module {
     /** An approach that came inside the unlock cooldown; done as soon as it ends if a phone is still near. */
     @Volatile private var pendingUnlock = false
     @Volatile private var lockTries = 0
-    /** Shomer switched the car off and locked it: the owner may already be outside, with no door seen opening. */
-    @Volatile private var appLocked = false
+    /** The car was locked after switch-off, by anyone: the owner is outside even if no door was seen opening. */
+    @Volatile private var lockedSinceOff = false
+    private var seenUnlocked = false
+    private var offAt = -1L
+    private var unlockTries = 0
     /** A saved phone was on the link since the car was last switched on. */
     @Volatile private var phoneSeen = false
     val fobState get() = if (::fobRx.isInitialized) fobRx.reason else "—"
@@ -299,7 +302,7 @@ class AccessModule : Module {
         for (addr in c.phones) {
             val on = addr in connectedNow
             if (on) anySaved = true
-            if (!on && radioSettling) continue
+            if (!on && radioSettling) { fleet.radioDown(addr); continue }
             val e = fleet.observe(addr, t, if (on) rssiNow[addr] else null)
             if (e != Proximity.Event.NONE) event = e
         }
@@ -343,10 +346,19 @@ class AccessModule : Module {
         live = next
 
         val carOn = v.power.on
-        if (carOn) { startedWhileOff = false; exitSeen = false; leftSinceOff = false; appLocked = false; pendingUnlock = false }
+        if (carOn) { startedWhileOff = false; exitSeen = false; leftSinceOff = false; lockedSinceOff = false; seenUnlocked = false; offAt = -1L; pendingUnlock = false }
         else if (!exitSeen && CarHal.anyDoorOpen() == true) {
             exitSeen = true
             Log.i(TAG, "door opened after switch-off: walk-away lock armed")
+        }
+        if (!carOn) {
+            if (offAt < 0) offAt = t
+            val door = CarHal.driverDoor()
+            if (door == 1) { seenUnlocked = true; lockedSinceOff = false }
+            if (!lockedSinceOff && AccessGuard.lockedSinceOff(seenUnlocked, door)) {
+                lockedSinceOff = true
+                Log.i(TAG, "locked after switch-off: the next approach unlocks")
+            }
         }
         if (!carOn && c.watching) {
             if (AccessGuard.resumeAway(startedWhileOff, v.power, fleet.allAway(), CarHal.driverDoor())) {
@@ -358,7 +370,7 @@ class AccessModule : Module {
             if (event != Proximity.Event.NONE) handle(event)
             retryPendingLock()
             retryPendingUnlock()
-            if (appLocked && fleet.allAway()) leftSinceOff = true
+            if (lockedSinceOff && fleet.allAway()) { leftSinceOff = true; pendingLock = false }
             if (!pendingLock && AccessGuard.lockWithoutDeparture(exitSeen, fleet.allAway(), phoneSeen, leftSinceOff)) {
                 log("leave", "phone", fleet.median, "רחוק")
                 lockTries = 0
@@ -368,7 +380,9 @@ class AccessModule : Module {
         // 1 s only while a phone is actually on the link (or the car is on). A parked car with nobody
         // around must not spin a 1 s binder loop all night: 3 s matches the reconnect base, and the
         // Bluetooth broadcasts / parked tick wake us early anyway (poke()).
-        val needFast = focusOn || anySaved
+        // Right after switch-off keep looking every second: a door that opens and shuts between two 5 s looks
+        // was missed, and then neither the lock nor the next unlock happened.
+        val needFast = focusOn || anySaved || (!carOn && !exitSeen && offAt >= 0 && t - offAt < EXIT_WATCH_MS)
         return when {
             !radioOn && !carOn && (c.keepBluetoothParked || c.watching) -> 1_000L
             needFast || (c.watching && carOn) -> 1_000L
@@ -405,15 +419,18 @@ class AccessModule : Module {
             return
         }
         lockTries = 0
+        unlockTries = 0
         if (approach) doApproach("phone") else doLeave("phone")
     }
 
-    /** Called after a confirmed "switch off and lock" from the dashboard or Telegram. */
-    fun lockedFromApp() { appLocked = true; pendingLock = false; poke() }
+    /** A confirmed lock from the dashboard, Telegram or an automation. While the car is on the next look clears it. */
+    fun lockedFromApp() {
+        lockedSinceOff = true; pendingLock = false; poke()
+    }
 
     private fun doApproach(source: String) {
         // Still in (or next to) the car since switch-off: nothing to open, nothing to announce (Meir, 22.12).
-        if (source == "phone" && !leftSinceOff) {
+        if (source == "phone" && !AccessGuard.approachMayUnlock(leftSinceOff, lockedSinceOff, CarHal.driverDoor())) {
             Log.i(TAG, "approach ignored: no walk-away since switch-off")
             return
         }
@@ -437,8 +454,14 @@ class AccessModule : Module {
             val ok = CarHal.unlock()
             lastAction = if (ok) (if (source == "fob") "נפתח כשהמפתח התקרב" else "נפתח כשהתקרבת") else "ניסיון פתיחה נכשל"
             log("auto_unlock", source, fleet.median, lastAction, ok)
+            if (!ok && source == "phone" && ++unlockTries < MAX_LOCK_TRIES) {
+                // Try again on the next look instead of leaving the owner in front of a locked door.
+                cool.clear(kind)
+                pendingUnlock = true
+                return
+            }
             if (c.approachTelegram) core.notifier?.send(
-                if (ok) "🔓 הרכב נפתח כשהתקרבת" else "⚠️ ניסיתי לפתוח את הרכב כשהתקרבת, והוא לא נפתח")
+                if (ok) if (source == "fob") "🔓 נפתח אוטומטית: השלט התקרב" else "🔓 נפתח אוטומטית: הטלפון התקרב (בלוטות')" else "⚠️ ניסיתי לפתוח את הרכב כשהתקרבת, והוא לא נפתח")
             if (ok) {
                 // The owner came from outside to a car we opened: leaving again must lock it, door or no door.
                 if (source == "phone") exitSeen = true
@@ -476,7 +499,7 @@ class AccessModule : Module {
             }
             return
         }
-        if (!AccessGuard.exitObserved(exitSeen)) {
+        if (!AccessGuard.exitObserved(exitSeen) && !lockedSinceOff) {
             // Still sitting inside (or the link just dropped at switch-off): wait for a door to open and close.
             skipAutoLock(source, "blocked_no_exit")
             pendingLock = true
@@ -499,7 +522,7 @@ class AccessModule : Module {
                 pendingLockSource = source
                 return
             }
-            if (tg) core.notifier?.send(if (ok) "🔒 הרכב ננעל כשהתרחקת" else "⚠️ ניסיתי לנעול את הרכב כשהתרחקת, והוא לא ננעל. נעלו אותו ידנית")
+            if (tg) core.notifier?.send(if (ok) if (source == "fob") "🔒 ננעל אוטומטית: השלט התרחק" else "🔒 ננעל אוטומטית: הטלפון התרחק (בלוטות')" else "⚠️ ניסיתי לנעול את הרכב כשהתרחקת, והוא לא ננעל. נעלו אותו ידנית")
             if (ok) {
                 cool.clear(if (source == "fob") Cooldowns.Kind.FOB_UNLOCK else Cooldowns.Kind.PHONE_UNLOCK)
                 core.emit("auto_lock")
@@ -516,7 +539,7 @@ class AccessModule : Module {
         val skip = AccessGuard.autoLockSkip(v.power, v.gear, v.speedKmh, doors, CarHal.trunkOpen())
         if (skip == "blocked_inside") { pendingLock = false; return }
         if (skip != null) return
-        if (!exitSeen) return
+        if (!exitSeen && !lockedSinceOff) return
         if (pendingLockSource == "phone" && !fleet.allAway()) { pendingLock = false; return }
         if (pendingLockSource == "fob" && fleet.anyNear()) { pendingLock = false; return }
         doLeave(pendingLockSource)
@@ -802,6 +825,7 @@ class AccessModule : Module {
 
     companion object {
         private const val TAG = "Access"
+        const val EXIT_WATCH_MS = 600_000L
         const val COOLDOWN_MS = 30_000L
         private const val RECONNECT_LOG_MS = 600_000L
         /** Lock attempts for one walk-away, a cooldown apart, before Meir is told it failed. */

@@ -72,6 +72,20 @@ object AccessGuard {
     fun resumeAway(startedWhileOff: Boolean, power: Power, allAway: Boolean, driverDoor: Int?): Boolean =
         startedWhileOff && power == Power.OFF && allAway && driverDoor == 2
 
+    /**
+     * Was the car locked by anyone (app, Telegram, key, handle) since it was switched off? The reading has to
+     * change to locked: doors that stayed locked from the drive prove nothing. [seenUnlocked] is that earlier reading.
+     */
+    fun lockedSinceOff(seenUnlocked: Boolean, driverDoor: Int?): Boolean = seenUnlocked && driverDoor == 2
+
+    /**
+     * May a returning phone open the car? Either we saw the owner leave, or the car was locked after switch-off
+     * and is still locked. The second case was missing: on 27.12 Meir locked from the app, walked back, and twice
+     * the car stayed shut because no door had been seen opening.
+     */
+    fun approachMayUnlock(left: Boolean, lockedSinceOff: Boolean, driverDoor: Int?): Boolean =
+        left || (lockedSinceOff && driverDoor == 2)
+
     /** True when a door or the trunk reports open. Unknown does not count as open. */
     fun openingBlocksLock(anyDoorOpen: Boolean?, trunkOpen: Boolean?): Boolean =
         anyDoorOpen == true || trunkOpen == true

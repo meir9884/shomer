@@ -17,10 +17,7 @@ class RecoverReceiver : BroadcastReceiver() {
         val app = ctx.applicationContext
         Thread({
             try {
-                val c = CoreControl(app)
-                if (!c.isRunning()) c.start(userAsked = false) else AppLog.handOver(app, c)
-            } catch (t: Throwable) {
-                AppLog.add(app, "recover failed: ${t.javaClass.simpleName} ${t.message}")
+                Revive.run(app, "alarm")
             } finally {
                 schedule(app)
             }

@@ -8,6 +8,7 @@ class ShomerApp : Application() {
         AppLog.add(this, "app process started")
         BootReceiver.registerScreenOn(this)
         RecoverReceiver.schedule(this)
+        ReviveJob.ensure(this)
         KeeperService.ensure(this)
     }
 }

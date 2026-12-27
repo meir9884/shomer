@@ -13,9 +13,23 @@ object BootActions {
     const val USER_PRESENT = "android.intent.action.USER_PRESENT"
     const val SCREEN_ON = "android.intent.action.SCREEN_ON"
 
+    /**
+     * Side doors: broadcasts Android still delivers to a stopped app, which come right after a restart or
+     * during the night. BYD holds BOOT_COMPLETED back until the car is switched on.
+     */
+    private val SIDE = setOf(
+        "android.intent.action.TIME_SET",
+        "android.intent.action.TIMEZONE_CHANGED",
+        "android.intent.action.MEDIA_MOUNTED",
+        "android.bluetooth.device.action.ACL_CONNECTED",
+    )
+
+    /** Comes often while everything is fine: not worth a log line or an ADB call. */
+    fun frequent(action: String?) = action == SCREEN_ON || action == USER_PRESENT || action in SIDE
+
     fun afterUpdate(action: String?) = action == "android.intent.action.MY_PACKAGE_REPLACED"
 
-    fun startsCore(action: String?): Boolean = action in START
+    fun startsCore(action: String?): Boolean = action in START || action in SIDE
 
     private val START = setOf(
         "android.intent.action.BOOT_COMPLETED",

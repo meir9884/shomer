@@ -45,5 +45,10 @@ class BydWhitelistTest {
         assertEquals("com.shomer.app", BydWhitelist.mergeSsc(null))
         assertNull(BydWhitelist.mergeSsc("com.overdrive.app,com.shomer.app"))
     }
-}
 
+    @Test fun neverPicksTheRemoveTwin() {
+        assertEquals("setPkg2AccWhiteList", BydWhitelist.pickAccMethod(listOf("rmPkg2AccWhiteList", "setPkg2AccWhiteList")))
+        assertEquals("addWhitelist", BydWhitelist.pickAccMethod(listOf("isInWhitelist", "addWhitelist")))
+        assertNull(BydWhitelist.pickAccMethod(listOf("rmPkg2AccWhiteList", "getWhiteList")))
+    }
+}

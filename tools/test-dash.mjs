@@ -93,3 +93,26 @@ test("the trunk button follows the real state", () => {
   assert.match(html, /class="btn trunk-btn"/);
   assert.match(app, /open \? 'tailgate_close' : 'tailgate_open'/);
 });
+
+test("who opened or locked the car is told apart: app, Telegram, Bluetooth", () => {
+  const from = app.indexOf("const DOOR_BY"), to = app.indexOf("window.shomerDoor");
+  const { doorTitle, doorText } = new Function(app.slice(from, to) + "; return {doorTitle, doorText};")();
+  const titles = ["dashboard", "telegram", "phone", "app", "fob"].map(s => doorTitle("manual_unlock", s));
+  assert.equal(new Set(titles).size, 5);
+  assert.match(doorTitle("auto_unlock", "phone"), /אוטומטית.*בלוטות/);
+  assert.match(doorTitle("manual_unlock", "telegram"), /טלגרם/);
+  assert.equal(doorTitle("control", "phone"), "");
+  const e = {event: "auto_lock", source: "phone", t: Date.now()};
+  assert.match(doorText(e, true), /^ננעל אוטומטית/);
+  assert.equal(doorText(e, false), ""); // opened since, by something else
+  assert.equal(doorText(null, true), "");
+});
+
+test("light look: theme is chosen before the page draws and pictures stay dark", () => {
+  const css = readFileSync(new URL("../app/src/main/assets/web/app.css", import.meta.url), "utf8");
+  assert.ok(html.indexOf('src="/theme.js"') < html.indexOf("<body>"));
+  assert.match(sw, /"\/theme\.js"/);
+  assert.match(css, /:root,\.player,\.cl\{--tint:255,255,255/);
+  assert.match(css, /\.light\{--tint:17,24,39/);
+  for (const m of css.matchAll(/var\((--[a-z0-9-]+)\)/g)) assert.ok(css.includes(m[1] + ":"), "undefined " + m[1]);
+});

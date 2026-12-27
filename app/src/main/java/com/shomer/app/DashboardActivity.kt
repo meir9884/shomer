@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.util.Log
 import android.view.View
@@ -88,6 +89,7 @@ class DashboardActivity : Activity() {
         clip = ClipPlayer(root, BASE, { panel.giveWay() }) { CookieManager.getInstance().getCookie(BASE) }
         web.addJavascriptInterface(panel, "ShomerPanel") // only our own pages load here
         web.addJavascriptInterface(clip, "ShomerClip")
+        web.addJavascriptInterface(theme, "ShomerTheme")
         setContentView(root)
         Log.i(TAG, "WebView ${WebView.getCurrentWebViewPackage()?.versionName}")
         // An older version's files must not be served from the offline cache after an update.
@@ -152,7 +154,7 @@ class DashboardActivity : Activity() {
         // Reloading the same page every few seconds would swallow a press on its button.
         if (text != waitingText) {
             waitingText = text
-            web.loadDataWithBaseURL(null, WAITING.replace("%s", android.text.TextUtils.htmlEncode(text)), "text/html", "utf-8", null)
+            web.loadDataWithBaseURL(null, (if (prefs.getBoolean("light", isSystemLight())) WAITING_LIGHT else WAITING).replace("%s", android.text.TextUtils.htmlEncode(text)), "text/html", "utf-8", null)
         }
         web.removeCallbacks(retry)
         web.postDelayed(retry, 4_000)
@@ -179,6 +181,23 @@ class DashboardActivity : Activity() {
         val ok = c.responseCode == 200 && org.json.JSONObject(c.inputStream.bufferedReader().use { it.readText() }).optBoolean("signedIn")
         c.disconnect(); ok
     } catch (_: Exception) { false }
+
+    /** The car's WebView does not know prefers-color-scheme, so the page asks here (theme.js). */
+    private val theme = object {
+        @android.webkit.JavascriptInterface fun systemLight(): Boolean = isSystemLight()
+        @android.webkit.JavascriptInterface fun shown(light: Boolean) {
+            if (prefs.getBoolean("light", false) != light || !prefs.contains("light")) prefs.edit().putBoolean("light", light).apply()
+        }
+    }
+
+    private fun isSystemLight() =
+        resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK != Configuration.UI_MODE_NIGHT_YES
+
+    /** BYD switches day and night by itself; the page follows without reloading. */
+    override fun onConfigurationChanged(c: Configuration) {
+        super.onConfigurationChanged(c)
+        web.evaluateJavascript("window.shomerTheme && window.shomerTheme.apply()", null)
+    }
 
     @Deprecated("Activity back handling on Android 10")
     override fun onBackPressed() {
@@ -211,5 +230,8 @@ class DashboardActivity : Activity() {
             "<body style='background:#05070a;color:#e8edf5;font-family:sans-serif;display:flex;align-items:center;justify-content:center;" +
             "height:90vh;text-align:center'><div><h2>%s</h2><p style='margin-bottom:30px'>כשהוא יפעל, המסך ייפתח לבד.</p>" +
             "<a href='shomer://start'>הפעלה</a><a href='shomer://system'>מסך תחזוקה</a></div></body></html>"
+        val WAITING_LIGHT = WAITING.replace("background:#05070a;color:#e8edf5", "background:#f2f4f8;color:#111827")
+            .replace("background:#6cb6ff;color:#04101e", "background:#0b6bcb;color:#ffffff")
+            .replace("background:#1a2333;color:#e8edf5", "background:#e3e8f0;color:#111827")
     }
 }

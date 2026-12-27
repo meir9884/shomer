@@ -110,4 +110,18 @@ class AuthTest {
         assertTrue(Tokens.constantEq("abc", "abc"))
         assertFalse(Tokens.constantEq("abc", "abcd"))
     }
+
+    @Test fun activitySourceTellsTheCarScreenFromAPhone() {
+        val dir = createTempDir()
+        val a = Auth(File(dir, "token"), File(dir, "pin"))
+        a.setPin("4821")
+        fun req(h: Map<String, String>, from: String = "127.0.0.1") = Request("POST", "/api/control", h, ByteArray(0), from)
+        val screen = a.screenSession()
+        assertEquals("app", a.source(req(mapOf("cookie" to "${Auth.COOKIE}=$screen"))))
+        assertEquals("app", a.source(req(mapOf("x-shomer-token" to a.token))))
+        val phone = a.login("4821")
+        assertEquals("dashboard", a.source(req(mapOf("cookie" to "${Auth.COOKIE}=$phone"))))
+        assertEquals("dashboard", a.source(req(mapOf("cookie" to "${Auth.COOKIE}=$screen"), Auth.TUNNEL)))
+        dir.deleteRecursively()
+    }
 }

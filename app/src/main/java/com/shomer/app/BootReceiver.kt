@@ -16,12 +16,12 @@ class BootReceiver : BroadcastReceiver() {
         if (!BootActions.startsCore(action)) return
         val afterUpdate = BootActions.afterUpdate(action)
         val app = ctx.applicationContext
-        if (action != BootActions.SCREEN_ON && action != BootActions.USER_PRESENT) AppLog.add(app, "got ${action?.substringAfterLast('.')}")
+        if (!BootActions.frequent(action)) AppLog.add(app, "got ${action?.substringAfterLast('.')}")
         KeeperService.ensure(app)
         Thread({
             try {
-                val c = CoreControl(app)
-                if (afterUpdate) c.restartAfterUpdate() else c.start(userAsked = false)
+                if (afterUpdate) CoreControl(app).restartAfterUpdate()
+                else Revive.run(app, action?.substringAfterLast('.') ?: "", rewatch = !BootActions.frequent(action))
             } catch (t: Throwable) {
                 // Before the first unlock the app's settings are not readable yet; the next broadcast tries again.
                 AppLog.add(app, "boot start failed: ${t.javaClass.simpleName} ${t.message}")

@@ -64,8 +64,8 @@ class CoreControl(private val ctx: Context) {
         }.joinToString(" && ")
         // Watchdog owns the app_process launch so a later vold kill is recovered without the app.
         val cmd = "$prep && ${CoreWatchdog.writeAndLaunchCmd(ROOT, pin)}"
-        // The first connection waits for the user to approve "Allow debugging?" on the screen.
-        val r = adb.run(cmd, timeoutS = 120)
+        // Asked from the screen: wait for the user to approve "Allow debugging?". On its own: retry instead (Revive).
+        val r = adb.run(cmd, timeoutS = if (userAsked || afterUpdate) 120 else 25)
         if (!r.ok) return "adb: ${r.output}"
         for (i in 0 until 20) {
             Thread.sleep(500)

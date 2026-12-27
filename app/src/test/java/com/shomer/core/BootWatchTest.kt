@@ -37,4 +37,10 @@ class BootWatchTest {
         w.onStart("7", min)
         assertEquals(0, w.onStart("", 300 * min))
     }
+
+    @Test fun bootWaitIsShorterWithTheScreenOff() {
+        assertEquals(40_000L, CoreMain.graceLeft(20_000, screenOn = true))
+        assertEquals(10_000L, CoreMain.graceLeft(20_000, screenOn = false))
+        assertEquals(0L, CoreMain.graceLeft(90_000, screenOn = true))
+    }
 }

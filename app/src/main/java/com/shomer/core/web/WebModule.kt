@@ -244,14 +244,14 @@ class WebModule : Module {
 
             r.path == "/api/ota/check" && r.method == "POST" -> {
                 val ota = core.ota ?: return Response.error(409, "עדכון מרחוק לא פעיל")
-                ota.check(if (auth.isAppCall(r)) "app" else "dashboard")
+                ota.check(auth.source(r))
                 Response.json(ota.snapshot().put("ok", true).toString())
             }
 
             r.path == "/api/ota/install" && r.method == "POST" -> {
                 val ota = core.ota ?: return Response.error(409, "עדכון מרחוק לא פעיל")
                 val force = jsonBody(r).optBoolean("force")
-                ota.install(if (auth.isAppCall(r)) "app" else "dashboard", force)
+                ota.install(auth.source(r), force)
                 Response.json(ota.snapshot().put("ok", true).toString())
             }
 
@@ -273,7 +273,7 @@ class WebModule : Module {
                 try {
                     core.activity.append(
                         "vr_assistant",
-                        if (auth.isAppCall(r)) "app" else "dashboard",
+                        auth.source(r),
                         detail = result.detail.ifBlank { if (result.enabled) "המסייע הקולי הודלק" else "המסייע הקולי כובה" },
                         ok = result.ok,
                     )
@@ -487,7 +487,7 @@ class WebModule : Module {
                     if (!ok) return Response(401, "application/json; charset=utf-8",
                         "{\"need\":\"bio\",\"error\":\"צריך לאשר עם Face ID או טביעת אצבע\"}".toByteArray())
                 }
-                val src = if (auth.isAppCall(r)) "app" else "dashboard"
+                val src = auth.source(r)
                 val res = core.controls.run(action, b.optInt("value"), inCar = !auth.isRemote(r))
                 val ev = when (action) { "lock" -> "manual_lock"; "unlock" -> "manual_unlock"; else -> "control" }
                 try { core.activity.append(ev, src, detail = res.message, ok = res.ok) } catch (_: Throwable) {}
@@ -720,7 +720,7 @@ class WebModule : Module {
             r.path == "/api/stop" && r.method == "POST" -> {
                 core.paths.stopFlag.parentFile?.mkdirs()
                 core.paths.stopFlag.writeText(System.currentTimeMillis().toString())
-                later { core.shutdown("stopped from ${if (auth.isAppCall(r)) "app" else "dashboard"}") }
+                later { core.shutdown("stopped from ${auth.source(r)}") }
                 Response.json("{\"ok\":true}")
             }
 
@@ -746,6 +746,7 @@ class WebModule : Module {
             .put("uptimeS", (System.currentTimeMillis() - core.startedAt) / 1000)
             .put("safeMode", core.safeMode)
             .put("activityRev", core.activity.rev)
+            .put("lastDoor", core.activity.lastDoor?.let { try { JSONObject(it) } catch (_: Throwable) { null } })
             .put("vehicle", JSONObject().put("power", v.power.name).put("on", v.power.on)
                 .put("gear", v.gear.label).put("speed", v.speedKmh))
             .put("health", JSONObject().put("level", h.level.name).put("systemCpu", h.systemCpu)
@@ -784,7 +785,7 @@ class WebModule : Module {
         val dest = java.io.File(core.paths.updates, "upload.apk")
         return try {
             com.shomer.core.ota.OtaUpload.streamTo(inp, dest, len)
-            val result = ota.installUploaded(dest, if (auth.isAppCall(req)) "app" else "dashboard")
+            val result = ota.installUploaded(dest, auth.source(req))
             if (result.optBoolean("ok")) Response.json(result.toString())
             else Response.json(result.toString(), status = 409)
         } catch (t: Throwable) {
@@ -874,7 +875,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.32.0"
+        const val VERSION = "0.33.0"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

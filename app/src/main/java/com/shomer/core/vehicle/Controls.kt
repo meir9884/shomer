@@ -253,7 +253,7 @@ class Controls(private val core: Core) {
                     else Result(true, "נשלחה פקודה לפתיחת תא המטען")
                 }
                 "tailgate_close" -> closeTrunk()
-                "lock" -> confirmLock()
+                "lock" -> confirmLock().also { if (it.ok) core.access?.lockedFromApp() }
                 "unlock" -> confirmUnlock()
                 "flash" -> findOrFlash(CarHal.KEY_FLASH, "האורות מהבהבים")
                 "find" -> findOrFlash(CarHal.KEY_FIND, "הרכב צופר ומהבהב")

@@ -39,6 +39,13 @@ class Auth(
         return sessions.touch(s) != null
     }
 
+    /** Who asked, for the activity list: the car's own screen ("app") or a phone/browser ("dashboard"). */
+    fun source(r: Request): String {
+        if (isAppCall(r)) return "app"
+        val s = r.cookie(COOKIE)?.let { sessions.current(it) }
+        return if (s != null && !s.remote && !isRemote(r) && s.label == SCREEN_LABEL) "app" else "dashboard"
+    }
+
     fun allowed(r: Request) = isAppCall(r) || isSignedIn(r)
 
     /** Browser writes must come from our script. The car app uses its own token instead. */
@@ -69,7 +76,7 @@ class Auth(
     }
 
     /** The full dashboard on the car's own screen: only the car app (it holds the token) can ask. */
-    fun screenSession(): String = newSession(SESSION_MS, "מסך הרכב", remote = false)
+    fun screenSession(): String = newSession(SESSION_MS, SCREEN_LABEL, remote = false)
 
     private fun newSession(ms: Long, label: String, remote: Boolean): String {
         val id = Tokens.hex(Tokens.bytes(24))
@@ -167,6 +174,7 @@ class Auth(
 
     companion object {
         const val COOKIE = "shomer"
+        const val SCREEN_LABEL = "מסך הרכב"
         const val TUNNEL = "tunnel"
         const val SESSION_MS = 30L * 24 * 3600 * 1000
         const val REMOTE_SESSION_MS = 90L * 24 * 3600 * 1000

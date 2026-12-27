@@ -40,6 +40,12 @@ object BydWhitelist {
         return (parts + pkg).joinToString(",")
     }
 
+    /** The list has an "rm…" twin with the same signature, and method order is not guaranteed: never pick that one. */
+    fun pickAccMethod(names: Collection<String>): String? =
+        names.firstOrNull { it == "setPkg2AccWhiteList" }
+            ?: names.filter { it.contains("whitelist", ignoreCase = true) }
+                .firstOrNull { n -> listOf("set", "add").any { n.startsWith(it, ignoreCase = true) } }
+
     /** True when AppOps rejected this op name; the remaining ops still run. */
     fun unknownOp(output: String?): Boolean {
         val t = output.orEmpty()
@@ -91,12 +97,12 @@ object BydWhitelist {
         return try {
             val stub = Class.forName("android.os.IAccModeManager\$Stub")
             val mgr = stub.getMethod("asInterface", IBinder::class.java).invoke(null, binder) ?: return false
-            val method = mgr.javaClass.methods.firstOrNull { m ->
-                m.parameterTypes.size == 1 && m.parameterTypes[0] == String::class.java &&
-                    (m.name.contains("WhiteList", ignoreCase = true) || m.name.contains("Whitelist", ignoreCase = true))
-            } ?: mgr.javaClass.methods.firstOrNull { it.name == "setPkg2AccWhiteList" }
-            if (method == null) return false
-            method.invoke(mgr, PACKAGE)
+            val byName = mgr.javaClass.methods
+                .filter { it.parameterTypes.size == 1 && it.parameterTypes[0] == String::class.java }
+                .associateBy { it.name }
+            val name = pickAccMethod(byName.keys) ?: return false
+            byName.getValue(name).invoke(mgr, PACKAGE)
+            Log.i(TAG, "accmodemanager.$name")
             true
         } catch (_: ClassNotFoundException) {
             false

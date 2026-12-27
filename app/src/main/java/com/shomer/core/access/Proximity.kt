@@ -4,11 +4,14 @@ package com.shomer.core.access
  * Near / away decisions from one phone's signal readings. Pure logic (time is passed in), so it is tested.
  *
  * - RSSI swings 10–20 dB at the door, so the decision uses the median of the last [WINDOW] readings.
- * - Arrival needs [ARRIVAL_DWELL] confirming medians; departure needs [DEPARTURE_DWELL] (leaving is
- *   slower on purpose: a brief dip must not lock the car).
+ * - Arrival needs [ARRIVAL_DWELL] confirming medians; departure needs [DEPARTURE_DWELL] of them over
+ *   [DEPARTURE_MS] with the newest reading weak too (leaving is slower on purpose: a dip must not lock the car).
+ * - After an arrival the visit is held for [HOLD_MS]: on 27.12 the car opened at -14 and locked itself 7 s later
+ *   at -26 with the owner standing next to it.
  * - Hysteresis: between [away] and [near] the zone stays where it was.
- * - A disconnect counts as departure only after [DISCONNECT_SAMPLES] silent readings spanning [LOST_MS]
- *   (a Bluetooth blip is not a walk-away).
+ * - A disconnect counts as departure after [LOST_MS] when the signal was already fading, and only after
+ *   [LOST_STRONG_MS] when it was strong: someone walking off fades first, a strong link that just vanishes is
+ *   the car or the phone hanging up (27.12: three false locks at -1 and -2 dBm).
  * - Arrival (unlock) needs a confirmed Away before it: the first connection after start never unlocks.
  * - [carryNear] keeps a NEAR visit for [CARRY_MS] after the car switches off, so walking away at once
  *   still produces a departure (without this the zone would start UNKNOWN and miss the leave).
@@ -28,11 +31,20 @@ class Proximity(var near: Int = -12, var away: Int = -24) {
     private var nearHits = 0
     private var awayHits = 0
     private var carryUntil = -1L
+    private var awaySince = -1L
+    private var lostSince = -1L
+    private var lostStrong = false
+    private var lastHeard: Int? = null
+    private var holdUntil = -1L
 
     fun reset() {
         samples.clear(); zone = Zone.UNKNOWN; median = null; raw = null
         nearHits = 0; awayHits = 0; carryUntil = -1L
+        awaySince = -1L; lostSince = -1L; lostStrong = false; lastHeard = null; holdUntil = -1L
     }
+
+    /** The car's own Bluetooth radio is off or just came back: silence says nothing about where the phone is. */
+    fun radioDown() { lostSince = -1L }
 
     /** Keep NEAR for up to [CARRY_MS] from [t]. No-op unless we already believe the phone is here. */
     fun carryNear(t: Long) {
@@ -50,34 +62,44 @@ class Proximity(var near: Int = -12, var away: Int = -24) {
         samples.addLast(S(t, rssi))
         while (samples.size > WINDOW) samples.removeFirst()
 
+        if (rssi != null) lostSince = -1L
+        else if (lostSince < 0) {
+            lostSince = t
+            // Judged by the last readings before the silence (kept when the radio drops twice in a row).
+            val m = median; val last = lastHeard
+            if (m != null && last != null) lostStrong = minOf(m, last) > (near + away) / 2
+        }
+
+        if (rssi != null) lastHeard = rssi
+
         val vals = samples.mapNotNull { it.rssi }.sorted()
         median = vals.takeIf { it.isNotEmpty() }?.let { it[it.size / 2] }
 
-        val lost = samples.takeLastWhile { it.rssi == null }
-        val disconnected = lost.size >= DISCONNECT_SAMPLES && lost.last().t - lost.first().t >= LOST_MS
+        val disconnected = lostSince >= 0 && t - lostSince >= if (lostStrong) LOST_STRONG_MS else LOST_MS
 
         val m = median
         when {
-            disconnected -> { awayHits++; nearHits = 0 }
+            rssi == null -> {} // silent, but not for long enough: neither for nor against
             m != null && m >= near -> { nearHits++; awayHits = 0 }
-            m != null && m <= away -> { awayHits++; nearHits = 0 }
+            m != null && m <= away -> { if (awayHits++ == 0) awaySince = t; nearHits = 0 }
             else -> { nearHits = 0; awayHits = 0 } // hysteresis band: hold the current zone
         }
 
         val seen = when {
             disconnected -> Zone.AWAY
             nearHits >= ARRIVAL_DWELL -> Zone.NEAR
-            awayHits >= DEPARTURE_DWELL -> Zone.AWAY
+            awayHits >= DEPARTURE_DWELL && t - awaySince >= DEPARTURE_MS && rssi != null && rssi <= away -> Zone.AWAY
             carrying(t) -> Zone.NEAR
             else -> null
         } ?: return Event.NONE
 
         if (seen == Zone.NEAR) carryUntil = -1L
         if (seen == zone) return Event.NONE
+        if (seen == Zone.AWAY && t < holdUntil) return Event.NONE
         val before = zone
         zone = seen
         return when {
-            seen == Zone.NEAR && before == Zone.AWAY -> Event.ARRIVAL
+            seen == Zone.NEAR && before == Zone.AWAY -> { holdUntil = t + HOLD_MS; Event.ARRIVAL }
             seen == Zone.AWAY && before == Zone.NEAR -> Event.DEPARTURE
             else -> Event.NONE
         }
@@ -87,8 +109,10 @@ class Proximity(var near: Int = -12, var away: Int = -24) {
         const val WINDOW = 5
         const val ARRIVAL_DWELL = 2
         const val DEPARTURE_DWELL = 3
-        const val DISCONNECT_SAMPLES = 2
-        const val LOST_MS = 2_000L
+        const val DEPARTURE_MS = 4_000L
+        const val LOST_MS = 4_000L
+        const val LOST_STRONG_MS = 30_000L
+        const val HOLD_MS = 30_000L
         const val CARRY_MS = 60_000L
     }
 }
@@ -117,6 +141,8 @@ class PhoneFleet {
     }
 
     fun reset() { phones.values.forEach { it.reset() }; zone = Proximity.Zone.UNKNOWN; median = null; raw = null }
+
+    fun radioDown(address: String) { phones[address.uppercase()]?.radioDown() }
 
     fun carryNear(t: Long) { phones.values.forEach { it.carryNear(t) }; refresh() }
 

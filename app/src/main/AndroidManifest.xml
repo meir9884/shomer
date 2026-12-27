@@ -47,7 +47,7 @@
             android:exported="false"
             android:launchMode="singleTask"
             android:screenOrientation="landscape"
-            android:configChanges="orientation|screenSize|keyboardHidden" />
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
 
         <!-- The app opens on the dashboard. The old name stays, so icons and shortcuts in the car keep working. -->
         <activity-alias
@@ -64,7 +64,7 @@
             android:name="com.shomer.app.BootReceiver"
             android:exported="true"
             android:directBootAware="true">
-            <intent-filter>
+            <intent-filter android:priority="1000">
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
@@ -73,11 +73,24 @@
                 <action android:name="android.intent.action.USER_PRESENT" />
                 <action android:name="com.byd.action.ACC_ON" />
                 <action android:name="com.byd.action.IGN_ON" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_MOUNTED" />
+                <data android:scheme="file" />
             </intent-filter>
         </receiver>
         <receiver
             android:name="com.shomer.app.RecoverReceiver"
             android:exported="false"
+            android:directBootAware="true" />
+        <!-- Survives a restart of the head unit (alarms do not). -->
+        <service
+            android:name="com.shomer.app.ReviveJob"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="true"
             android:directBootAware="true" />
         <!-- The core's way into the app; accepts only the shell user and our own app, with the core's token. -->
         <provider
