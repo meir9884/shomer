@@ -3,7 +3,7 @@ package com.shomer.core.health
 /**
  * How the head unit is doing, and what Shomer should do about it.
  * NORMAL: everything on. STRAINED: heavy modules lower their load (fewer fps, no AI).
- * CRITICAL: heavy modules pause until it passes. The car always comes first.
+ * CRITICAL: as little as possible, and heavy modules pause if it does not pass. The car always comes first.
  */
 enum class Level { NORMAL, STRAINED, CRITICAL, UNKNOWN }
 

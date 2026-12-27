@@ -449,9 +449,10 @@ async function loadLib() {
   if (lib) drawLib(); // what is known shows at once, then it is refreshed
   let next = null;
   try { const r = await fetch('/api/library'); next = r.ok ? await r.json() : null; } catch (e) {}
-  lib = next;
+  if (next || !lib) lib = next; // one failed answer does not empty the list
   if (!$('tab-lib').hidden) drawLib();
 }
+setInterval(() => { if (lib && !document.hidden && !$('tab-lib').hidden && $('player').hidden) loadLib(); }, 120000); // a clip is two minutes
 if (window.inCar) setTimeout(() => { if (!lib) loadLib(); }, 4000); // the list is ready before it is asked for
 document.querySelectorAll('#libKind button').forEach(b => b.addEventListener('click', () => {
   kind = b.dataset.k;
@@ -478,6 +479,38 @@ function paintStore(el, storage) {
   el.className = 'badge store' + (storage === 'sd' ? ' sd' : ' in');
   el.textContent = storage === 'sd' ? 'כרטיס SD' : 'אחסון פנימי';
 }
+// Small pictures: only for rows on the screen, one after the other, so the car is not asked for many at once.
+const picQueue = []; let picBusy = false;
+const picSeen = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(es => es.forEach(e => {
+  const i = e.target;
+  i.near = e.isIntersecting;
+  if (i.near && !i.src && picQueue.indexOf(i) < 0) { picQueue.push(i); nextPic(); }
+}), {rootMargin: '200px'});
+function nextPic() {
+  if (picBusy) return;
+  let i = null;
+  while (picQueue.length && !(i = picQueue.shift()).near) i = null; // scrolled past: skip
+  if (!i) return;
+  picBusy = true;
+  const done = ok => {
+    i.onload = i.onerror = null; picBusy = false;
+    if (ok) { i.classList.add('ok'); picSeen.unobserve(i); }
+    else {
+      i.removeAttribute('src'); i.tries = (i.tries || 0) + 1;
+      if (i.tries < 4) setTimeout(() => { if (i.near && i.isConnected) { picQueue.push(i); nextPic(); } }, 4000 * i.tries);
+    }
+    nextPic();
+  };
+  i.onload = () => done(true); i.onerror = () => done(false);
+  i.src = i.dataset.src;
+}
+function picOf(c) {
+  const i = document.createElement('img');
+  i.className = 'thumb'; i.alt = '';
+  i.dataset.src = (c.photo ? '/api/photo?f=' : '/api/thumb?f=') + encodeURIComponent(c.id) + '&s=' + encodeURIComponent(c.storage || '');
+  if (picSeen) picSeen.observe(i);
+  return i;
+}
 function clipLi(c) {
   const li = document.createElement('li');
   const a = document.createElement('span');
@@ -487,7 +520,8 @@ function clipLi(c) {
   a.append(storeBadge(c.storage));
   const d = document.createElement('span'); d.className = 'v';
   d.textContent = DATE.format(new Date(c.t)) + (c.dur ? ' · ' + c.dur + ' שנ׳' : '') + ' · ' + fmtSize(c.size);
-  li.append(a, d); li.addEventListener('click', () => c.photo ? openPhoto(c) : openPlayer(c)); return li;
+  const w = document.createElement('div'); w.className = 'what'; w.append(a, d);
+  li.append(picOf(c), w); li.addEventListener('click', () => c.photo ? openPhoto(c) : openPlayer(c)); return li;
 }
 let drawn = '', drawnKind = '', waiting = [];
 /** The first rows now, the rest as the list is scrolled. */

@@ -10,7 +10,7 @@ import java.io.File
 
 /**
  * Measures the head unit and Shomer itself, and publishes a [Level] the heavy modules obey.
- * Samples every 15 s while the car is on and every 2 minutes while it is off: a few file reads,
+ * Samples every 15 s while the car is on (5 s at a critical load, to notice at once that it passed) and every 2 minutes while it is off: a few file reads,
  * no shell commands. Its own numbers are also what we compare against the plan's budget.
  */
 class HealthModule : Module {
@@ -61,7 +61,8 @@ class HealthModule : Module {
                 Log.w("Health", "sample failed", t)
             }
             val on = core?.vehicle?.value?.power?.on == true
-            handler?.postDelayed(this, if (on) 15_000 else 120_000)
+            val busy = core?.health?.value?.level == Level.CRITICAL
+            handler?.postDelayed(this, if (busy) 5_000 else if (on) 15_000 else 120_000)
         }
     }
 

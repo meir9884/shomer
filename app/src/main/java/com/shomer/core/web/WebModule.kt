@@ -657,6 +657,18 @@ class WebModule : Module {
                 Response(200, "image/jpeg", f.readBytes(), mapOf("Cache-Control" to "no-store"))
             }
 
+            r.path == "/api/thumb" -> {
+                val id = r.query["f"] ?: ""
+                if (!Library.ID.matches(id)) return Response.error(404, "לא נמצא")
+                val thumbs = Thumbs(java.io.File(core.paths.root, "thumbs"))
+                val jpg = thumbs.cached(id) ?: run {
+                    val f = libraryOf(core)?.file(id, storage = r.query["s"]) ?: return Response.error(404, "לא נמצא")
+                    if (sdHeldWhileParked(core, f)) return Response.error(409, "כרטיס ה-SD לא זמין בחניה")
+                    if (core.health.value.level == com.shomer.core.health.Level.CRITICAL) null else thumbs.make(id, f)
+                } ?: return Response.error(503, "אין תמונה עכשיו")
+                Response(200, "image/jpeg", jpg, mapOf("Cache-Control" to "private, max-age=604800"))
+            }
+
             r.path == "/api/video" || r.path == "/api/videodata" -> {
                 val lib = libraryOf(core) ?: return Response.error(409, "אין גישה להקלטות עכשיו")
                 val id = r.query["f"] ?: ""
@@ -875,7 +887,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.34.0"
+        const val VERSION = "0.35.0"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

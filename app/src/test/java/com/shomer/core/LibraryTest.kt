@@ -18,6 +18,11 @@ class LibraryTest {
         assertFalse(Library.ID.matches("saved/a.jsonl"))
     }
 
+    @Test fun thumbKeepsItsNameWhenTheClipMoves() {
+        assertEquals("2026-12-28_001302.jpg", com.shomer.core.web.Thumbs.key("rec/2026-12-28/001302.mp4"))
+        assertEquals("2026-12-28_001302.jpg", com.shomer.core.web.Thumbs.key("saved/2026-12-28_001302.mp4"))
+    }
+
     @Test fun rangesAreCappedAndParsed() {
         val size = 10L * 1024 * 1024
         assertEquals(Triple(0L, size, false), Ranges.parse(null, size))

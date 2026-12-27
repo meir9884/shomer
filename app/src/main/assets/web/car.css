@@ -110,9 +110,12 @@
 .car .pb-main b{font-size:17px}.car .pb-main span{font-size:15px}
 
 
-/* clips and trips in two columns */
+/* trips in two columns; recordings in one: side by side, two neighbours looked like the same clip twice */
 .car .clips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px}
 .car .clips .day,.car .clips .muted:only-child{grid-column:1/-1}
+.car #clips{display:block}
+.car #clips li{padding:10px 4px;font-size:20px}
+.car #clips .thumb{width:144px;height:108px;margin-left:20px}
 .car .list li{font-size:17px;padding:16px 4px}
 .car .list .v{font-size:15px}
 .car .badge{font-size:13px}

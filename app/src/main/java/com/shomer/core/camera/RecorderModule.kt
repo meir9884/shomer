@@ -44,7 +44,7 @@ import java.util.concurrent.Executors
  *   The service serves both clients at once, so recording simply continues through R.
  * - The reverse view is drawn from frames we already have (no second camera client), its window stays
  *   invisible until a frame arrives, and the app hides it by itself if frames stop.
- * - When the head unit is under strain the frame rate drops to 10; when critical, recording pauses.
+ * - When the head unit is under strain the frame rate drops to 10; when critical to 5, and it pauses only if that does not help (StrainGate).
  * Camera and GPU work runs on this module's thread; encoder output, audio and app calls on others.
  */
 class RecorderModule : Module, RecorderControl {
@@ -203,8 +203,12 @@ class RecorderModule : Module, RecorderControl {
 
     // ---------- decisions ----------
 
+    private val strain = StrainGate()
+
     private fun wanted(v: VehicleState, health: Health): Boolean =
-        health.level != Level.CRITICAL && (v.power.on || sentryWanted(v))
+        // While stopped, wait for the load to pass; while recording, ride out a short peak.
+        !(if (session == null) health.level == Level.CRITICAL else strain.mustStop(health, SystemClock.elapsedRealtime())) &&
+            (v.power.on || sentryWanted(v))
 
     // ---------- Sentry (parked) ----------
 
@@ -771,7 +775,7 @@ class RecorderModule : Module, RecorderControl {
             } else if (motionReader != null) stopMotion(s)
             if (snapNeeded) { snapNeeded = false; snapProbe?.let { probes += it } }
             s.renderer.panelView = panelView
-            s.renderer.panelFull = core.health.value.level != Level.STRAINED
+            s.renderer.panelFull = core.health.value.level.let { it != Level.STRAINED && it != Level.CRITICAL }
             val overlayOk = s.renderer.frame(s.texture, draw, now, probes)
             val shown = viewShown
             if (!overlayOk && shown != null) {
@@ -886,7 +890,7 @@ class RecorderModule : Module, RecorderControl {
     private fun currentFps(): Int {
         val v = core.vehicle.value
         if (parked(v) && !inEvent()) return 2
-        return if (core.health.value.level == Level.STRAINED) minOf(config.fps, 10) else config.fps
+        return StrainGate.fps(core.health.value.level, config.fps)
     }
 
     // ---------- Sentry control (any thread) ----------
