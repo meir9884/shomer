@@ -36,6 +36,7 @@
     play() { n.play(); return Promise.resolve(); },
     pause() { n.pause(); },
     show(cam, straight) { n.view(cam === 'all' ? -1 : +cam, !!straight); },
+    set playbackRate(x) { if (n.speed) n.speed(x); },
     sound(yes) { n.sound(!!yes); },
     get paused() { return !s.playing; },
     get readyState() { return s.frames > 0 ? 4 : 0; },

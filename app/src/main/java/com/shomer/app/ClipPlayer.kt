@@ -49,6 +49,7 @@ class ClipPlayer(root: FrameLayout, private val base: String, private val onOpen
     private var cam = -1
     private var flat = false
     private var loud = false
+    private var rate = 1f
 
     @Volatile private var playing = false
     @Volatile private var pos = 0
@@ -83,13 +84,17 @@ class ClipPlayer(root: FrameLayout, private val base: String, private val onOpen
     fun view(camera: Int, straight: Boolean) { h.post { cam = camera; flat = straight; draw(fresh = false) } }
 
     @JavascriptInterface
-    fun play() { h.post { if (prepared) { player?.start(); playing = true } } }
+    fun play() { h.post { if (prepared) { player?.start(); playing = true; pace() } } }
 
     @JavascriptInterface
     fun pause() { h.post { if (prepared && playing) player?.pause(); playing = false } }
 
     @JavascriptInterface
     fun seek(ms: Int) { h.post { seekTo(ms) } }
+
+    /** 1 = as filmed. Stays for the next clips too. */
+    @JavascriptInterface
+    fun speed(x: Float) { h.post { rate = x.coerceIn(0.25f, 4f); if (playing) pace() } }
 
     @JavascriptInterface
     fun sound(on: Boolean) { h.post { loud = on; volume() } }
@@ -120,7 +125,7 @@ class ClipPlayer(root: FrameLayout, private val base: String, private val onOpen
             if (player !== it) return@setOnPreparedListener
             prepared = true; dur = it.duration
             volume()
-            it.start(); playing = true
+            it.start(); playing = true; pace()
         }
         p.setOnSeekCompleteListener {
             if (player !== it) return@setOnSeekCompleteListener
@@ -141,6 +146,13 @@ class ClipPlayer(root: FrameLayout, private val base: String, private val onOpen
         if (seeking) { nextSeek = t; return }
         seeking = true
         player?.seekTo(t.toLong(), MediaPlayer.SEEK_CLOSEST)
+    }
+
+    /** Only while playing: Android starts a paused player when its speed is set. */
+    private fun pace() {
+        val p = player ?: return
+        try { if (p.playbackParams.speed != rate) p.playbackParams = p.playbackParams.setSpeed(rate) }
+        catch (t: Throwable) { Log.w(TAG, "speed $rate: $t") }
     }
 
     private fun volume() { if (loud) player?.setVolume(1f, 1f) else player?.setVolume(0f, 0f) }

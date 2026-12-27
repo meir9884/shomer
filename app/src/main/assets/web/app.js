@@ -612,6 +612,8 @@ function draw() {
 function clipQuery(c) {
   return 'f=' + encodeURIComponent(c.id) + (c.storage ? '&s=' + encodeURIComponent(c.storage) : '');
 }
+const SPEEDS = [1, 1.5, 2, 0.5]; // each press takes the next
+let speed = 1;
 function openPlayer(c) {
   cur = c; if (!gl && !v.native) initGl();
   $('pTitle').textContent = fmtTime(c.t) + ' · ' + fmtSize(c.size);
@@ -621,6 +623,7 @@ function openPlayer(c) {
   $('player').hidden = false; // the app's player takes its place on screen from the canvas
   $('player').classList.remove('photo');
   v.src = '/api/video?' + clipQuery(c);
+  v.defaultPlaybackRate = v.playbackRate = speed;
   if (v.native) v.show(cam, $('pStraight').checked);
   $('pDl').href = v.src + '&dl=1';
   $('pKeep').hidden = c.id.startsWith('saved/');
@@ -656,6 +659,10 @@ const go = step => { const c = beside(cur, step); if (c) openPlayer(c); };
 const skip = s => { if (v.duration) v.currentTime = Math.max(0, Math.min(v.duration - 0.3, v.currentTime + s)); };
 $('pPrev').addEventListener('click', () => go(-1));
 $('pNext').addEventListener('click', () => go(1));
+$('pSpeed').addEventListener('click', () => {
+  speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+  v.defaultPlaybackRate = v.playbackRate = speed; $('pSpeed').textContent = speed + '×';
+});
 $('pBack').addEventListener('click', () => skip(-10));
 $('pFwd').addEventListener('click', () => skip(10));
 v.addEventListener('ended', () => { if (!$('player').hidden) go(1); }); // runs on, like one long film
