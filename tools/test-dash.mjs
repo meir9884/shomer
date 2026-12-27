@@ -108,11 +108,11 @@ test("who opened or locked the car is told apart: app, Telegram, Bluetooth", () 
   assert.equal(doorText(null, true), "");
 });
 
-test("light look: theme is chosen before the page draws and pictures stay dark", () => {
+test("light look: theme is chosen before the page draws and covers cameras and player too", () => {
   const css = readFileSync(new URL("../app/src/main/assets/web/app.css", import.meta.url), "utf8");
   assert.ok(html.indexOf('src="/theme.js"') < html.indexOf("<body>"));
   assert.match(sw, /"\/theme\.js"/);
-  assert.match(css, /:root,\.player,\.cl\{--tint:255,255,255/);
-  assert.match(css, /\.light\{--tint:17,24,39/);
+  assert.match(css, /:root\{--pic/);
+  assert.match(css, /\.light\{--pic/);
   for (const m of css.matchAll(/var\((--[a-z0-9-]+)\)/g)) assert.ok(css.includes(m[1] + ":"), "undefined " + m[1]);
 });

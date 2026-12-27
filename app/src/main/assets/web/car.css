@@ -135,7 +135,7 @@
 
 /* ---------- cameras ---------- The picture is 4:3 at full height; what is left holds the controls. */
 .car .cl{position:fixed;top:0;bottom:0;left:0;right:116px;display:flex}
-.car .cl-stage{position:relative;flex:none;width:calc(100vh*4/3);height:100vh;overflow:hidden;background:#05070b;touch-action:none;direction:ltr}
+.car .cl-stage{position:relative;flex:none;width:calc(100vh*4/3);height:100vh;overflow:hidden;background:var(--pic);touch-action:none;direction:ltr}
 .car .cl.wide .cl-stage{width:100%}
 .car .cl.wide .cl-side{display:none}
 .car .cl-clip{position:absolute;top:0;right:0;bottom:0;left:0;overflow:hidden}
@@ -150,7 +150,7 @@
 .car .cl-map{display:block;height:292px;margin:0 auto;max-width:100%}
 .car .cone{cursor:pointer}
 .car .cone path{fill:rgba(var(--tint),.06);stroke:rgba(var(--tint),.12);stroke-width:1}
-.car .cone text{fill:#cbd5e1;font-size:17px;font-weight:500;text-anchor:middle}
+.car .cone text{fill:var(--ink);font-size:17px;font-weight:500;text-anchor:middle}
 .car .cone:active path{fill:rgba(var(--tint),.16)}
 .car .cone.on path{fill:var(--accent);stroke:var(--accent)}
 .car .cone.on text{fill:var(--on-accent);font-weight:700}
@@ -166,15 +166,15 @@
 .car .cl svg:not(.cl-map){width:24px;height:24px;flex:none;margin-left:9px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .car .cl-all.on,.car .cl-tool.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
 .car .cl-tool:disabled{opacity:.35}
-.car .cl-names span{position:absolute;margin:12px;padding:5px 14px;border-radius:99px;background:rgba(5,7,11,.7);font-size:15px;pointer-events:none}
+.car .cl-names span{position:absolute;margin:12px;padding:5px 14px;border-radius:99px;background:var(--float);font-size:15px;pointer-events:none}
 .car .cl.single .cl-names{display:none}
 .car .cl-wait{position:absolute;top:45%;left:0;right:0;margin:0;text-align:center;font-size:18px;color:var(--muted);direction:rtl;pointer-events:none}
 .car .cl-back,.car .cl-zoom,.car .cl-bar{display:none;position:absolute}
-.car .cl.single .cl-back{display:flex;align-items:center;top:16px;right:16px;height:58px;padding:0 20px 0 24px;border:1px solid rgba(var(--tint),.16);border-radius:99px;background:rgba(5,7,11,.78);color:var(--ink);font:inherit;font-size:17px;font-weight:600;direction:rtl}
-.car .cl.single .cl-zoom{display:block;left:16px;bottom:16px;width:60px;border-radius:30px;background:rgba(5,7,11,.78);border:1px solid rgba(var(--tint),.16);text-align:center}
+.car .cl.single .cl-back{display:flex;align-items:center;top:16px;right:16px;height:58px;padding:0 20px 0 24px;border:1px solid rgba(var(--tint),.16);border-radius:99px;background:var(--float);color:var(--ink);font:inherit;font-size:17px;font-weight:600;direction:rtl}
+.car .cl.single .cl-zoom{display:block;left:16px;bottom:16px;width:60px;border-radius:30px;background:var(--float);border:1px solid rgba(var(--tint),.16);text-align:center}
 .car .cl-zoom button{display:block;width:58px;height:58px;border:0;background:none;color:var(--ink);font-size:28px;line-height:1}
 .car .cl-zoom b{display:block;font-size:14px;color:var(--muted)}
-.car .cl.wide .cl-bar{display:flex;bottom:16px;left:50%;transform:translateX(-50%);padding:5px;border-radius:99px;background:rgba(5,7,11,.78);border:1px solid rgba(var(--tint),.16)}
+.car .cl.wide .cl-bar{display:flex;bottom:16px;left:50%;transform:translateX(-50%);padding:5px;border-radius:99px;background:var(--float);border:1px solid rgba(var(--tint),.16)}
 .car .cl-bar button{height:54px;padding:0 26px;border:0;border-radius:99px;background:none;color:var(--ink);font:inherit;font-size:17px}
 .car .cl-bar button.on{background:var(--accent);color:var(--on-accent);font-weight:600}
 /* the video is behind the page: everything over it must be clear */

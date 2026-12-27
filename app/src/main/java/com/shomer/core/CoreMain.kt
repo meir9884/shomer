@@ -114,10 +114,10 @@ object CoreMain {
         core.host.startAll(safeMode)
         bootWake.release() // from here ParkedModule decides, including the battery limits
         if (lateMin > 0) {
-            Log.w(TAG, "head unit restarted and Shomer came up only $lateMin min later: autostart is probably blocked by BYD")
+            Log.w(TAG, "head unit restarted and Shomer came up only $lateMin min later")
             Thread({
                 Thread.sleep(90_000) // Telegram needs a moment to connect
-                try { core.notifier?.send("⚠️ מחשב הרכב הופעל מחדש, ו-Shomer עלה רק אחרי $lateMin דק׳. כנראה BYD חוסם הפעלה אוטומטית. ברכב: הגדרות ← מערכת ואבחון ← הפעלה אוטומטית.") } catch (_: Throwable) {}
+                try { core.notifier?.send("⚠️ מחשב הרכב הופעל מחדש, ו-Shomer עלה רק אחרי $lateMin דק׳." + if (core.boot.read().confirmed == WebModule.VERSION) "" else " המתג של BYD עוד לא כובה. ברכב: הגדרות ← מערכת ואבחון ← הפעלה אוטומטית.") } catch (_: Throwable) {}
             }, "late-boot").apply { isDaemon = true; start() }
         }
         try { LocationGrant.apply(force = true) } catch (t: Throwable) { Log.w(TAG, "location grant: ${t.message}") }

@@ -99,11 +99,11 @@ input.txt{font-size:16px;letter-spacing:0;text-align:left;direction:ltr;height:4
 .badge.store.in{background:rgba(245,185,66,.16);color:var(--warn-ink)}
 .snapbox{margin-top:4px}
 .snapbox .badge{margin:0 0 6px;display:inline-block}
-.player{position:fixed;top:0;right:0;bottom:0;left:0;background:#05070b;z-index:8;display:flex;flex-direction:column}
+.player{position:fixed;top:0;right:0;bottom:0;left:0;background:var(--bg);z-index:8;display:flex;flex-direction:column}
 .pbar{display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 12px 8px}
-.ptitle{color:#fff;font-size:14px}
+.ptitle{color:var(--ink);font-size:14px}
 #pCanvas{flex:1;width:100%;min-height:0;object-fit:contain}
-#pPhoto{flex:1;width:100%;min-height:0;object-fit:contain;background:#05070b}
+#pPhoto{flex:1;width:100%;min-height:0;object-fit:contain;background:var(--pic)}
 #pVideo{display:none}
 .pctl{margin:0 10px calc(10px + env(safe-area-inset-bottom));border-radius:16px;padding:12px}
 .prow{display:flex;align-items:center;gap:10px;margin:8px 0}
@@ -133,7 +133,7 @@ details.adv summary{cursor:pointer;font-size:14px;font-weight:500;color:var(--ac
 .fresh{display:inline-block;border-radius:999px;padding:2px 8px;font-size:12px;background:rgba(61,214,140,.12);color:var(--ok)}
 .fresh.stale{background:rgba(245,185,66,.12);color:var(--warn)}
 .loc-btns{margin-top:8px}
-.logs{direction:ltr;text-align:left;font-size:11px;line-height:1.4;max-height:360px;overflow:auto;background:#05070b;color:#d1d5db;border-radius:10px;padding:10px;white-space:pre-wrap;word-break:break-all;margin:8px 0 0}
+.logs{direction:ltr;text-align:left;font-size:11px;line-height:1.4;max-height:360px;overflow:auto;background:var(--field);color:var(--ink);border-radius:10px;padding:10px;white-space:pre-wrap;word-break:break-all;margin:8px 0 0}
 #logsBox{padding:12px 16px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0 4px}
 .grid2 .btn{height:44px}
@@ -175,7 +175,7 @@ input.tm{width:104px;height:38px;margin:0;text-align:center;direction:ltr}
 #rUrlBox{display:flex;align-items:center;gap:8px;justify-content:space-between}
 #rUrlBox .btn{flex:none;height:40px}
 .live-stage{position:relative;margin-top:10px}
-.live{width:100%;aspect-ratio:4/3;border-radius:12px;border:1px solid var(--line);background:#05070b;display:block}
+.live{width:100%;aspect-ratio:4/3;border-radius:12px;border:1px solid var(--line);background:var(--pic);display:block}
 #liveVideo.live-direct{position:relative;z-index:1}
 #liveVideo.live-decode{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;opacity:.02;pointer-events:none;z-index:0}
 #liveImg{margin:0}
@@ -262,15 +262,15 @@ h3.sub{margin:16px 0 8px}
 /* ================= 0.27 · focused layout =================
    One calm column on phones; on wide screens the home hero splits in two and
    settings become a menu + detail pane, so no column is ever left half empty. */
-/* Dark is the base. Pictures and video stay dark in both looks: .player and .cl take the same values back. */
-:root,.player,.cl{--tint:255,255,255;--veil:0,0,0;--bg:#000000;--card:#0e1116;--card2:#151922;--line:rgba(255,255,255,.065);--line2:rgba(255,255,255,.11);
+/* Dark is the base; .light replaces the values, on every page. --pic is behind a picture, --float is a button on top of one. */
+:root{--pic:#05070b;--float:rgba(5,7,11,.78);--tint:255,255,255;--veil:0,0,0;--bg:#000000;--card:#0e1116;--card2:#151922;--line:rgba(255,255,255,.065);--line2:rgba(255,255,255,.11);
 --ink:#f4f6f9;--muted:#8a93a2;--faint:#596170;--accent:#6cb6ff;--accent-soft:rgba(108,182,255,.13);--on-accent:#04101e;--on-soft:#d8ecff;
 --ok:#34d399;--warn:#fbbf24;--danger:#f87171;--ok-ink:#b8f0d0;--warn-ink:#ffd789;--danger-ink:#ffb4b4;
 --raise:#151c28;--field:#101722;--pop:#1a2333;--sheet:#121826;--sel:#2a3242;--off:#2a303b;--rail:#0a0d12;--dock:rgba(16,21,30,.78);
 --primary:linear-gradient(180deg,#7cc0ff,#3d8bfd);--page:radial-gradient(90% 40% at 50% -8%,#10213a 0%,rgba(0,0,0,0) 62%),#000;
 --hero:radial-gradient(70% 55% at 50% 42%,rgba(61,139,253,.14),transparent 70%),linear-gradient(180deg,#0d121a,#06080b);
 --hero-shadow:0 1px 0 rgba(255,255,255,.05) inset,0 30px 60px -30px rgba(0,0,0,.9)}
-.light{--tint:17,24,39;--veil:242,244,248;--bg:#f2f4f8;--card:#ffffff;--card2:#f6f8fb;--line:rgba(17,24,39,.08);--line2:rgba(17,24,39,.14);
+.light{--pic:#dde3ec;--float:rgba(255,255,255,.9);--tint:17,24,39;--veil:242,244,248;--bg:#f2f4f8;--card:#ffffff;--card2:#f6f8fb;--line:rgba(17,24,39,.08);--line2:rgba(17,24,39,.14);
 --ink:#111827;--muted:#566072;--faint:#8b94a3;--accent:#0b6bcb;--accent-soft:#e6f0fc;--on-accent:#ffffff;--on-soft:#0a559f;
 --ok:#15803d;--warn:#b45309;--danger:#c81e1e;--ok-ink:#166534;--warn-ink:#8a4b00;--danger-ink:#b91c1c;
 --surface:#ffffff;--shadow:0 1px 2px rgba(17,24,39,.05),0 8px 24px -12px rgba(17,24,39,.18);

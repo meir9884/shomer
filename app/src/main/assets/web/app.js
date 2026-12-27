@@ -1950,8 +1950,8 @@ function paintVr(v) {
 function paintBoot(b) {
   if (!b) return;
   document.getElementById('bootNow').textContent = b.lateMin > 0
-    ? 'בהפעלה האחרונה של מחשב הרכב Shomer עלה רק אחרי ' + b.lateMin + ' דק׳. כנראה הוא חסום.'
-    : b.checkAutostart ? 'עוד לא נבדק מאז העדכון האחרון' : 'המסך של BYD נפתח מאז העדכון האחרון';
+    ? 'בהפעלה האחרונה של מחשב הרכב Shomer עלה רק אחרי ' + b.lateMin + ' דק׳.' + (b.checkAutostart ? ' המתג של BYD עוד לא כובה.' : ' המתג של BYD כבוי, אז זו לא הסיבה.')
+    : b.checkAutostart ? 'המתג של BYD עוד לא כובה מאז העדכון האחרון' : 'תקין. המתג של BYD כבוי';
   document.getElementById('bootBanner').hidden = !(/ ShomerCar/.test(navigator.userAgent) && b.checkAutostart);
 }
 {
