@@ -64,6 +64,12 @@ class BridgeProvider : ContentProvider() {
                 val fold = extras?.getBoolean("fold") ?: return null
                 Bundle().apply { putInt("code", MirrorFold.set(ctx, fold)) }
             }
+            // Tells Android's media list about finished, moved and deleted recordings (see core/camera/Gallery).
+            "scan" -> {
+                val paths = extras?.getStringArray("paths") ?: return null
+                android.media.MediaScannerConnection.scanFile(ctx.applicationContext, paths, null, null)
+                Bundle()
+            }
             "phoneConnect" -> {
                 val a = extras?.getString("address") ?: return null
                 Bundle().apply { putBoolean("ok", PhoneAudio.connect(ctx, a)) }

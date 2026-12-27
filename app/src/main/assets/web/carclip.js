@@ -14,6 +14,7 @@
     try { s = JSON.parse(n.state()); } catch (e) { return; }
     document.documentElement.classList.toggle('clipcam', s.frames > 0);
     if (!!s.playing !== !!was.playing) emit(s.playing ? 'play' : 'pause');
+    if (was.playing && !s.playing && s.dur > 0 && s.pos >= s.dur) emit('ended');
     if (s.error && s.error !== was.error) emit('error');
   };
   window.carVideo = {
@@ -40,6 +41,6 @@
     get readyState() { return s.frames > 0 ? 4 : 0; },
     get duration() { return (s.dur || 0) / 1000; },
     get currentTime() { return (s.pos || 0) / 1000; },
-    set currentTime(t) { n.seek(Math.round(t * 1000)); },
+    set currentTime(t) { s.pos = Math.round(t * 1000); n.seek(Math.round(t * 1000)); },
   };
 })();

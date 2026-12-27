@@ -61,6 +61,9 @@ interface RecorderControl {
     val storageRoots: List<java.io.File>
         get() = listOfNotNull(storageBase)
 
+    /** The file being recorded right now: it cannot be played until it is closed. */
+    val writing: java.io.File? get() = null
+
     /** Live view: copy already-encoded frames only while a phone is watching. Null to stop. */
     fun setLiveTap(tap: com.shomer.core.stream.BitstreamTap?)
 

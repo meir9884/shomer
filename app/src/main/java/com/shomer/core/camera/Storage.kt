@@ -112,6 +112,7 @@ class Storage {
             if (!f.delete()) return 0
             File(f.path.removeSuffix(".mp4") + ".jsonl").delete()
             f.parentFile?.let { d -> if (d != rec && d != events && d != saved && d.list()?.isEmpty() == true) d.delete() }
+            Gallery.changed(f)
             removed++
             return len
         }
@@ -172,14 +173,16 @@ class Storage {
         var n = 0
         try {
             events.mkdirs()
-            for (f in parkedEvents.listFiles()?.filter { it.isFile }.orEmpty().sortedBy { it.name }) {
+            for (f in parkedEvents.listFiles()?.filter { it.isFile && it.name != Gallery.NOMEDIA }.orEmpty().sortedBy { it.name }) {
                 if (!cardAllowed) break
                 if (f.length() == 0L) { f.delete(); continue } // written while storage was full
                 val part = File(events, f.name + ".part")
                 try {
                     if (!copyWhile(f, part) { cardAllowed }) break // the partial file is overwritten next time
-                    if (!part.renameTo(File(events, f.name))) throw java.io.IOException("rename failed")
+                    val dest = File(events, f.name)
+                    if (!part.renameTo(dest)) throw java.io.IOException("rename failed")
                     f.delete()
+                    if (f.name.endsWith(".mp4")) Gallery.changed(f, dest)
                     n++
                 } catch (t: Throwable) { part.delete(); Log.w(TAG, "migrate ${f.name}: ${t.message}"); break }
             }

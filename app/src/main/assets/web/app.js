@@ -425,7 +425,7 @@ boot();
 // ---------- tabs, library, live, player ----------
 {
 const $ = id => document.getElementById(id);
-let lib = null, kind = 'events', liveT = 0;
+let lib = null, kind = 'all', liveT = 0;
 
 function tab(name) {
   document.querySelectorAll('#tabs button, #dock button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === name)));
@@ -460,6 +460,7 @@ document.querySelectorAll('#libKind button').forEach(b => b.addEventListener('cl
 }));
 const fmtSize = n => n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n > 1e6 ? Math.round(n / 1e6) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
 // One formatter for all rows: building one per row is slow.
+const DATE = new Intl.DateTimeFormat('he-IL', {weekday: 'short', day: 'numeric', month: 'numeric'});
 const DAY_HOUR = new Intl.DateTimeFormat('he-IL', {day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'});
 const HOUR = new Intl.DateTimeFormat('he-IL', {hour: '2-digit', minute: '2-digit'});
 const fmtTime = t => DAY_HOUR.format(new Date(t));
@@ -485,7 +486,7 @@ function clipLi(c) {
   b.textContent = c.photo ? 'תמונה' : c.id.startsWith('events/') ? 'אירוע' : c.parked ? 'חניה' : 'נסיעה'; a.append(b);
   a.append(storeBadge(c.storage));
   const d = document.createElement('span'); d.className = 'v';
-  d.textContent = fmtTime(c.t) + (c.dur ? ' · ' + c.dur + ' שנ׳' : '') + ' · ' + fmtSize(c.size);
+  d.textContent = DATE.format(new Date(c.t)) + (c.dur ? ' · ' + c.dur + ' שנ׳' : '') + ' · ' + fmtSize(c.size);
   li.append(a, d); li.addEventListener('click', () => c.photo ? openPhoto(c) : openPlayer(c)); return li;
 }
 let drawn = '', drawnKind = '', waiting = [];
@@ -494,6 +495,24 @@ function more(n) { waiting.splice(0, n).forEach(f => $('clips').append(f())); }
 window.addEventListener('scroll', () => {
   if (waiting.length && !$('tab-lib').hidden && window.innerHeight + window.scrollY > document.documentElement.scrollHeight - 900) more(40);
 }, {passive: true});
+/** Every clip of the chosen list, newest first. */
+function listOf(l, k) {
+  const all = [].concat(l.events || [], l.saved || []);
+  (l.days || []).forEach(d => all.push(...(d.clips || [])));
+  (l.photos || []).forEach(c => all.push(Object.assign({photo: true}, c)));
+  if (k === 'park') return all.filter(c => c.parked && !String(c.id).startsWith('events/'));
+  if (k === 'drive') return all.filter(c => !c.parked && String(c.id).startsWith('rec/'));
+  if (k === 'all') return all.sort((a, b) => b.t - a.t);
+  return l[k] || [];
+}
+/** The clip filmed after (1) or before (-1) this one, in the list the user is looking at. */
+function beside(c, step) {
+  if (!lib || !c) return null;
+  const l = (kind === 'days' ? [].concat(...(lib.days || []).map(d => d.clips || [])) : listOf(lib, kind))
+    .filter(x => !x.photo).sort((a, b) => a.t - b.t);
+  const i = l.findIndex(x => x.id === c.id && x.storage === c.storage);
+  return i < 0 ? null : l[i + step] || null;
+}
 function drawLib() {
   const sign = lib && kind + JSON.stringify(kind === 'events' || kind === 'saved' ? lib[kind] : lib);
   if (sign && sign === drawn) return; // nothing new: keep the rows and the place in the list
@@ -502,11 +521,6 @@ function drawLib() {
   ul.textContent = '';
   if (!lib) { ul.innerHTML = '<li class="muted">אין גישה להקלטות עכשיו</li>'; return; }
   const put = c => waiting.push(() => clipLi(c));
-  const all = [];
-  (lib.events || []).forEach(c => all.push(c));
-  (lib.saved || []).forEach(c => all.push(c));
-  (lib.days || []).forEach(d => (d.clips || []).forEach(c => all.push(c)));
-  (lib.photos || []).forEach(c => all.push(Object.assign({photo: true}, c)));
   if (kind === 'days') {
     for (const d of lib.days) {
       waiting.push(() => {
@@ -516,10 +530,7 @@ function drawLib() {
       });
       d.clips.forEach(put);
     }
-  } else if (kind === 'all') all.sort((a, b) => b.t - a.t).forEach(put);
-  else if (kind === 'park') all.filter(c => c.parked && !String(c.id).startsWith('events/')).forEach(put);
-  else if (kind === 'drive') all.filter(c => !c.parked && String(c.id).startsWith('rec/')).forEach(put);
-  else (lib[kind] || []).forEach(put);
+  } else listOf(lib, kind).forEach(put);
   more(rows);
   if (!ul.children.length) ul.innerHTML = '<li class="muted">' + (kind === 'events' ? 'אין אירועים. כש-Sentry יזהה תנועה ליד הרכב, הקליפ יופיע כאן.' : 'אין כאן עדיין הקלטות') + '</li>';
 }
@@ -579,6 +590,7 @@ function openPlayer(c) {
   if (v.native) v.show(cam, $('pStraight').checked);
   $('pDl').href = v.src + '&dl=1';
   $('pKeep').hidden = c.id.startsWith('saved/');
+  $('pPrev').disabled = !beside(c, -1); $('pNext').disabled = !beside(c, 1);
   document.querySelector('.pctl').hidden = false;
   $('player').hidden = false; v.play().catch(() => {}); cancelAnimationFrame(raf); draw();
 }
@@ -606,6 +618,13 @@ function closePlayer() {
 $('pClose').addEventListener('click', closePlayer);
 $('pPlay').addEventListener('click', () => v.paused ? v.play() : v.pause());
 v.addEventListener('play', () => $('pPlay').textContent = '❚❚'); v.addEventListener('pause', () => $('pPlay').textContent = '▶');
+const go = step => { const c = beside(cur, step); if (c) openPlayer(c); };
+const skip = s => { if (v.duration) v.currentTime = Math.max(0, Math.min(v.duration - 0.3, v.currentTime + s)); };
+$('pPrev').addEventListener('click', () => go(-1));
+$('pNext').addEventListener('click', () => go(1));
+$('pBack').addEventListener('click', () => skip(-10));
+$('pFwd').addEventListener('click', () => skip(10));
+v.addEventListener('ended', () => { if (!$('player').hidden) go(1); }); // runs on, like one long film
 $('pSeek').addEventListener('input', e => { dragging = true; if (v.duration) v.currentTime = e.target.value / 1000 * v.duration; });
 $('pSeek').addEventListener('change', () => { setTimeout(() => { dragging = false; }, 300); });
 $('pStraight').addEventListener('change', () => { if (v.native) v.show(cam, $('pStraight').checked); });

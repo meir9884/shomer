@@ -857,7 +857,7 @@ class WebModule : Module {
     /** Internal parked files plus the card, so a clip waiting to migrate still appears. */
     private fun libraryOf(core: Core): Library? {
         val roots = core.recorder?.storageRoots?.takeIf { it.isNotEmpty() } ?: return null
-        return Library(roots)
+        return Library(roots, core.recorder?.writing)
     }
 
     /** Video downloads hold a RandomAccessFile; never keep that FD on the SD card while parked. */
@@ -875,7 +875,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.33.4"
+        const val VERSION = "0.34.0"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

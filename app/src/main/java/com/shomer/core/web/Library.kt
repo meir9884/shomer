@@ -14,7 +14,7 @@ import java.io.File
  * Parked files live on internal storage until they migrate, so the library may scan more than one root.
  * Each item carries `storage` (`"sd"` or `"internal"`) from the file path — no extra disk I/O.
  */
-class Library(private val bases: List<File>) {
+class Library(private val bases: List<File>, private val writing: File? = null) {
     constructor(base: File) : this(listOf(base))
 
     fun list(days: Int = 14): JSONObject {
@@ -49,7 +49,7 @@ class Library(private val bases: List<File>) {
     fun photos(): JSONArray = list().getJSONArray("photos")
 
     private fun clips(dir: File, prefix: String): List<JSONObject> {
-        return dir.listFiles { f -> f.name.endsWith(".mp4") && f.length() > 0 }.orEmpty().map { f ->
+        return dir.listFiles { f -> f.name.endsWith(".mp4") && f.length() > 0 && f != writing }.orEmpty().map { f ->
             val size = f.length()
             // A finished clip never changes, so it is read once: 1500 clips took 2.3 s on every visit.
             known[f.path]?.takeIf { it.optLong("size") == size }?.let { return@map it }
@@ -107,13 +107,14 @@ class Library(private val bases: List<File>) {
         val dir = File(root, "saved").apply { mkdirs() }
         val name = (if (id.startsWith("rec/")) id.split('/')[1] + "_" else "") + f.name
         File(f.path.removeSuffix(".mp4") + ".jsonl").renameTo(File(dir, name.removeSuffix(".mp4") + ".jsonl"))
-        return f.renameTo(File(dir, name))
+        val dest = File(dir, name)
+        return f.renameTo(dest).also { com.shomer.core.camera.Gallery.changed(f, dest) }
     }
 
     fun delete(id: String, storage: String? = null): Boolean {
         val f = file(id, storage = storage) ?: return false
         File(f.path.removeSuffix(".mp4") + ".jsonl").delete()
-        return f.delete()
+        return f.delete().also { com.shomer.core.camera.Gallery.changed(f) }
     }
 
     private fun rootOf(f: File): File? =

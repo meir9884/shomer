@@ -103,6 +103,9 @@ class RecorderModule : Module, RecorderControl {
         token = try { core.paths.tokenFile.readText().trim() } catch (_: Throwable) { "" }
         if (!config.enabled) { status = "כבוי בהגדרות"; return }
         storage = Storage()
+        Gallery.token = token
+        Gallery.allowed = { storage?.cardAllowed == true && core.vehicle.value.power.on }
+        storage?.let { Gallery.catchUp(it) }
         val t = HandlerThread("mod-recorder").apply { start() }
         thread = t
         val handler = Handler(t.looper)
@@ -194,6 +197,7 @@ class RecorderModule : Module, RecorderControl {
         val dest = File(dir, f.parentFile?.name + "_" + f.name)
         val ok = f.renameTo(dest)
         File(f.path.removeSuffix(".mp4") + ".jsonl").renameTo(File(dest.path.removeSuffix(".mp4") + ".jsonl"))
+        Gallery.changed(f, dest)
         return ok
     }
 
@@ -721,6 +725,7 @@ class RecorderModule : Module, RecorderControl {
             Log.i(TAG, "kept ${f.name} in saved/")
         } else {
             lastClosed = f
+            Gallery.changed(f)
         }
     }
 
@@ -898,6 +903,8 @@ class RecorderModule : Module, RecorderControl {
         liveTap = tap
         h?.post { session?.encoder?.tap = tap }
     }
+
+    override val writing: File? get() = session?.encoder?.currentFile
 
     override fun migrateParkedIfReady(): Int {
         val st = storage ?: return 0

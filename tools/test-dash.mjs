@@ -116,3 +116,19 @@ test("light look: theme is chosen before the page draws and covers cameras and p
   assert.match(css, /\.light\{--pic/);
   for (const m of css.matchAll(/var\((--[a-z0-9-]+)\)/g)) assert.ok(css.includes(m[1] + ":"), "undefined " + m[1]);
 });
+
+test("player: next and previous follow the time order of the chosen list", () => {
+  const src = readFileSync(new URL("../app/src/main/assets/web/app.js", import.meta.url), "utf8");
+  const code = src.slice(src.indexOf("function listOf("), src.indexOf("function drawLib("));
+  const clip = (id, t, x) => Object.assign({id, t, storage: "sd"}, x);
+  const lib = {events: [clip("events/b_p.mp4", 2, {parked: true})], saved: [], photos: [clip("events/x.jpg", 2.5)],
+    days: [{day: "2", clips: [clip("rec/2/c.mp4", 3)]}, {day: "1", clips: [clip("rec/1/a.mp4", 1)]}]};
+  const run = kind => new Function("lib", "kind", code + ";return {listOf, beside}")(lib, kind);
+  const id = c => c && c.id, all = run("all"), drive = run("drive"), days = run("days");
+  assert.equal(id(all.beside(lib.days[1].clips[0], 1)), "events/b_p.mp4");
+  assert.equal(id(all.beside(lib.events[0], 1)), "rec/2/c.mp4"); // the photo is skipped
+  assert.equal(id(drive.beside(lib.days[1].clips[0], 1)), "rec/2/c.mp4");
+  assert.equal(id(days.beside(lib.days[0].clips[0], -1)), "rec/1/a.mp4");
+  assert.equal(all.beside(lib.days[0].clips[0], 1), null);
+  assert.equal(all.listOf(lib, "all").length, 4);
+});
