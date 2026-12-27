@@ -112,7 +112,7 @@ object CoreMain {
         } catch (t: Throwable) { Log.w(TAG, "boot watch: ${t.message}"); 0 }
 
         core.host.startAll(safeMode)
-        try { AutostartSwitch(core).start() } catch (t: Throwable) { Log.w(TAG, "autostart switch: ${t.message}") }
+        try { core.autostart.start() } catch (t: Throwable) { Log.w(TAG, "autostart switch: ${t.message}") }
         bootWake.release() // from here ParkedModule decides, including the battery limits
         if (lateMin > 0) {
             Log.w(TAG, "head unit restarted and Shomer came up only $lateMin min later")

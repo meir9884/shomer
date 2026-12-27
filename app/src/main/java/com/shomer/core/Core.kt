@@ -57,6 +57,7 @@ class Core(
     @Volatile
     var cloudLog: com.shomer.core.cloud.CloudLogModule? = null
 
+    val autostart by lazy { AutostartSwitch(this) }
     val boot by lazy { BootWatch(java.io.File(paths.state, "boot")) }
 
     /** Set by [CoreMain]; ends the process in an orderly way. */

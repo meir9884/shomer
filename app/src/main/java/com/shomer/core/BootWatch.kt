@@ -38,45 +38,8 @@ class BootWatch(private val file: File) {
     /** BYD's switch next to Shomer is off for this version; "" = blocked again. Only an install resets it. */
     fun onConfirmed(version: String) = write(read().copy(confirmed = version))
 
-    /** After BYD's screen was opened: follow for two minutes what the user really did there. */
-    fun follow(version: String) {
-        if (!following.compareAndSet(false, true)) return
-        Thread({
-            try {
-                val uid = run("pm", "list", "packages", "-U", "com.shomer.app").substringAfter("uid:", "").trim()
-                for (i in 0 until 24) {
-                    // Nothing in the log (it rolls over): the screen was opened, take the user's word for it.
-                    val blocked = blocked(run("logcat", "-d", "-s", "AppOpsDataCachedService:D"), uid)
-                    val now = if (blocked == true) "" else version
-                    if (read().confirmed != now) { onConfirmed(now); Log.i("BootWatch", "BYD autostart switch: blocked=$blocked") }
-                    Thread.sleep(5_000)
-                }
-            } catch (t: Throwable) { Log.w("BootWatch", "follow: ${t.message}") } finally { following.set(false) }
-        }, "autostart-follow").apply { isDaemon = true }.start()
-    }
-
-    private val following = java.util.concurrent.atomic.AtomicBoolean(false)
-
-    private fun run(vararg cmd: String): String {
-        val p = ProcessBuilder(*cmd).redirectErrorStream(true).start()
-        return p.inputStream.bufferedReader().use { it.readText() }
-    }
-
     companion object {
         const val LATE_MS = 6 * 60_000L
-
-        /** The switch as BYD's service last logged it for [uid]; null = not in the log. An install blocks again. */
-        fun blocked(log: String, uid: String): Boolean? {
-            if (uid.isEmpty()) return null
-            val set = Regex("setAppOpsData key = $uid value = (\\d+)")
-            val changed = Regex("updateAppOpsChangedLocked action = (\\S+) uid = $uid\\b")
-            var state: Boolean? = null
-            for (line in log.lineSequence()) {
-                set.find(line)?.let { state = it.groupValues[1] == "1" }
-                changed.find(line)?.let { if (!it.groupValues[1].endsWith("REMOVED")) state = true }
-            }
-            return state
-        }
 
         fun decide(was: State, boot: String, upMs: Long): State = when {
             boot.isEmpty() || boot == was.boot -> was.copy(stopped = false)

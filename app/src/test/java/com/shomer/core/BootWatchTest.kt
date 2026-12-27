@@ -37,17 +37,6 @@ class BootWatchTest {
         assertEquals(0, w.onStart("", 300 * min))
     }
 
-    @Test fun switchStateComesFromBydsOwnLog() {
-        val installed = "D AppOpsDataCachedService: updateAppOpsChangedLocked action = android.intent.action.PACKAGE_ADDED uid = 10083"
-        val off = "D AppOpsDataCachedService: setAppOpsData key = 10083 value = 0"
-        assertEquals(null, BootWatch.blocked("", "10083"))
-        assertEquals(true, BootWatch.blocked(installed, "10083"))
-        assertEquals(false, BootWatch.blocked("$installed\n$off", "10083"))
-        assertEquals(true, BootWatch.blocked("$installed\n$off\n$installed", "10083"))
-        assertEquals(null, BootWatch.blocked(off, "1008"))
-        assertEquals(false, BootWatch.blocked("$off\n${installed.replace("ADDED", "REMOVED")}", "10083"))
-    }
-
     @Test fun comingUpLateDoesNotBlameASwitchThatIsOff() {
         val w = watch()
         w.onStart("7", min); w.onConfirmed("1.0")
