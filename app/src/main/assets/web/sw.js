@@ -1,4 +1,4 @@
-const CACHE = "shomer-0.33.3";
+const CACHE = "shomer-0.33.4";
 const FILES = [
   "/", "/index.html", "/app.css", "/car.css", "/car.js", "/carlive.js", "/carclip.js", "/app.js", "/live.js", "/theme.js",
   "/manifest.webmanifest", "/icon.svg",

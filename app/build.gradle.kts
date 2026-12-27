@@ -55,8 +55,8 @@ android {
         // 29 = the head unit's Android 10. The privileged work runs in the core process
         // (shell UID), so the app itself needs no old-target tricks.
         targetSdk = 29
-        versionCode = 64
-        versionName = "0.33.3"
+        versionCode = 65
+        versionName = "0.33.4"
     }
 
     // Fixed signing key (GitHub secret) so every build updates in place.
