@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Shomer</string>
+    <string name="wake_service">מפעיל את Shomer אחרי הפעלה מחדש של מחשב הרכב. לא קורא שום דבר מהמסך.</string>
     <string name="tagline">שומר על הרכב, בלי להעמיס עליו</string>
     <string name="status">מצב</string>
     <string name="car">רכב</string>

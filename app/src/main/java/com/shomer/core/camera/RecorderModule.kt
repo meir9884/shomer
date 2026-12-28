@@ -188,7 +188,12 @@ class RecorderModule : Module, RecorderControl {
         return if (n == 0) "אין עדיין הקלטה לשמור" else "נשמר: ${n} קטעים (כ-${n * config.segmentSeconds / 60} דקות)"
     }
 
-    private fun moveToSaved(f: File, st: Storage): Boolean = moveTo(f, st.saved)
+    private fun moveToSaved(f: File, st: Storage): Boolean = moveTo(f, st.saved).also { if (it) mirrorKept() }
+
+    override fun mirrorKept() {
+        val st = storage ?: return
+        Thread({ try { st.mirrorSaved() } catch (_: Throwable) {} }, "mirror-kept").apply { isDaemon = true }.start()
+    }
 
     private val eventWhenClosed = java.util.Collections.synchronizedSet(HashSet<File>())
 
@@ -271,6 +276,8 @@ class RecorderModule : Module, RecorderControl {
         Log.i(TAG, "parked: closed recording files so the SD card can unmount")
     }
 
+    private var movedOnce = false // also when the core starts with the car already on
+
     private fun trackPower(v: VehicleState) {
         if (parked(v)) {
             storage?.cardAllowed = false
@@ -282,7 +289,7 @@ class RecorderModule : Module, RecorderControl {
             }
         } else if (v.power.on) {
             storage?.cardAllowed = true
-            if (parkedSince != 0L) storage?.let { st -> Thread({ try { st.migrateParked() } catch (_: Throwable) {} }, "migrate-events").start() }
+            if (parkedSince != 0L || !movedOnce) storage?.let { st -> movedOnce = true; Thread({ try { st.migrateParked(); st.mirrorSaved() } catch (_: Throwable) {} }, "migrate-events").start() }
             parkedSince = 0L; cameraLost = false; eventUntil = 0L; batteryStop = null
             eventPeak = Severity.NOTICE; eventMotionAt = 0L; eventSent = null
         }
@@ -660,7 +667,7 @@ class RecorderModule : Module, RecorderControl {
         val st = storage ?: return
         if (st.isCard || !core.vehicle.value.power.on || !Storage.cardMounted()) return
         val now = try { Storage() } catch (_: Throwable) { return }
-        if (now.isCard) { now.cardAllowed = true; storage = now }
+        if (now.isCard) { now.cardAllowed = true; storage = now; mirrorKept() }
     }
 
     private fun beginSession() {

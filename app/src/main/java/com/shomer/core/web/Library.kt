@@ -41,7 +41,7 @@ class Library(private val bases: List<File>, private val writing: File? = null) 
         }
         return JSONObject()
             .put("days", dayArr)
-            .put("saved", json(saved))
+            .put("saved", json(once(saved)))
             .put("events", json(events))
             .put("photos", json(photos))
     }
@@ -71,6 +71,10 @@ class Library(private val bases: List<File>, private val writing: File? = null) 
                     .put("storage", Storage.location(f.absolutePath))
             }
     }
+
+    /** A kept clip may be on the card and copied to internal storage: one row. The internal one also plays while parked. */
+    private fun once(items: List<JSONObject>) =
+        items.sortedBy { it.optString("storage") != "internal" }.distinctBy { it.optString("id") }
 
     private fun json(items: List<JSONObject>): JSONArray {
         val a = JSONArray()
@@ -117,8 +121,12 @@ class Library(private val bases: List<File>, private val writing: File? = null) 
 
     fun delete(id: String, storage: String? = null): Boolean {
         val f = file(id, storage = storage) ?: return false
-        File(f.path.removeSuffix(".mp4") + ".jsonl").delete()
-        return f.delete().also { com.shomer.core.camera.Gallery.changed(f) }
+        // Of a kept clip both copies go, or it would come back to the list.
+        val all = if (id.startsWith("saved/")) bases.map { File(it, id) }.filter { it.isFile } else listOf(f)
+        return all.map { x ->
+            File(x.path.removeSuffix(".mp4") + ".jsonl").delete()
+            x.delete().also { com.shomer.core.camera.Gallery.changed(x) }
+        }.all { it }
     }
 
     private fun rootOf(f: File): File? =

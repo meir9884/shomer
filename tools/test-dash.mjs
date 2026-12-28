@@ -131,6 +131,8 @@ test("player: next and previous follow the time order of the chosen list", () =>
   assert.equal(id(days.beside(lib.days[0].clips[0], -1)), "rec/1/a.mp4");
   assert.equal(all.beside(lib.days[0].clips[0], 1), null);
   assert.equal(all.listOf(lib, "all").length, 4);
+  const keptLib = Object.assign({}, lib, {saved: [clip("saved/2_d.mp4", 4), clip("saved/2_d_p.mp4", 5, {parked: true})]});
+  assert.deepEqual(drive.listOf(keptLib, "drive").map(id), ["saved/2_d.mp4", "rec/2/c.mp4", "rec/1/a.mp4"]); // a kept drive stays in the drives
   const kept = clip("saved/1_a.mp4", 1); // left the drives list, still knows what comes next
   assert.equal(id(drive.beside(kept, 1)), "rec/2/c.mp4");
   assert.equal(drive.beside(kept, -1), null);

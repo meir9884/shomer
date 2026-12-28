@@ -72,6 +72,9 @@ interface RecorderControl {
      * Does not open recording FDs on the card. Returns how many files moved.
      */
     fun migrateParkedIfReady(): Int
+
+    /** Copies newly kept clips to internal storage, so they can be watched while the car is off. In the background. */
+    fun mirrorKept()
 }
 
 /** One Sentry clip as the dashboard lists it. [storage] is derived from the file path. */

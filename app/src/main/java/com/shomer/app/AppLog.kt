@@ -19,13 +19,16 @@ object AppLog {
     // Readable before the first unlock too: the boot receiver runs that early.
     private fun file(ctx: Context) = File(ctx.createDeviceProtectedStorageContext().filesDir, "app.log")
 
+    /** Seconds in the first ten minutes: that is where a restart while parked is won or lost. */
+    fun up(ms: Long) = if (ms < 600_000) "${ms / 1000}s" else "${ms / 60_000}m"
+
     @Synchronized
     fun add(ctx: Context, text: String) {
         Log.i("ShomerApp", text)
         try {
             val f = file(ctx)
             val line = SimpleDateFormat("MM-dd HH:mm:ss", Locale.ROOT).format(Date()) +
-                " up=${SystemClock.elapsedRealtime() / 60_000}m $text\n"
+                " up=${up(SystemClock.elapsedRealtime())} $text\n"
             f.writeText(((if (f.exists()) f.readText() else "") + line).takeLast(MAX))
         } catch (_: Exception) {}
     }

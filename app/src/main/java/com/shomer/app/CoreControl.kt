@@ -57,13 +57,14 @@ class CoreControl(private val ctx: Context) {
         val pin = if (mask != null) "taskset $mask " else ""
         val prep = buildList {
             add("mkdir -p $ROOT/logs $ROOT/state")
-            // One-time grants the app needs for the cabin microphone and the reverse-camera window.
-            add("(pm grant ${ctx.packageName} android.permission.RECORD_AUDIO; pm grant ${ctx.packageName} android.permission.ACCESS_FINE_LOCATION; pm grant ${ctx.packageName} android.permission.ACCESS_COARSE_LOCATION; pm grant ${ctx.packageName} android.permission.ACCESS_BACKGROUND_LOCATION; APP_UID=\$(pm list packages -U ${ctx.packageName} | sed -n 's/.*uid://p'); [ -n \"\$APP_UID\" ] && cmd appops set --uid \$APP_UID COARSE_LOCATION allow; [ -n \"\$APP_UID\" ] && cmd appops set --uid \$APP_UID FINE_LOCATION allow; appops set ${ctx.packageName} SYSTEM_ALERT_WINDOW allow) >/dev/null 2>&1; true")
             if (userAsked) add("rm -f $ROOT/state/stopped")
             if (afterUpdate || userAsked) add("rm -f $ROOT/state/updating")
         }.joinToString(" && ")
         // Watchdog owns the app_process launch so a later vold kill is recovered without the app.
-        val cmd = "$prep && ${CoreWatchdog.writeAndLaunchCmd(ROOT, pin)}"
+        // It goes first: after a restart while parked BYD kills this app within seconds, the core survives that.
+        // Then the one-time grants for the cabin microphone and the reverse-camera window.
+        val grants = "(pm grant ${ctx.packageName} android.permission.RECORD_AUDIO; pm grant ${ctx.packageName} android.permission.ACCESS_FINE_LOCATION; pm grant ${ctx.packageName} android.permission.ACCESS_COARSE_LOCATION; pm grant ${ctx.packageName} android.permission.ACCESS_BACKGROUND_LOCATION; APP_UID=\$(pm list packages -U ${ctx.packageName} | sed -n 's/.*uid://p'); [ -n \"\$APP_UID\" ] && cmd appops set --uid \$APP_UID COARSE_LOCATION allow; [ -n \"\$APP_UID\" ] && cmd appops set --uid \$APP_UID FINE_LOCATION allow; appops set ${ctx.packageName} SYSTEM_ALERT_WINDOW allow) >/dev/null 2>&1 &"
+        val cmd = "$prep && ${CoreWatchdog.writeAndLaunchCmd(ROOT, pin)}\n$grants\ntrue"
         // Asked from the screen: wait for the user to approve "Allow debugging?". On its own: retry instead (Revive).
         val r = adb.run(cmd, timeoutS = if (userAsked || afterUpdate) 120 else 25)
         if (!r.ok) return "adb: ${r.output}"

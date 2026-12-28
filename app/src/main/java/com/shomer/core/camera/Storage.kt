@@ -66,6 +66,29 @@ class Storage {
         /** Under this, nothing parked is written at all. */
         const val PARKED_HARD = 3 * GB
 
+        /** Room for copies of kept clips on internal storage. */
+        const val MIRROR_MAX = 6 * GB
+
+        /**
+         * Which kept clips to copy from the card and which copies to drop, so that the newest are always there.
+         * [card] is newest first. A file that is not on the card is the only one: it is never dropped or replaced.
+         */
+        fun mirrorPlan(card: List<Pair<String, Long>>, there: Map<String, Long>, free: Long): Pair<List<String>, List<String>> {
+            val copies = card.filter { there[it.first] == it.second }.map { it.first }.toSet()
+            var room = MIRROR_MAX - there.filterKeys { it !in copies }.values.sum()
+            val want = LinkedHashSet<String>()
+            for ((name, size) in card) {
+                if (size <= 0 || (name in there && name !in copies)) continue
+                if (size > room) break
+                room -= size; want += name
+            }
+            val drop = copies.filter { it !in want }
+            var left = free + drop.sumOf { there.getValue(it) }
+            val sizes = card.toMap()
+            val copy = want.filter { it !in copies }.takeWhile { left -= sizes.getValue(it); left >= PARKED_FLOOR + 2 * GB }
+            return copy to drop
+        }
+
         /** A removable card is mounted right now. */
         fun cardMounted(): Boolean =
             File("/storage").listFiles { f -> f.isDirectory && f.name.matches(SD_UUID) }.orEmpty().any { it.canRead() }
@@ -188,6 +211,41 @@ class Storage {
             }
         } finally { migrating.set(false) }
         if (n > 0) Log.i(TAG, "moved $n parked event files to the card, ${parkedWaiting()} waiting")
+        return n
+    }
+
+    private val mirroring = java.util.concurrent.atomic.AtomicBoolean()
+
+    /**
+     * BYD unmounts the card when the car is switched off, and then kept clips were gone from the phone
+     * (Meir, 28.12). So a copy of each stays on internal storage. Stops at once at switch-off.
+     */
+    fun mirrorSaved(): Int {
+        if (!cardAllowed || !cardReady() || !mirroring.compareAndSet(false, true)) return 0
+        var n = 0
+        try {
+            val to = File(parkedBase, "saved").apply { mkdirs() }
+            to.listFiles { f -> f.name.endsWith(".part") }?.forEach { it.delete() }
+            fun mp4s(dir: File) = dir.listFiles { f -> f.name.endsWith(".mp4") }.orEmpty()
+            while (cardAllowed) { // planned again after each clip: one may have been kept meanwhile
+                val card = mp4s(saved).sortedByDescending { it.name }.map { it.name to it.length() }
+                val (copy, drop) = mirrorPlan(card, mp4s(to).associate { it.name to it.length() }, parkedFree())
+                val name = copy.firstOrNull() ?: break
+                for (x in drop) { File(to, x).delete(); File(to, x.removeSuffix(".mp4") + ".jsonl").delete() }
+                for (x in listOf(name.removeSuffix(".mp4") + ".jsonl", name)) { // the video last: once listed, its data is there
+                    val from = File(saved, x)
+                    if (!from.isFile) continue
+                    val part = File(to, "$x.part")
+                    // The short sleeps keep the disk free for the car and for the recording.
+                    val done = try { copyWhile(from, part) { Thread.sleep(10); cardAllowed } } catch (t: Throwable) { part.delete(); throw t }
+                    if (!done) { part.delete(); return n }
+                    if (!part.renameTo(File(to, x))) throw java.io.IOException("rename failed")
+                }
+                if (File(to, name).length() != File(saved, name).length()) break // deleted or changed meanwhile
+                n++
+            }
+        } catch (t: Throwable) { Log.w(TAG, "copy of kept clips: ${t.message}") } finally { mirroring.set(false) }
+        if (n > 0) Log.i(TAG, "copied $n kept clips to internal storage")
         return n
     }
 

@@ -158,6 +158,7 @@ class ParkedModule : Module {
             radioBurstsDone.clear()
             lastWifiFixElapsed = -1L
             lastBtFixElapsed = -1L
+            lastGateElapsed = -1L
             resetUsbKeep()
             wake.acquire()
             return
@@ -197,7 +198,7 @@ class ParkedModule : Module {
             if (step.poke && wake.poke()) pokeOk++
             if (step.poke) wake.setBacklight(false)
             if (step.isp) CarHal.ispVote()
-            if (step.cycle) keepAwakeCycle("8 min")
+            if (step.cycle && !conf.keepUsbPower) keepAwakeCycle("8 min") // usbTick has the same cadence
             usbTick()
             lastHold = "ער בחניה · ${parkTick * ParkHold.TICK_MS / 60_000} דק׳"
         } else {
@@ -213,6 +214,7 @@ class ParkedModule : Module {
             }
         }
         watchLockedOpen()
+        wakeGateTick(elapsed)
 
         if (step.radios) {
             wifiTick(radiosOk)
@@ -314,9 +316,9 @@ class ParkedModule : Module {
         lastUsbPeriodicElapsed = -1L
     }
 
-    /** OverDrive's 8-min DiLink 3.0 AP keep-awake: MCU, rails, wakeUp, backlight stays dark. */
+    /** OverDrive's 8-min DiLink 3.0 AP keep-awake: MCU (only when it is not awake), rails, wakeUp, backlight stays dark. */
     private fun keepAwakeCycle(why: String) {
-        try { CarHal.wakeController() } catch (_: Throwable) {}
+        try { CarHal.ensureAwake() } catch (_: Throwable) {}
         try { railsOn = CarHal.setParkedRails(true) > 0 || railsOn } catch (_: Throwable) {}
         wake.systemWakeUp()
         wake.setBacklight(false)
@@ -391,6 +393,16 @@ class ParkedModule : Module {
             try { BydWhitelist.apply() } catch (t: Throwable) { Log.w(TAG, "whitelist: ${t.message}") }
         }, "byd-whitelist").apply { isDaemon = true; start() }
     }
+
+    /** BYD kills apps at switch-off, and a killed app loses its place in Android's list: look a minute later, then every 8 min. */
+    private fun wakeGateTick(elapsed: Long) {
+        if (elapsed < 60_000L || (lastGateElapsed >= 0 && elapsed - lastGateElapsed < 480_000L)) return
+        lastGateElapsed = elapsed
+        Thread({
+            try { WakeGate.ensure() } catch (t: Throwable) { Log.w(TAG, "wake gate: ${t.message}") }
+        }, "wake-gate").apply { isDaemon = true; start() }
+    }
+    @Volatile private var lastGateElapsed = -1L
 
     /** First 60 s after ACC-OFF: restore Wi-Fi / cellular without waiting for the 10 s keep-alive. */
     private fun fastRadioTick(radiosOk: Boolean) {

@@ -102,6 +102,19 @@
         <service
             android:name="com.shomer.app.AudioBridgeService"
             android:exported="false" />
+        <!-- Started by the system itself at boot, also while the car is off (see WakeService). -->
+        <service
+            android:name="com.shomer.app.WakeService"
+            android:exported="false"
+            android:directBootAware="true"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/wake_service" />
+        </service>
         <service
             android:name="com.shomer.app.KeeperService"
             android:exported="false"

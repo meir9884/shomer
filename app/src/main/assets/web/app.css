@@ -101,6 +101,7 @@ input.txt{font-size:16px;letter-spacing:0;text-align:left;direction:ltr;height:4
 .clips .day:hover{background:none}
 .badge{font-style:normal;font-size:11px;border-radius:999px;padding:1px 8px;background:rgba(94,176,255,.16);color:var(--on-soft);margin-inline-start:6px}
 .badge.p{background:rgba(var(--tint),.08);color:var(--ink)}
+.badge.kept{background:rgba(94,176,255,.16);color:var(--on-soft);font-weight:600}
 .badge.store{font-weight:500;letter-spacing:0}
 .badge.store.sd{background:rgba(61,214,140,.16);color:var(--ok-ink)}
 .badge.store.in{background:rgba(245,185,66,.16);color:var(--warn-ink)}

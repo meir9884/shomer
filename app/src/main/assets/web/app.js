@@ -517,6 +517,7 @@ function clipLi(c) {
   a.textContent = HOUR.format(new Date(c.t));
   const b = document.createElement('i'); b.className = 'badge' + (c.parked ? ' p' : '');
   b.textContent = c.photo ? 'תמונה' : c.id.startsWith('events/') ? 'אירוע' : c.parked ? 'חניה' : 'נסיעה'; a.append(b);
+  if (String(c.id).startsWith('saved/')) { const k = document.createElement('i'); k.className = 'badge kept'; k.textContent = '✓ שמור'; a.append(k); }
   a.append(storeBadge(c.storage));
   const d = document.createElement('span'); d.className = 'v';
   d.textContent = DATE.format(new Date(c.t)) + (c.dur ? ' · ' + c.dur + ' שנ׳' : '') + ' · ' + fmtSize(c.size);
@@ -535,7 +536,7 @@ function listOf(l, k) {
   (l.days || []).forEach(d => all.push(...(d.clips || [])));
   (l.photos || []).forEach(c => all.push(Object.assign({photo: true}, c)));
   if (k === 'park') return all.filter(c => c.parked && !String(c.id).startsWith('events/'));
-  if (k === 'drive') return all.filter(c => !c.parked && String(c.id).startsWith('rec/'));
+  if (k === 'drive') return all.filter(c => !c.photo && !c.parked && /^(rec|saved)\//.test(c.id)).sort((a, b) => b.t - a.t);
   if (k === 'all') return all.sort((a, b) => b.t - a.t);
   return l[k] || [];
 }
@@ -568,7 +569,7 @@ function drawLib() {
     }
   } else listOf(lib, kind).forEach(put);
   more(rows);
-  if (!ul.children.length) ul.innerHTML = '<li class="muted">' + (kind === 'events' ? 'אין אירועים. כש-Sentry יזהה תנועה ליד הרכב, הקליפ יופיע כאן.' : 'אין כאן עדיין הקלטות') + '</li>';
+  if (!ul.children.length) ul.innerHTML = '<li class="muted">' + (kind === 'events' ? 'אין אירועים. כש-Sentry יזהה תנועה ליד הרכב, הקליפ יופיע כאן.' : kind === 'saved' ? 'עוד לא נשמרו הקלטות. בנגן לוחצים "שמירה לתמיד", והקליפ יופיע כאן.' : 'אין כאן עדיין הקלטות') + '</li>';
 }
 
 // Player: WebGL draws the 2x2 grid video, one camera, optionally straightened (fisheye removed).

@@ -66,6 +66,10 @@ object CoreMain {
         // Before anything that waits: after BYD's nightly restart the head unit is asleep again within ~20 s.
         val bootWake = com.shomer.core.parked.ParkWake()
         bootWake.acquire()
+        // BYD's list of apps to spare lives in memory only, so a restart empties it: first thing, before the wait.
+        Thread({
+            try { com.shomer.core.parked.BydWhitelist.apply() } catch (t: Throwable) { Log.w(TAG, "byd whitelist: ${t.message}") }
+        }, "byd-whitelist").apply { isDaemon = true; start() }
 
         // Right after boot the car's own services need the CPU: wait until the head unit has been up a minute.
         // With the screen off nobody is using the car, so half of that is enough and Shomer beats the sleep timer.
@@ -107,6 +111,9 @@ object CoreMain {
             if (t.name.startsWith("mod-")) core.host.fail(t.name.removePrefix("mod-"), "קריסה: ${e.javaClass.simpleName}", e)
         }
 
+        val upS = android.os.SystemClock.elapsedRealtime() / 1000
+        if (upS < 900) Log.i(TAG, "up ${upS}s after a restart: reason=${prop("sys.boot.reason")} byd=${prop("persist.sys.cloud_reboot_reson")} " +
+            "at=${prop("persist.sys.cloud_reboot_time")} quickboot=${prop("sys.quickboot.enable")}")
         val lateMin = try {
             core.boot.onStart(ShellSettings.get("global", "boot_count").orEmpty(), android.os.SystemClock.elapsedRealtime())
         } catch (t: Throwable) { Log.w(TAG, "boot watch: ${t.message}"); 0 }
@@ -123,10 +130,12 @@ object CoreMain {
         }
         try { LocationGrant.apply(force = true) } catch (t: Throwable) { Log.w(TAG, "location grant: ${t.message}") }
         Thread({
-            try { com.shomer.core.parked.BydWhitelist.apply() } catch (t: Throwable) { Log.w(TAG, "byd whitelist: ${t.message}") }
-        }, "byd-whitelist").apply { isDaemon = true; start() }
+            try { com.shomer.core.parked.WakeGate.ensure() } catch (t: Throwable) { Log.w(TAG, "wake gate: ${t.message}") }
+        }, "wake-gate").apply { isDaemon = true; start() }
         Looper.loop()
     }
+
+    private fun prop(name: String) = ShellSettings.run("getprop", name)?.trim().orEmpty()
 
     /** Unclean run starts still inside the recovery window. */
     private fun uncleanTimes(file: File, now: Long): List<Long> = try {

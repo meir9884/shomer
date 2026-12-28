@@ -43,6 +43,17 @@ class LibraryStorageTest {
         root.deleteRecursively()
     }
 
+    @Test fun keptClipWithACopyIsOneRowAndDeletesBoth() {
+        val a = newRoot("in"); val b = newRoot("card")
+        val id = "saved/2026-12-28_001302.mp4"
+        writeClip(a, id); writeClip(b, id)
+        val lib = Library(listOf(a, b))
+        assertEquals(1, lib.list().getJSONArray("saved").length())
+        assertTrue(lib.delete(id))
+        assertEquals(0, lib.list().getJSONArray("saved").length())
+        a.deleteRecursively(); b.deleteRecursively()
+    }
+
     @Test fun libraryTagsSdRootAsSd() {
         val root = sdRoot()
         if (root == null) {
