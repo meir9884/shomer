@@ -1,8 +1,8 @@
 const CACHE = "shomer-0.37.0";
 const FILES = [
-  "/", "/index.html", "/app.css", "/car.css", "/car.js", "/carlive.js", "/carclip.js", "/app.js", "/live.js", "/theme.js",
+  "/", "/index.html", "/app.css", "/car.css", "/car.js", "/carlive.js", "/carclip.js", "/diary.js", "/app.js", "/live.js", "/theme.js",
   "/manifest.webmanifest", "/icon.svg",
-  "/font/heebo_regular.ttf", "/font/heebo_medium.ttf", "/font/heebo_bold.ttf",
+  "/font/fredoka.ttf",
 ];
 
 self.addEventListener("install", (e) => {

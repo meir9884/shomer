@@ -11,7 +11,7 @@
 .car .dock:not([hidden]){display:flex!important;flex-direction:column;top:0;right:0;bottom:0;left:auto;width:116px;max-width:none;margin:0;padding:14px 10px;border:0;border-left:1px solid var(--line);border-radius:0;background:var(--rail);box-shadow:none}
 .car .dock button{flex:1 1 0;justify-content:center;font-size:15px;border-radius:20px;margin-bottom:6px;padding:4px 0}
 .car .dock button svg{width:30px;height:30px;margin-bottom:5px}
-.car .dock button[aria-pressed="true"]{background:rgba(108,182,255,.16)}
+.car .dock button[aria-pressed="true"]{background:rgba(var(--glow),.16)}
 .car .dock .pill{flex:none;justify-content:center;font-size:13px;padding:5px 4px;margin-top:4px}
 .car .dock .pill.ok::before{margin-left:6px}
 
@@ -70,7 +70,7 @@
 .car .car-acts{flex:1;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
 .car .car-acts>*{grid-column:span 3}
 .car .car-acts>.win{grid-column:span 2;font-size:15px;padding:0 4px}
-.car .ct.go{border-color:var(--accent);background:rgba(108,182,255,.2)}
+.car .ct.go{border-color:var(--accent);background:rgba(var(--glow),.2)}
 .car .ct{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:84px;border:1px solid var(--line2);border-radius:20px;background:rgba(var(--tint),.05);color:var(--ink);font:inherit;font-size:16px;font-weight:500}
 .car .ct svg,.car .car-row svg{width:30px;height:30px;margin-bottom:6px;fill:none;stroke:var(--accent);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .car .ct:active,.car .qm:active,.car .car-row:active{background:rgba(var(--tint),.14)}
@@ -219,3 +219,32 @@
 .car.clipcam,.car.clipcam body,.car.clipcam .player{background:transparent}
 .car.clipcam main{visibility:hidden}
 .car .car-sys{display:flex;align-items:center;justify-content:center;text-decoration:none;color:var(--ink);margin:0 0 12px}
+
+/* "green diary" on the car's screen: same cards, flat, no lines around them */
+.car .cc-air,.car .cc-act,.car .hero{border:0;border-radius:24px}
+.car .dock:not([hidden]){border:0;border-radius:0;padding:14px 10px}
+.car .dock button[aria-pressed="true"]{background:var(--accent-soft)}
+.car .ct,.car .car-row,.car .air-top .row,.car .air-top .qm,.car #quickRow .qm{border-color:transparent;background:var(--card2);border-radius:22px}
+.car .qm.on{background:var(--accent)!important;color:var(--on-accent)}
+.car .ct.go{background:rgba(var(--glow),.25);border-color:var(--accent)}
+.car .cl-all,.car .cl-tool,.car #pCam button{border-color:transparent;background:var(--card2)}
+.car .cl-all.on,.car .cl-tool.on,.car #pCam button[aria-pressed="true"]{background:var(--accent)}
+.car .hero{padding:16px 18px 10px}
+.car .hero-soc b{font-size:58px}
+.car .hero-soc small{font-size:22px}
+.car .hero-range{font-size:17px;margin-top:2px}
+.car .hero-tags{margin-top:6px}
+.car .door-by{display:none}
+.car .car-stage{flex:1 1 0;min-height:96px;overflow:hidden}
+.car .car-stage svg{width:100%;height:100%;max-height:150px}
+.car .hero-state.calm{display:none}
+.car #diaryBox{margin:0}
+.car .diary-head{margin:4px 2px 2px}
+.car .diary-head h2{font-size:18px}
+.car .plain{font-size:16px}
+.car .diary{padding:0;background:none;border-radius:0;min-height:92px}
+.car .diary .li{padding-bottom:8px}
+.car .diary .li>div{padding-top:0}
+.car .diary b{font-size:16px}
+.car .diary small{font-size:14.5px}
+.car .telemetry{margin-top:2px}

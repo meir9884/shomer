@@ -14,7 +14,7 @@
     var c = choice(), light = c === 'light' || (c === 'auto' && systemLight());
     root.classList.toggle('light', light);
     var m = document.querySelector('meta[name="theme-color"]');
-    if (m) m.setAttribute('content', light ? '#f2f4f8' : '#000000');
+    if (m) m.setAttribute('content', light ? '#dcebe2' : '#0b1510');
     try { if (window.ShomerTheme) window.ShomerTheme.shown(light); } catch (e) {}
     var seg = document.getElementById('themeSeg');
     if (seg) Array.prototype.forEach.call(seg.querySelectorAll('button'), function (b) {

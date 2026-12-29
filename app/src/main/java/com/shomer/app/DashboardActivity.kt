@@ -226,12 +226,12 @@ class DashboardActivity : Activity() {
         /** The page navigates here when its session is gone (see app.js); never leaves the app. */
         const val SESSION_URL = "shomer://session"
         const val WAITING = "<html dir='rtl'><head><style>a{display:inline-block;margin:0 8px;padding:18px 34px;border-radius:18px;" +
-            "background:#6cb6ff;color:#04101e;font-size:20px;font-weight:600;text-decoration:none}a+a{background:#1a2333;color:#e8edf5}</style></head>" +
-            "<body style='background:#05070a;color:#e8edf5;font-family:sans-serif;display:flex;align-items:center;justify-content:center;" +
+            "background:#5fd69b;color:#06231a;font-size:20px;font-weight:600;text-decoration:none}a+a{background:#1b2e24;color:#eaf5ee}</style></head>" +
+            "<body style='background:#0b1510;color:#eaf5ee;font-family:sans-serif;display:flex;align-items:center;justify-content:center;" +
             "height:90vh;text-align:center'><div><h2>%s</h2><p style='margin-bottom:30px'>כשהוא יפעל, המסך ייפתח לבד.</p>" +
             "<a href='shomer://start'>הפעלה</a><a href='shomer://system'>מסך תחזוקה</a></div></body></html>"
-        val WAITING_LIGHT = WAITING.replace("background:#05070a;color:#e8edf5", "background:#f2f4f8;color:#111827")
-            .replace("background:#6cb6ff;color:#04101e", "background:#0b6bcb;color:#ffffff")
-            .replace("background:#1a2333;color:#e8edf5", "background:#e3e8f0;color:#111827")
+        val WAITING_LIGHT = WAITING.replace("background:#0b1510;color:#eaf5ee", "background:#dcebe2;color:#12241b")
+            .replace("background:#5fd69b;color:#06231a", "background:#12704a;color:#ffffff")
+            .replace("background:#1b2e24;color:#eaf5ee", "background:#ffffff;color:#12241b")
     }
 }

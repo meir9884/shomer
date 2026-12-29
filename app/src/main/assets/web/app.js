@@ -150,6 +150,7 @@ function paintHero(s) {
   if ($('trunkMark')) $('trunkMark').classList.toggle('open', b.trunk === true);
   if ($('gearPill')) $('gearPill').textContent = (v.gear || '—') + ' · ' + (v.on ? 'דולק' : 'כבוי');
   if ($('lockBadge')) $('lockBadge').textContent = b.locked === true ? 'נעול' : b.locked === false ? 'לא נעול' : 'נעילה לא ידועה';
+  if ($('heroTitle')) $('heroTitle').textContent = b.locked === true ? 'הרכב נעול' : b.locked === false ? 'הרכב לא נעול' : 'מצב הנעילה לא ידוע';
   if ($('doorBy')) {
     const t = doorText(s.lastDoor, b.locked);
     $('doorBy').hidden = !t;
@@ -171,6 +172,7 @@ function paintHero(s) {
     const r = [];
     if (car.evRange >= 0) r.push(car.evRange + ' ק״מ חשמלי');
     if (car.fuel >= 0) r.push('דלק ' + car.fuel + '%');
+    if (car.soc != null && !window.inCar && innerWidth < 900) r.unshift(Math.round(car.soc) + '% סוללה');
     if (car.charging) r.unshift('בטעינה');
     $('heroRange').textContent = r.join(' · ') || 'סוללה';
   }
@@ -179,6 +181,7 @@ function paintHero(s) {
     const bits = [];
     if (b.fl || b.fr || b.rl || b.rr) bits.push('דלת פתוחה');
     if (b.trunk) bits.push('תא מטען פתוח');
+    $('heroState').classList.toggle('calm', !bits.length);
     $('heroState').textContent = bits.join(' · ') || ((v.on ? 'רכב דולק' : 'רכב כבוי') + ' · ' + (v.gear || ''));
   }
 }
@@ -243,9 +246,10 @@ async function poll() {
     if (s._status !== 200 || !s.vehicle) throw Error('no status');
     render(s);
     if (window.carPaint) window.carPaint(s);
+    window.diaryPaint && window.diaryPaint(s);
     if (window.activityChanged) window.activityChanged(s.activityRev);
     window.refreshClimate && window.refreshClimate();
-  } catch (e) { $('powerNow').textContent = 'אין חיבור'; $('lockState').textContent = 'מצב נעילה לא ידוע'; $('sub').textContent = 'החיבור לרכב נותק, מנסה שוב…'; if ($('linkPill')) { $('linkPill').textContent = 'מנותק'; $('linkPill').className = 'pill bad'; }
+  } catch (e) { window.diaryPaint && window.diaryPaint(null); $('powerNow').textContent = 'אין חיבור'; $('lockState').textContent = 'מצב נעילה לא ידוע'; $('sub').textContent = 'החיבור לרכב נותק, מנסה שוב…'; if ($('linkPill')) { $('linkPill').textContent = 'מנותק'; $('linkPill').className = 'pill bad'; }
     // The core is down: the app shows its start button instead of a dead page.
     if (!answered && ++silent >= 4 && / ShomerCar/.test(navigator.userAgent)) { silent = 0; location.href = 'shomer://retry'; }
   }
@@ -657,9 +661,10 @@ function clipQuery(c) {
 }
 const SPEEDS = [1, 1.5, 2, 0.5]; // each press takes the next
 let speed = 1;
+window.openClip = c => openPlayer(c);
 function openPlayer(c) {
   cur = c; if (!gl && !v.native) initGl();
-  $('pTitle').textContent = fmtTime(c.t) + ' · ' + fmtSize(c.size);
+  $('pTitle').textContent = fmtTime(c.t) + (c.size ? ' · ' + fmtSize(c.size) : '');
   paintStore($('pStore'), c.storage);
   $('pPhoto').hidden = true; $('pPhoto').removeAttribute('src');
   cv.hidden = false;
@@ -1082,7 +1087,7 @@ function routeSvg(t) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 200 72');
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', d); path.setAttribute('fill', 'none'); path.setAttribute('stroke', '#5eb0ff'); path.setAttribute('stroke-width', '2.4');
+  path.setAttribute('d', d); path.setAttribute('fill', 'none'); path.setAttribute('stroke', '#2f9e6e'); path.setAttribute('stroke-width', '2.4');
   svg.append(path);
   return svg;
 }
@@ -1387,7 +1392,7 @@ function paintRssiChart(canvas, history, near, away) {
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = color;
-    ctx.font = '11px Heebo, sans-serif';
+    ctx.font = '12px Fredoka, sans-serif';
     ctx.textAlign = 'left';
     ctx.fillText(label + ' ' + v, pad.l + 4, Math.max(11, y - 3));
     ctx.restore();
@@ -1407,9 +1412,9 @@ function paintRssiChart(canvas, history, near, away) {
     ctx.stroke();
   }
   stroke('raw', 'rgba(147,160,181,.9)', 1.25);
-  stroke('med', '#5eb0ff', 2);
-  hline(+near, '#3dd68c', 'קרוב');
-  hline(+away, '#f5b942', 'רחוק');
+  stroke('med', '#2f9e6e', 2);
+  hline(+near, '#5fb3a1', 'קרוב');
+  hline(+away, '#e0a030', 'רחוק');
   return {drew: true, points: samples.length, near: +near, away: +away};
 }
 function mergedPaired(j) {
@@ -2317,14 +2322,14 @@ function gaps(p) {
   st.forEach((d, k) => { if (d > lim) { at[a[k + 1][0]] = 1; min += d; } });
   return {at: at, min: min};
 }
-// Small chart: big-battery % (blue) and 12V (amber) over the parking. No line where nothing was measured.
+// Small chart: big-battery % (green) and 12V (amber) over the parking. No line where nothing was measured.
 function spark(p) {
   const a = (p.pts || []).filter(x => x && x.length >= 3);
   if (a.length < 3) return null;
   const end = a[a.length - 1][0] || 1, hole = gaps(p).at;
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 300 64'); svg.setAttribute('class', 'pspark'); svg.setAttribute('preserveAspectRatio', 'none');
-  [[1, '#6cb6ff'], [2, '#f5b942']].forEach(([i, color]) => {
+  [[1, '#2f9e6e'], [2, '#e0a030']].forEach(([i, color]) => {
     const pts = a.filter(x => n(x[i])); if (pts.length < 2) return;
     const vs = pts.map(x => +x[i]); let lo = Math.min(...vs), hi = Math.max(...vs);
     const pad = i === 1 ? 1 : 0.1; if (hi - lo < pad) { const m = (hi + lo) / 2; lo = m - pad / 2; hi = m + pad / 2; }
@@ -2395,6 +2400,7 @@ window.loadParks = async function () {
   try { const r = await fetch('/api/parks', {cache: 'no-store'}); if (!r.ok) return; h = await r.json(); } catch (e) { return; }
   last = h;
   const parks = h.parks || [], now = h.now || null;
+  window.parkStart = now && now.start;
   renderNow(now); renderList(parks); banner(parks, now);
   const sum = $('parkSum');
   if (now) sum.innerHTML = 'מאז הכיבוי (' + hm(Date.now() - now.start) + '): ' + useText(now, true);

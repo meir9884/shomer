@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#0b1510">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Shomer</title>
@@ -151,6 +151,7 @@
       <button class="pb-x" type="button" id="pbClose" aria-label="סגירה">×</button>
     </div>
     <div class="root" data-nocar>
+    <div class="strip" id="strip" role="status"><i></i><b id="stripTxt">מתחבר לרכב</b><span class="num" id="stripSub"></span></div>
     <div class="hero" id="hero">
       <div class="quick-main ctl" id="quickRow">
         <button type="button" class="qm" data-a="lock"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span>נעילה</span></button>
@@ -159,6 +160,7 @@
       </div>
       <p id="quickResult" class="hero-result" role="status" hidden></p>
       <div class="hero-info">
+        <h2 class="hero-title" id="heroTitle">מתחבר לרכב</h2>
         <div class="hero-soc"><b class="num" id="heroSoc">—</b><small>%</small></div>
         <p class="hero-range" id="heroRange">מתחבר לרכב…</p>
         <div class="hero-tags">
@@ -185,7 +187,7 @@
               <stop offset="0" stop-color="#0b121d"/><stop offset=".45" stop-color="#1b2a40"/><stop offset=".52" stop-color="#22344e"/><stop offset="1" stop-color="#0a101a"/>
             </linearGradient>
             <radialGradient id="floorGlow" cx=".5" cy=".5" r=".5">
-              <stop offset="0" stop-color="#5eb0ff" stop-opacity=".20"/><stop offset=".6" stop-color="#5eb0ff" stop-opacity=".05"/><stop offset="1" stop-color="#5eb0ff" stop-opacity="0"/>
+              <stop offset="0" stop-color="#5fe0a0" stop-opacity=".20"/><stop offset=".6" stop-color="#5fe0a0" stop-opacity=".05"/><stop offset="1" stop-color="#5fe0a0" stop-opacity="0"/>
             </radialGradient>
             <filter id="soft" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="10"/></filter>
             <filter id="glow" x="-50%" y="-200%" width="200%" height="500%"><feGaussianBlur stdDeviation="2.4"/></filter>
@@ -229,6 +231,10 @@
         <button type="button" class="qa" data-a="flash"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg><span>הבהוב</span></button>
         <button type="button" class="qa" id="quickClip" data-needs="rec"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="m16 10 5-3v10l-5-3"/><circle cx="9.5" cy="12" r="2"/></svg><span>שמירת קליפ</span></button>
       </div>
+      <section id="diaryBox">
+        <div class="diary-head"><h2>מה שומר עשה</h2><button type="button" class="plain" data-open="v-activity">כל היומן</button></div>
+        <div class="diary" id="diary"><p class="sec">טוען…</p></div>
+      </section>
       <div class="telemetry" id="telemetry">
         <div class="soc-ring" id="socRing" hidden>
           <svg viewBox="0 0 84 84"><circle class="trk" cx="42" cy="42" r="34"/><circle class="val" id="socArc" cx="42" cy="42" r="34"/></svg>
@@ -918,6 +924,7 @@
 <script src="/carlive.js" defer></script>
 <script src="/carclip.js" defer></script>
 <script src="/car.js" defer></script>
+<script src="/diary.js" defer></script>
 <script src="/app.js" defer></script>
 </body>
 </html>

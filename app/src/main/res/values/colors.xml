@@ -1,26 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- dark automotive tokens for the DiLink landscape screen -->
-    <color name="bg">#07090D</color>
-    <color name="bg_top">#0B1018</color>
-    <color name="bg_bottom">#07090D</color>
-    <color name="card">#121826</color>
-    <color name="surface">#C7121826</color>
-    <color name="ink">#EEF3FB</color>
-    <color name="muted">#93A0B5</color>
-    <color name="faint">#6D7A8F</color>
+    <color name="bg">#0B1510</color>
+    <color name="bg_top">#0F1C15</color>
+    <color name="bg_bottom">#0B1510</color>
+    <color name="card">#14231B</color>
+    <color name="surface">#E614231B</color>
+    <color name="ink">#EAF5EE</color>
+    <color name="muted">#9DBAA9</color>
+    <color name="faint">#668373</color>
     <color name="line">#14FFFFFF</color>
-    <color name="accent">#5EB0FF</color>
-    <color name="accent_soft">#245EB0FF</color>
+    <color name="accent">#5FD69B</color>
+    <color name="accent_soft">#245FE0A0</color>
     <color name="seg_bg">#14FFFFFF</color>
-    <color name="switch_off">#3A4558</color>
+    <color name="switch_off">#3B5346</color>
     <color name="on_ink_muted">#B3FFFFFF</color>
-    <color name="danger">#FFB4B4</color>
-    <color name="danger_bg">#33FF6B6B</color>
-    <color name="warn">#FFD789</color>
-    <color name="warn_bg">#33F5B942</color>
-    <color name="tip">#CFE6FF</color>
-    <color name="tip_bg">#245EB0FF</color>
-    <color name="ok">#3DD68C</color>
-    <color name="ok_bg">#223DD68C</color>
+    <color name="danger">#FFAB98</color>
+    <color name="danger_bg">#33E0603D</color>
+    <color name="warn">#FFD996</color>
+    <color name="warn_bg">#33F3BD58</color>
+    <color name="tip">#BDEED3</color>
+    <color name="tip_bg">#245FE0A0</color>
+    <color name="ok">#5FD69B</color>
+    <color name="ok_bg">#225FE0A0</color>
 </resources>
