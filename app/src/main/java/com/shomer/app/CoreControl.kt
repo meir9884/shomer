@@ -18,7 +18,7 @@ class CoreControl(private val ctx: Context) {
 
     /** Talks to the running core. Short timeouts: the UI must never hang on it. */
     fun call(path: String, body: JSONObject? = null, timeoutMs: Int = 3000): JSONObject? = try {
-        val c = URL("http://127.0.0.1:8080$path").openConnection() as HttpURLConnection
+        val c = URL("http://127.0.0.1:8090$path").openConnection() as HttpURLConnection
         c.connectTimeout = 1500
         c.readTimeout = timeoutMs
         token()?.let { c.setRequestProperty("X-Shomer-Token", it) }
@@ -94,7 +94,9 @@ class CoreControl(private val ctx: Context) {
             )
             Thread.sleep(1000)
         } else {
-            adb.run("mkdir -p $ROOT/state && date > $ROOT/state/updating; ${CoreWatchdog.stopCmd(ROOT)}", 15)
+            // A core from before 0.41 answers on another port, so it looks as if none runs. Its APK is gone after
+            // the update: that is how it is told apart from the new core that the update script may have started.
+            adb.run("mkdir -p $ROOT/state && date > $ROOT/state/updating; ${CoreWatchdog.stopCmd(ROOT)}; $STOP_STALE", 15)
         }
         return start(userAsked = false, afterUpdate = true)
     }
@@ -132,6 +134,10 @@ class CoreControl(private val ctx: Context) {
 
     companion object {
         const val ROOT = "/data/local/tmp/shomer"
+        /** Ends a core whose APK no longer exists. */
+        const val STOP_STALE = "P=\$(pidof shomer.core); if [ -n \"\$P\" ]; then " +
+            "A=\$(tr '\\0' '\\n' < /proc/\$P/environ | sed -n 's/^CLASSPATH=.*:\\(.*\\.apk\\)\$/\\1/p'); " +
+            "[ -n \"\$A\" ] && [ ! -f \"\$A\" ] && kill \$P && sleep 2; fi; true"
         /** BYD's camera framework on DiLink 3; on the classpath now so the camera module can use it later. */
         const val BMM = "/system/framework/bmmcamera.jar"
     }

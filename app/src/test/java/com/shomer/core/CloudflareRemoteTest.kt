@@ -125,7 +125,7 @@ class CloudflareRemoteTest {
         official.writeBytes("head/etc/resolv.conftail".toByteArray())
         val home = File(dir, "home")
         val exe = CloudflaredDns.prepareExecutable(official, home, resolvPresent = false)
-        assertEquals(File(home, "libcloudflared.so").path, exe.path)
+        assertEquals(File(home, "libnet2.so").path, exe.path)
         assertTrue(String(exe.readBytes()).contains(CloudflaredDns.PATCHED_RESOLV))
         CloudflaredDns.writeResolv(home, listOf("1.0.0.1"))
         assertEquals("nameserver 1.0.0.1\n", File(home, "resolv.conf.cf").readText())

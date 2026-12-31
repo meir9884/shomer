@@ -16,7 +16,7 @@
     <string name="st_off">כבוי</string>
     <string name="st_starting">מפעיל… אם מופיע חלון "לאפשר ניפוי באגים", סמנו "אפשר תמיד" ואשרו (יש עד 2 דקות)</string>
     <string name="st_stopping">עוצר…</string>
-    <string name="dashboard_hint">בטלפון, באותה רשת: http://%1$s:8080</string>
+    <string name="dashboard_hint">בטלפון, באותה רשת: http://%1$s:8090</string>
     <string name="pin_title">קוד לדשבורד בטלפון</string>
     <string name="pin_hint">4 עד 8 ספרות</string>
     <string name="save">שמירה</string>

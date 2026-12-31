@@ -60,9 +60,9 @@ internal object OtaInstall {
         |note "helper start"
         |T=${'$'}(cat "${'$'}R/state/token" 2>/dev/null)
         |[ -n "${'$'}T" ] || fail "no token"
-        |GATE=${'$'}(curl -s -m 4 -H "x-shomer-token: ${'$'}T" http://127.0.0.1:8080/api/ota/gate)
+        |GATE=${'$'}(curl -s -m 4 -H "x-shomer-token: ${'$'}T" http://127.0.0.1:8090/api/ota/gate)
         |echo "${'$'}GATE" | grep -q '"allow":true' || fail "install gate closed"
-        |curl -s -m 5 -X POST -H "x-shomer-token: ${'$'}T" -d "{}" http://127.0.0.1:8080/api/prepare-update >/dev/null
+        |curl -s -m 5 -X POST -H "x-shomer-token: ${'$'}T" -d "{}" http://127.0.0.1:8090/api/prepare-update >/dev/null
         |for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
         |  pidof shomer.core >/dev/null || break
         |  sleep 1

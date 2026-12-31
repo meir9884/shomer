@@ -6,15 +6,18 @@
 set -eo pipefail
 APK=$1; D=${2:-${SHOMER_CAR:-10.0.0.144:5555}}   # home Wi-Fi; on the phone hotspot it is 172.20.10.10:5555
 adb connect "$D" >/dev/null
+# The dashboard moved from 8080 to 8090 in 0.41 (8080 belongs to OverDrive). Ask the version that is installed now.
+MINOR=$(adb -s "$D" shell 'dumpsys package com.shomer.app' | sed -n 's/.*versionName=0\.\([0-9]*\)\..*/\1/p' | sort -n | tail -1)
+WEB=8090; if [ -n "$MINOR" ] && [ "$MINOR" -lt 41 ]; then WEB=8080; fi
 # Requires the live sensor endpoint introduced in 0.19.0. Never infer parking from logs.
-if ! adb -s "$D" shell 'T=$(cat /data/local/tmp/shomer/state/token) && curl -fsS -m 4 -H "x-shomer-token: $T" -d "{}" http://127.0.0.1:8080/api/power/check' |
+if ! adb -s "$D" shell "WEB=$WEB;"'T=$(cat /data/local/tmp/shomer/state/token) && curl -fsS -m 4 -H "x-shomer-token: $T" -d "{}" http://127.0.0.1:$WEB/api/power/check' |
     jq -es 'length == 1 and (.[0] | .ready == true and .power == "ON" and .gear == "P" and .speed == 0)' >/dev/null
 then
     echo "Install blocked. Require jq, running Shomer 0.19.0+, live ON, P and zero speed." >&2
     exit 1
 fi
 adb -s "$D" install -r "$APK"
-adb -s "$D" shell '
+adb -s "$D" shell "WEB=$WEB;"'
 # One-time BYD start-control: append Shomer, never replace the existing whitelist.
 append_ssc() {
   ns=$1
@@ -38,7 +41,7 @@ APP_UID=$(pm list packages -U com.shomer.app | sed -n 's/.*uid://p')
 [ -n "$APP_UID" ] && cmd appops set --uid "$APP_UID" FINE_LOCATION allow || true
 R=/data/local/tmp/shomer; T=$(cat $R/state/token 2>/dev/null)
 pm grant com.shomer.app android.permission.RECORD_AUDIO; appops set com.shomer.app SYSTEM_ALERT_WINDOW allow
-[ -n "$T" ] && curl -s -m 5 -X POST -H "x-shomer-token: $T" -d "{}" http://127.0.0.1:8080/api/prepare-update >/dev/null
+[ -n "$T" ] && curl -s -m 5 -X POST -H "x-shomer-token: $T" -d "{}" http://127.0.0.1:$WEB/api/prepare-update >/dev/null
 date > $R/state/updating
 if [ -f $R/state/watchdog.pid ]; then W=$(cat $R/state/watchdog.pid); [ -n "$W" ] && kill $W 2>/dev/null; rm -f $R/state/watchdog.pid; fi
 for i in $(seq 1 15); do pidof shomer.core >/dev/null || break; sleep 1; done

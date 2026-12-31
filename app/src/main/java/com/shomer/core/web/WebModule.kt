@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
 
 /**
- * The dashboard and API on port 8080. Small and bounded: 4 worker threads from the start
+ * The dashboard and API on port 8090. Small and bounded: 4 worker threads from the start
  * (a clip download must not sit in front of /api/status), a short queue, 10 s read timeouts,
  * capped request sizes. The page itself is read straight from the APK,
  * so there is nothing to unpack or keep in sync on disk.
@@ -893,9 +893,10 @@ class WebModule : Module {
     }
 
     companion object {
-        const val PORT = 8080
+        /** Not 8080: OverDrive is built around that port and both apps run in the same car. */
+        const val PORT = 8090
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.40.0"
+        const val VERSION = "0.41.0"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

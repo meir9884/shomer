@@ -222,7 +222,7 @@ class DashboardActivity : Activity() {
 
     private companion object {
         const val TAG = "ShomerDash"
-        const val BASE = "http://127.0.0.1:8080"
+        const val BASE = "http://127.0.0.1:8090"
         /** The page navigates here when its session is gone (see app.js); never leaves the app. */
         const val SESSION_URL = "shomer://session"
         const val WAITING = "<html dir='rtl'><head><style>a{display:inline-block;margin:0 8px;padding:18px 34px;border-radius:18px;" +

@@ -43,7 +43,7 @@ internal class LocalUpdate(private val screen: Activity, private val control: Co
     private fun prepare(): Pair<File, String> {
         check(coreReady()) { "נדרשת ליבה פעילה" }
         val token = checkNotNull(control.currentToken()) { "אין חיבור לליבה" }
-        val c = URL("http://127.0.0.1:8080/api/update/file").openConnection() as HttpURLConnection
+        val c = URL("http://127.0.0.1:8090/api/update/file").openConnection() as HttpURLConnection
         c.instanceFollowRedirects = false
         c.connectTimeout = 2000
         c.readTimeout = 8000

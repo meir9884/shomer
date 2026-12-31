@@ -5,8 +5,8 @@
                  ▲  ReverseOverlay (חלון מעל BYD)            ├─ vehicle/   הילוך, הדלקה, מהירות, הגה (BYD API דרך reflection), GPS
                  │  BridgeProvider (טוקן)                    ├─ camera/    AVMCamera → מעבר GPU אחד → HEVC 2560×1920 + משטח לחלון
                  └──────────────────────────────────────────  │             GuidePainter: קווי BYD לפי ההגה
-                                                              ├─ web/       HTTP :8080, דשבורד מתוך ה-APK, כניסה עם PIN
-טלפון (דפדפן/PWA) ─────────────── :8080 ─────────────────────▶├─ health/    CPU וחום, מוריד עומס כשהרכב עמוס
+                                                              ├─ web/       HTTP :8090, דשבורד מתוך ה-APK, כניסה עם PIN
+טלפון (דפדפן/PWA) ─────────────── :8090 ─────────────────────▶├─ health/    CPU וחום, מוריד עומס כשהרכב עמוס
                                                               ├─ live       /api/live על אותו שרת: יחידות HEVC שכבר קודדו, רק כשיש צופה
                                                               └─ ModuleHost, RestartPolicy, CrashJournal (מצב בטוח), דגל עצירה
 ```

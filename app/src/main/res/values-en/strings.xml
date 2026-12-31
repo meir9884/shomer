@@ -14,7 +14,7 @@
     <string name="st_off">Off</string>
     <string name="st_starting">Starting… If the car asks to allow debugging, allow it</string>
     <string name="st_stopping">Stopping…</string>
-    <string name="dashboard_hint">On your phone, same network: http://%1$s:8080</string>
+    <string name="dashboard_hint">On your phone, same network: http://%1$s:8090</string>
     <string name="pin_title">Code for the phone dashboard</string>
     <string name="pin_hint">4 to 8 digits</string>
     <string name="save">Save</string>

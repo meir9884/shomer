@@ -8,7 +8,7 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * Live view on the dashboard's own HTTP ports (LAN :8080 and tunnel :8081).
+ * Live view on the dashboard's own HTTP ports (LAN :8090 and tunnel :8081).
  * Frames are the hardware encoder's access units, wrapped as fMP4. The tap is installed
  * only while at least one viewer is connected, so a parked car with nobody watching
  * does not copy the bitstream. Dewarp and zoom stay on the phone.

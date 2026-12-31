@@ -6,10 +6,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// Official Cloudflare static linux-arm64, packaged like libzrok.so (extracted, then executed).
+// Official Cloudflare static linux-arm64, packaged like libnet1.so (extracted, then executed).
 val cloudflaredVersion = "2026.12.2"
 val cloudflaredSha256 = "4dcab96c353485a9b7f3919c2762f2875560553469460c821a696b6f16e2d947"
-val cloudflaredOut = layout.projectDirectory.file("src/main/jniLibs/arm64-v8a/libcloudflared.so")
+val cloudflaredOut = layout.projectDirectory.file("src/main/jniLibs/arm64-v8a/libnet2.so")
 
 fun sha256Hex(f: File): String {
     val md = MessageDigest.getInstance("SHA-256")
@@ -55,8 +55,8 @@ android {
         // 29 = the head unit's Android 10. The privileged work runs in the core process
         // (shell UID), so the app itself needs no old-target tricks.
         targetSdk = 29
-        versionCode = 73
-        versionName = "0.40.0"
+        versionCode = 74
+        versionName = "0.41.0"
     }
 
     // Fixed signing key (GitHub secret) so every build updates in place.

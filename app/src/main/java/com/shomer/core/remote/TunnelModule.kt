@@ -13,9 +13,9 @@ import java.util.concurrent.TimeUnit
 /**
  * Remote access from anywhere over the car's own internet.
  *
- * Default remains zrok v2 (official Android build as libzrok.so): fixed
+ * Default remains zrok v2 (official Android build as libnet1.so): fixed
  * `https://<name>.shares.zrok.io`. Optional Cloudflare Tunnel uses the official
- * linux-arm64 `cloudflared` packaged as libcloudflared.so. Both forward only to
+ * linux-arm64 `cloudflared` packaged as libnet2.so (neutral names: OverDrive kills every process named after its own tunnels). Both forward only to
  * `http://127.0.0.1:8081`, where the web server treats every request as remote
  * (PIN + one-time Telegram code). Tokens never leave [remote.conf] except as
  * process argv for the child, and are stripped from logs and API replies.
@@ -41,7 +41,7 @@ class TunnelModule : Module {
         this.core = core
         store = RemoteConf(File(core.paths.state, "remote.conf"))
         zrokHome = File(core.paths.state, "zrok").apply { mkdirs() }
-        cfHome = File(core.paths.state, "cloudflared").apply { mkdirs() }
+        cfHome = File(core.paths.state, "net2").apply { mkdirs() }
         core.remote = this
         running = true
         thread = Thread({ loop() }, "mod-remote").apply { isDaemon = true; start() }
@@ -162,8 +162,8 @@ class TunnelModule : Module {
         dir?.let { File(it, name) }?.takeIf { it.exists() }
     } catch (_: Throwable) { null }
 
-    private fun zrokBinary(): File? = nativeLib("libzrok.so")
-    private fun cfBinary(): File? = nativeLib("libcloudflared.so")
+    private fun zrokBinary(): File? = nativeLib("libnet1.so")
+    private fun cfBinary(): File? = nativeLib("libnet2.so")
 
     private fun zrokBuilder(vararg args: String): ProcessBuilder {
         val bin = zrokBinary() ?: error("missing zrok")

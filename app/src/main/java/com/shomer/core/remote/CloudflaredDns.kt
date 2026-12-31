@@ -52,8 +52,8 @@ object CloudflaredDns {
     fun prepareExecutable(official: File, home: File, resolvPresent: Boolean = systemResolvPresent()): File {
         home.mkdirs()
         if (resolvPresent) return official
-        val patched = File(home, "libcloudflared.so")
-        val stamp = File(home, "libcloudflared.stamp")
+        val patched = File(home, "libnet2.so")
+        val stamp = File(home, "libnet2.stamp")
         val key = "${official.length()}:${official.lastModified()}"
         if (!(patched.exists() && stamp.exists() && stamp.readText() == key && patched.canExecute())) {
             patched.writeBytes(patchResolvPath(official.readBytes()))
