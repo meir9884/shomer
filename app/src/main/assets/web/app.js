@@ -76,7 +76,7 @@ function render(s) {
   window.shomerStatus = s;
   window.paintQuickLive && window.paintQuickLive(v);
   $('powerNow').textContent = (POWER[v.power] || 'מצב לא ידוע') + ' · ' + v.gear + ' · ' + new Date().toLocaleTimeString('he-IL');
-  $('state').textContent = s.safeMode ? 'מצב בטוח' : (s.recorder ? 'פועל ומקליט' : 'פועל');
+  $('state').textContent = s.safeMode ? 'מצב בטוח' : (s.recorder && s.recorder.recording ? 'פועל ומקליט' : 'פועל');
   $('drive').textContent = (POWER[v.power] || v.power) + ' · ' + v.gear + ' · ' + v.speed + ' קמ״ש';
   $('cpu').textContent = h.systemCpu < 0 ? '—' : h.systemCpu + '% · ' + h.tempC + '°C';
   const ul = $('modules'); ul.textContent = '';
