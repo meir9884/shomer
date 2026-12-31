@@ -6,6 +6,7 @@ class ShomerApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AppLog.add(this, "app process started")
+        EarlyStore.prepare(this)
         BootReceiver.registerScreenOn(this)
         RecoverReceiver.schedule(this)
         ReviveJob.ensure(this)

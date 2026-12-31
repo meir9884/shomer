@@ -21,6 +21,7 @@ object CoreMain {
     private const val INSTANCE_LOCK = "shomer.core.lock"
     private const val BOOT_GRACE_MS = 60_000L
     private const val BOOT_GRACE_DARK_MS = 30_000L
+    private const val UNLOCK_WAIT_S = 60
 
     fun graceLeft(upMs: Long, screenOn: Boolean): Long =
         ((if (screenOn) BOOT_GRACE_MS else BOOT_GRACE_DARK_MS) - upMs).coerceAtLeast(0)
@@ -74,6 +75,14 @@ object CoreMain {
         // Right after boot the car's own services need the CPU: wait until the head unit has been up a minute.
         // With the screen off nobody is using the car, so half of that is enough and Shomer beats the sleep timer.
         while (graceLeft(android.os.SystemClock.uptimeMillis(), bootWake.screenOn()) > 0) {
+            bootWake.poke()
+            Thread.sleep(1_000)
+        }
+        // Shared storage opens only at the first unlock, a few seconds later; the core outlives the app, so it waits here.
+        for (i in 0 until UNLOCK_WAIT_S) {
+            // The property is empty until the unlock. Long after boot there is nothing to wait for.
+            if (android.os.SystemClock.elapsedRealtime() > 180_000 ||
+                (prop("sys.user.0.ce_available") == "true" && prop("sys.boot_completed") == "1")) break
             bootWake.poke()
             Thread.sleep(1_000)
         }

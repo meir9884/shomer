@@ -35,8 +35,9 @@ class AdbLink(private val ctx: Context) {
     }
 
     private fun keyPair(): AdbKeyPair {
-        val priv = File(ctx.filesDir, "adbkey")
-        val pub = File(ctx.filesDir, "adbkey.pub")
+        val dir = EarlyStore.keyDir(ctx)
+        val priv = File(dir, "adbkey")
+        val pub = File(dir, "adbkey.pub")
         if (!priv.exists() || !pub.exists()) AdbKeyPair.generate(priv, pub)
         return AdbKeyPair.read(priv, pub)
     }

@@ -23,7 +23,8 @@ object CoreWatchdog {
         |mkdir -p ${'$'}R/state ${'$'}R/logs
         |if [ -f "${'$'}PIDF" ]; then
         |  OLD=${'$'}(cat "${'$'}PIDF" 2>/dev/null)
-        |  if [ -n "${'$'}OLD" ] && [ "${'$'}OLD" != "${'$'}${'$'}" ] && kill -0 "${'$'}OLD" 2>/dev/null; then
+        |  if [ -n "${'$'}OLD" ] && [ "${'$'}OLD" != "${'$'}${'$'}" ] && kill -0 "${'$'}OLD" 2>/dev/null &&
+        |     grep -q $SCRIPT_NAME "/proc/${'$'}OLD/cmdline" 2>/dev/null; then
         |    exit 0
         |  fi
         |fi

@@ -190,6 +190,8 @@ class OtaManager : Module {
         val resolved = OtaFeed.resolve(feed, body, token) { url -> OtaHttp.getText(url, token) }
         latest = resolved.latest
         apkUrl = resolved.apkUrl
+        // A file left from the previous update must not be installed as the new version.
+        if (verified?.let { OtaPolicy.sha256Matches(it, resolved.latest.sha256) } == false) verified = null
         Log.i(TAG, "latest ${resolved.latest.versionName} (${resolved.latest.versionCode})")
     }
 
@@ -286,9 +288,9 @@ class OtaManager : Module {
             if (!apk.isFile || !OtaPolicy.sha256Matches(apk, parsed.sha256)) {
                 f.delete(); return
             }
-            latest = parsed
-            verified = apk
             if (OtaPolicy.newer(currentCode, parsed.versionCode)) {
+                latest = parsed
+                verified = apk
                 set("idle", 100, "העדכון הורד ומוכן להתקנה")
             } else f.delete()
         } catch (_: Throwable) {
@@ -302,7 +304,9 @@ class OtaManager : Module {
         val want = pending.readText().trim()
         pending.delete()
         File(core.paths.state, "ota-queue").delete()
-        if (want.isNotEmpty() && (currentName == want || currentName == WebModule.VERSION)) {
+        if (want.isNotEmpty() && currentName != want) {
+            fail("core", IllegalStateException("עדיין מותקנת $currentName ולא $want"))
+        } else if (want.isNotEmpty()) {
             val text = "Shomer עודכן לגרסה $currentName"
             log("updated", "core", true, text)
             core.notifier?.takeIf { it.ready }?.send(text)

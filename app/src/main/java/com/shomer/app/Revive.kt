@@ -17,12 +17,15 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object Revive {
     private const val HOLD_MS = 150_000L
-    private const val TRIES = 12
-    private const val GAP_MS = 5_000L
+    private const val TRIES = 30
+    private const val QUICK_TRIES = 20
     private val busy = AtomicBoolean(false)
 
     /** Another try helps only while ADB did not answer; anything else is a decision (stopped, started). */
     fun again(result: String, attempt: Int) = result.startsWith("adb") && attempt < TRIES
+
+    /** Every second at first: after a restart while parked the app may have only seconds before BYD kills it. */
+    fun gapMs(attempt: Int) = if (attempt <= QUICK_TRIES) 1_000L else 5_000L
 
     /** Blocks; call from a worker thread. [rewatch] also puts the shell loop back when the core is already up. */
     fun run(ctx: Context, why: String, rewatch: Boolean = false) {
@@ -43,8 +46,8 @@ object Revive {
                 AppLog.add(app, "core down, reviving ($why)")
                 var n = 1
                 while (again(c.start(userAsked = false), n)) {
+                    Thread.sleep(gapMs(n))
                     n++
-                    Thread.sleep(GAP_MS)
                 }
                 // The core takes its own wake lock as soon as it runs; hold ours until it answers.
                 for (i in 0 until 20) { if (c.isRunning()) break; Thread.sleep(3_000) }
@@ -53,7 +56,6 @@ object Revive {
                 try { lock?.takeIf { it.isHeld }?.release() } catch (_: Throwable) {}
             }
         } catch (t: Throwable) {
-            // Before the first unlock the app's settings are not readable yet; the next wake tries again.
             AppLog.add(app, "revive failed ($why): ${t.javaClass.simpleName} ${t.message}")
         } finally {
             busy.set(false)

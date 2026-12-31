@@ -36,6 +36,11 @@ class CoreWatchdogTest {
         assertEquals(0, runUntilExit(stopped = false, updating = true))
     }
 
+    @Test fun pidOfAnotherProcessIsNotTakenForTheWatchdog() {
+        val s = CoreWatchdog.script("/data/local/tmp/shomer")
+        assertTrue(s.contains("grep -q watchdog.sh \"/proc/\$OLD/cmdline\""))
+    }
+
     private fun runUntilExit(stopped: Boolean, updating: Boolean): Int {
         val root = createTempDir()
         File(root, "state").mkdirs()

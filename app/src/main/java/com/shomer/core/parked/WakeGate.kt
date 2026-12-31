@@ -27,6 +27,8 @@ object WakeGate {
     /** [dump]: `dumpsys activity services <component>`. */
     fun bound(dump: String?): Boolean = dump != null && "WakeService" in dump && "app=ProcessRecord" in dump
 
+    @Volatile private var retried = false
+
     @Synchronized
     fun ensure() {
         val now = read() ?: return
@@ -36,6 +38,9 @@ object WakeGate {
             ShellSettings.run("settings", "put", "secure", "accessibility_enabled", "1")
         if (waitBound(10)) { Log.i(TAG, "wake service is bound"); return }
         // A bind that was refused once stays pending: take our entry out and put it back while the app is alive.
+        // Once per run only: each time leaves two seconds without our entry, and at a restart the entry is all that counts.
+        if (retried) return
+        retried = true
         val again = read() ?: return
         val rest = without(again)
         if (rest.isEmpty()) ShellSettings.run("settings", "delete", "secure", KEY) else write(rest)
@@ -43,7 +48,7 @@ object WakeGate {
         write(merged(read() ?: rest) ?: return)
         ShellSettings.run("settings", "put", "secure", "accessibility_enabled", "1")
         if (waitBound(15)) Log.i(TAG, "wake service is bound (second try)")
-        else Log.w(TAG, "wake service is listed but not bound: a restart while parked may leave Shomer down")
+        else Log.w(TAG, "wake service is listed but not bound now (it is bound again at the next restart)")
     }
 
     /** Null when the list could not be read: then nothing is written, so no other service is ever lost. */

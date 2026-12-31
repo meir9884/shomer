@@ -14,7 +14,7 @@ import java.net.URL
  */
 class CoreControl(private val ctx: Context) {
     private val adb = AdbLink(ctx)
-    private val prefs = ctx.getSharedPreferences("core", Context.MODE_PRIVATE)
+    private val prefs = EarlyStore.prefs(ctx)
 
     /** Talks to the running core. Short timeouts: the UI must never hang on it. */
     fun call(path: String, body: JSONObject? = null, timeoutMs: Int = 3000): JSONObject? = try {
