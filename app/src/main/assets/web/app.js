@@ -584,7 +584,15 @@ function beside(c, step) {
   // just kept, so it left this list: go on from its time
   return (step > 0 ? l.find(x => x.t > c.t) : l.filter(x => x.t < c.t).pop()) || null;
 }
+/** What there is and where, over the list. With Shomer's cameras off the list only holds old clips. */
+function paintWhere() {
+  const all = lib ? listOf(lib, 'all') : [], sd = all.filter(c => c.storage === 'sd').length;
+  $('libWhere').hidden = !lib;
+  $('libWhere').textContent = 'בכרטיס: ' + sd + ' · באחסון הפנימי: ' + (all.length - sd) + (all.length ? ' · ' + fmtSize(all.reduce((n, c) => n + (c.size || 0), 0)) : '')
+    + (window.shomerCamsOff ? '. המצלמות של Shomer כבויות, ולכן לא נוספות כאן הקלטות חדשות.' : '');
+}
 function drawLib() {
+  paintWhere();
   const sign = lib && kind + JSON.stringify(kind === 'events' || kind === 'saved' ? lib[kind] : lib);
   if (sign && sign === drawn) return; // nothing new: keep the rows and the place in the list
   const ul = $('clips'), rows = Math.max(40, drawnKind === kind ? ul.children.length : 0);

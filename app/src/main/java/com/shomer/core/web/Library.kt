@@ -33,7 +33,8 @@ class Library(private val bases: List<File>, private val writing: File? = null) 
             photos += photos(File(base, "saved"), "saved/")
         }
         val dayArr = JSONArray()
-        byDay.keys.sortedDescending().take(days).forEach { day ->
+        // A day whose files are gone leaves an empty folder behind: not a day with recordings.
+        byDay.filterValues { it.isNotEmpty() }.keys.sortedDescending().take(days).forEach { day ->
             val clips = JSONArray()
             byDay[day].orEmpty().sortedByDescending { it.optString("id") + it.optString("storage") }
                 .forEach { clips.put(it) }

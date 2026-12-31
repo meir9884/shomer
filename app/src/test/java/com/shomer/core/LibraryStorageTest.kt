@@ -43,6 +43,16 @@ class LibraryStorageTest {
         root.deleteRecursively()
     }
 
+    @Test fun aDayWithoutFilesIsNotListed() {
+        val root = newRoot("empty")
+        java.io.File(root, "rec/2026-12-30").mkdirs()
+        writeClip(root, "rec/2026-12-23/101500.mp4")
+        val days = Library(root).list().getJSONArray("days")
+        assertEquals(1, days.length())
+        assertEquals("2026-12-23", days.getJSONObject(0).getString("day"))
+        root.deleteRecursively()
+    }
+
     @Test fun keptClipWithACopyIsOneRowAndDeletesBoth() {
         val a = newRoot("in"); val b = newRoot("card")
         val id = "saved/2026-12-28_001302.mp4"
