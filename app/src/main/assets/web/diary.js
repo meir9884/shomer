@@ -61,10 +61,12 @@
   function strip(s, parkStart, now) {
     if (!s || !s.vehicle) return {text: 'אין קשר לרכב', sub: 'מנסה שוב', bad: true};
     const rec = s.recorder, file = rec && rec.recording, on = typeof file === 'string' && file.length > 3;
-    if (s.vehicle.on) return on ? {text: 'מקליט', sub: s.vehicle.gear === 'P' ? 'הרכב דולק' : 'בנסיעה'} : {text: 'הרכב דולק', sub: 'לא מקליט'};
+    const off = !!rec && rec.cameras === 'off', OFF = 'המצלמות כבויות ב-Shomer';
+    if (s.vehicle.on) return on ? {text: 'מקליט', sub: s.vehicle.gear === 'P' ? 'הרכב דולק' : 'בנסיעה'} : {text: 'הרכב דולק', sub: off ? OFF : 'לא מקליט'};
     if (s.vehicle.power !== 'OFF' && s.vehicle.power !== 'ACCESSORY') return {text: 'מצב הרכב לא ידוע', sub: '', bad: true};
     const min = parkStart ? Math.max(0, Math.floor((now - parkStart) / 60000)) : 0;
     const time = !min ? '' : min < 60 ? min + ' דק׳' : Math.floor(min / 60) + ':' + String(min % 60).padStart(2, '0') + ' שע׳';
+    if (off) return {text: 'הרכב חונה', sub: OFF};
     const guard = String(rec && rec.sentry && rec.sentryState || '');
     if (guard === 'שומר' || guard.indexOf('אירוע') === 0) return {text: 'שומר על הרכב', sub: time};
     if (guard.indexOf('נעצר') === 0) return {text: 'השמירה נעצרה', sub: guard.replace(/^נעצר:\s*/, ''), bad: true};

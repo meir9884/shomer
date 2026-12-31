@@ -101,7 +101,6 @@ class RecorderModule : Module, RecorderControl {
         configFile = File(core.paths.state, "recorder.conf")
         config = RecorderConfig.load(configFile)
         token = try { core.paths.tokenFile.readText().trim() } catch (_: Throwable) { "" }
-        if (!config.enabled) { status = "כבוי בהגדרות"; return }
         storage = Storage()
         Gallery.token = token
         Gallery.allowed = { storage?.cardAllowed == true && core.vehicle.value.power.on }
@@ -152,6 +151,18 @@ class RecorderModule : Module, RecorderControl {
     override val audioOn get() = config.audio
     override val reverseViewOn get() = config.reverseView
 
+    override val cameras get() = CameraSwitch.state(config.enabled, session != null)
+
+    /** Sentry's own setting is kept, so switching the cameras on again brings everything back as it was. */
+    override fun setCameras(on: Boolean) {
+        config = config.copy(enabled = on).also { it.save(configFile) }
+        Log.i(TAG, "cameras switched ${if (on) "on" else "off"} by the user")
+        h?.post {
+            if (on) { cameraLost = false; batteryStop = null }
+            decide()
+        }
+    }
+
     override fun setAudio(on: Boolean) {
         config = config.copy(audio = on).also { it.save(configFile) }
         h?.post {
@@ -169,6 +180,7 @@ class RecorderModule : Module, RecorderControl {
 
     override fun saveClip(): String {
         val st = storage ?: return "ההקלטה לא פעילה"
+        if (!config.enabled) return "המצלמות כבויות ב-Shomer"
         val handler = h
         if (handler == null) return saveClipNow(st)
         val done = java.util.concurrent.CountDownLatch(1)
@@ -212,6 +224,7 @@ class RecorderModule : Module, RecorderControl {
     private val driveInputs = com.shomer.core.vehicle.DriveInputs()
 
     private fun wanted(v: VehicleState, health: Health): Boolean =
+        config.enabled &&
         // While stopped, wait for the load to pass; while recording, ride out a short peak.
         !(if (session == null) health.level == Level.CRITICAL else strain.mustStop(health, SystemClock.elapsedRealtime())) &&
             (v.power.on || sentryWanted(v))
@@ -242,7 +255,7 @@ class RecorderModule : Module, RecorderControl {
     private fun parked(v: VehicleState) = v.power == com.shomer.core.vehicle.Power.OFF || v.power == com.shomer.core.vehicle.Power.ACCESSORY
 
     private fun sentryWanted(v: VehicleState): Boolean =
-        config.sentry && parked(v) && !cameraLost && parkedSince != 0L && batteryStop == null && schedule.matchesNow()
+        config.enabled && config.sentry && parked(v) && !cameraLost && parkedSince != 0L && batteryStop == null && schedule.matchesNow()
 
     private val schedule get() = SentrySchedule.parse(config.sentrySchedule)
 
@@ -285,7 +298,7 @@ class RecorderModule : Module, RecorderControl {
                 parkedSince = SystemClock.elapsedRealtime()
                 // Instant: vold unmounts the SD ~5 s later and SIGINTs whoever still holds a file there.
                 releaseParkedSd()
-                if (config.sentry) core.notifier?.send("🅿️ הרכב כבוי. Sentry שומר על הרכב.")
+                if (config.enabled && config.sentry) core.notifier?.send("🅿️ הרכב כבוי. Sentry שומר על הרכב.")
             }
         } else if (v.power.on) {
             storage?.cardAllowed = true
@@ -295,7 +308,7 @@ class RecorderModule : Module, RecorderControl {
         }
         if (sentryWanted(v)) keeper.start() else keeper.stop()
         h?.removeCallbacks(scheduleTick)
-        if (config.sentry && parked(v) && !schedule.always) h?.postDelayed(scheduleTick, 60_000)
+        if (config.enabled && config.sentry && parked(v) && !schedule.always) h?.postDelayed(scheduleTick, 60_000)
     }
 
     /** Parked and quiet → nothing to disk (memory pre-roll only); an event → write. */
@@ -446,14 +459,24 @@ class RecorderModule : Module, RecorderControl {
                     handler.postDelayed(retryDecide, QUIET_MS - quietFor.coerceAtMost(QUIET_MS) + 100)
                     return
                 }
+                if (session != null && !config.enabled && !CameraSwitch.mayClose(v.power.on, v.gear.label, v.speedKmh, quietFor)) {
+                    // Switched off by the user: the camera goes on until the car stands in P. A car event looks again.
+                    if (v.power.on && v.gear == Gear.P && v.speedKmh == 0 || !v.power.on) {
+                        handler.removeCallbacks(retryDecide)
+                        handler.postDelayed(retryDecide, QUIET_MS)
+                    }
+                    return
+                }
                 if (session != null) {
                     endSession(when {
+                        !config.enabled -> "cameras switched off"
                         v.reversing -> "reverse"
                         health.level == Level.CRITICAL -> "strain"
                         else -> "car off"
                     })
                 }
                 status = when {
+                    !config.enabled -> "כבוי בהגדרות"
                     !v.power.on && cameraLost -> "חונה: הרכב כיבה את המצלמות"
                     !v.power.on && batteryStop != null -> "Sentry נעצר: $batteryStop"
                     !v.power.on && config.sentry && !schedule.matchesNow() -> "Sentry ממתין לשעות שנקבעו"
@@ -642,7 +665,7 @@ class RecorderModule : Module, RecorderControl {
                     }
                 }
             }
-            try { Thread.sleep(if (showRear) 50 else if (log) 100 else 400) } catch (_: InterruptedException) { break }
+            try { Thread.sleep(if (showRear) 50 else if (log) 100 else if (s == null) 1_000 else 400) } catch (_: InterruptedException) { break }
         }
     }
 
@@ -997,6 +1020,7 @@ class RecorderModule : Module, RecorderControl {
     }
 
     override val sentryState: String get() = when {
+        !config.enabled -> "כבוי: המצלמות כבויות ב-Shomer"
         !config.sentry -> "כבוי"
         !parked(core.vehicle.value) -> "יופעל כשהרכב ייכבה"
         inEvent() -> "אירוע: מצלמה $eventCam"
@@ -1062,7 +1086,7 @@ class RecorderModule : Module, RecorderControl {
         private const val SNAP_H = 960
         private const val STEER_LOG_KMH = 20
         private const val TAG = "Recorder"
-        private const val QUIET_MS = 3_000L
+        private const val QUIET_MS = CameraSwitch.QUIET_MS
         private val STAMP = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
     }
 }

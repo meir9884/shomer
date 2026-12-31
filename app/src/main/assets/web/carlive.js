@@ -144,7 +144,7 @@
     if (document.hidden) { snapT = setTimeout(still, 1000); return; }
     const next = new Image();
     next.onload = () => { if (!opened) return; stillAt = Date.now(); img.src = next.src; paint(); snapT = setTimeout(still, 400); };
-    next.onerror = () => { if (!opened) return; $('clWait').textContent = 'המצלמות לא פעילות עכשיו'; paint(); snapT = setTimeout(still, 1500); };
+    next.onerror = () => { if (!opened) return; $('clWait').textContent = window.shomerCamsOff ? 'המצלמות כבויות בהגדרות של Shomer' : 'המצלמות לא פעילות עכשיו'; paint(); snapT = setTimeout(still, 1500); };
     next.src = '/api/snapshot?t=' + Date.now();
   }
 

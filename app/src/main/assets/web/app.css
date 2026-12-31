@@ -667,3 +667,4 @@ html:not(.car) .telemetry{margin:0 0 14px;background:var(--card);border-radius:0
 .light .temp-scale .cold{color:#1c6e9c}
 #tab-trips input,#tab-home input{letter-spacing:0}
 .pill.warn{margin:0;padding:5px 12px;border-radius:999px;background:var(--card);line-height:1.4}
+#saveClip:disabled,.car #carClip:disabled,input.sw:disabled{opacity:.45}

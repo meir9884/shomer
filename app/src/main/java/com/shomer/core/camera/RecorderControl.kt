@@ -5,6 +5,10 @@ interface RecorderControl {
     /** Keeps the last ~2 minutes (the previous segment and the current one) in the protected "saved" folder. */
     fun saveClip(): String
 
+    /** "on", "closing" (switched off, waits for P) or "off". See [CameraSwitch]. */
+    val cameras: String get() = "on"
+    fun setCameras(on: Boolean) {}
+
     val audioOn: Boolean
     fun setAudio(on: Boolean)
 

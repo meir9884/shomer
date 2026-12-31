@@ -38,6 +38,9 @@ test("the strip says guarding only when the guard really runs", () => {
   assert.equal(D.strip(s("כבוי", false), T, T).sub, "השמירה כבויה");
   assert.equal(D.strip({vehicle: {on: false, power: "UNKNOWN"}}, 0, T).bad, true);
   assert.equal(D.strip(null, 0, T).bad, true);
+  const off = {vehicle: {on: false, power: "OFF"}, recorder: {cameras: "off", sentry: true, sentryState: "כבוי: המצלמות כבויות ב-Shomer"}};
+  assert.deepEqual(D.strip(off, T, T), {text: "הרכב חונה", sub: "המצלמות כבויות ב-Shomer"});
+  assert.equal(D.strip({vehicle: {on: true, gear: "D"}, recorder: {cameras: "off"}}, 0, T).sub, "המצלמות כבויות ב-Shomer");
 });
 
 test("the font and the diary are served offline", () => {

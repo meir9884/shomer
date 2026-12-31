@@ -289,7 +289,7 @@ class AccessModule : Module {
         val radioOn = PhoneSignal.isOn()
         if (!radioOn) {
             radioBackAt = -1L
-            if (!v.power.on && (c.keepBluetoothParked || c.watching) && (lastRadioTry < 0 || t - lastRadioTry >= RADIO_RETRY_MS)) {
+            if (!v.power.on && (c.keepBluetoothParked && core.parked?.conf?.hold != false || c.watching) && (lastRadioTry < 0 || t - lastRadioTry >= RADIO_RETRY_MS)) {
                 lastRadioTry = t
                 Log.i(TAG, "car switched Bluetooth off: turning it back on")
                 PhoneSignal.enable()

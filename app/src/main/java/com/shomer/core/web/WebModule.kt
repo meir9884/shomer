@@ -329,6 +329,13 @@ class WebModule : Module {
                 val rec = core.recorder ?: return Response.error(409, "ההקלטה לא פעילה")
                 when (r.path) {
                     "/api/recorder/save" -> Response.json(JSONObject().put("ok", true).put("message", rec.saveClip()).toString())
+                    "/api/recorder/cameras" -> {
+                        val b = jsonBody(r)
+                        if (!b.has("on")) return Response.error(400, "חסר מצב")
+                        rec.setCameras(b.optBoolean("on"))
+                        core.activity.append("control", auth.source(r), detail = if (b.optBoolean("on")) "המצלמות הופעלו" else "המצלמות כובו")
+                        Response.json(JSONObject().put("ok", true).put("cameras", rec.cameras).toString())
+                    }
                     "/api/recorder/audio" -> { rec.setAudio(jsonBody(r).optBoolean("on")); Response.json("{\"ok\":true}") }
                     "/api/recorder/quality" -> {
                         val b = jsonBody(r)
@@ -765,7 +772,7 @@ class WebModule : Module {
             .put("health", JSONObject().put("level", h.level.name).put("systemCpu", h.systemCpu)
                 .put("ownCpu", h.ownCpu).put("tempC", h.maxTempC).put("rssMb", h.ownRssMb))
             .put("modules", modules)
-            .put("recorder", core.recorder?.let { JSONObject().put("audio", it.audioOn).put("reverseView", it.reverseViewOn)
+            .put("recorder", core.recorder?.let { JSONObject().put("cameras", it.cameras).put("audio", it.audioOn).put("reverseView", it.reverseViewOn)
                 .put("signalView", it.views.second).put("sensorView", it.views.third).put("guides", it.guidesOn)
                 .put("sentry", it.sentryOn).put("sentryState", it.sentryState)
                 .put("sentryMinSoc", it.sentrySettings.first).put("sentryPre", it.sentrySettings.second).put("sentryPost", it.sentrySettings.third)
@@ -888,7 +895,7 @@ class WebModule : Module {
     companion object {
         const val PORT = 8080
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.39.0"
+        const val VERSION = "0.40.0"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

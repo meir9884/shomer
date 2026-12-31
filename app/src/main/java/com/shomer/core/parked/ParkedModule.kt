@@ -168,7 +168,8 @@ class ParkedModule : Module {
         val minSoc = core.recorder?.sentrySettings?.first ?: 10
         val volt = CarHal.volt12()
         val soc = CarHal.soc()
-        val radiosOk = ParkedNet.radiosAllowed(h.level, volt, soc, minSoc)
+        // Switched off by the user: another app may be the one that keeps the car awake, so touch nothing.
+        val radiosOk = conf.hold && ParkedNet.radiosAllowed(h.level, volt, soc, minSoc)
         val stop = hardStop(volt, soc, minSoc)
         val holding = conf.hold && !stop
         holdingNow = holding
@@ -204,6 +205,7 @@ class ParkedModule : Module {
         } else {
             // Battery stop or user choice: hand everything back and let the car sleep normally.
             handBack(restoreScreen = false)
+            wake.release() // taken again at the next switch-on, or when the setting is turned back on
             lastHold = if (stop) "הרכב ישן: הגנת סוללה" else "הרכב ישן: כבוי בהגדרות"
             if (step.net) Log.i(TAG, "not holding the head unit (${if (stop) "battery" else "setting"})")
             if (stop && conf.hold && !holdStopTold) {
@@ -239,7 +241,7 @@ class ParkedModule : Module {
      */
     private fun bluetoothTick() {
         val access = core.access
-        val keep = access?.conf?.keepBluetoothParked ?: true
+        val keep = conf.hold && access?.conf?.keepBluetoothParked ?: true
         val watching = access?.conf?.watching == true
         // Like OverDrive's shared keep-alive: whenever BYD has switched the radio off while parked, switch
         // it back on (they check at 1 Hz). The access loop does it within ~3 s; this 10 s tick is the backstop. Without it the phone cannot connect and

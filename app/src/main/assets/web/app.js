@@ -101,6 +101,10 @@ function render(s) {
   if (rec) {
     painting = true;
     $('mic').checked = !!rec.audio;
+    const camsOff = rec.cameras === 'off' || rec.cameras === 'closing';
+    window.shomerCamsOff = camsOff;
+    $('camsOn').checked = !camsOff;
+    ['saveClip', 'quickClip', 'carClip', 'mic', 'sentryOn'].forEach(id => { if ($(id)) $(id).disabled = camsOff; });
     paintQuality(rec);
     const val = {reverse: rec.reverseView, guides: rec.guides !== false, sensors: rec.sensorView !== false};
     document.querySelectorAll('[data-v]').forEach(el => { el.checked = !!val[el.dataset.v]; });
@@ -298,7 +302,8 @@ function paintRecNow(rec) {
   const on = typeof f === 'string' && f.length > 3;
   $('recTag').hidden = !on;
   $('recNow').classList.toggle('on', on);
-  if (!on) { $('recNowTxt').textContent = 'לא מקליט כרגע'; return; }
+  if (rec.cameras === 'closing') { $('recNowTxt').textContent = 'המצלמות ייכבו כשהרכב יעמוד ב-P'; return; }
+  if (!on) { $('recNowTxt').textContent = rec.cameras === 'off' ? 'המצלמות כבויות ב-Shomer' : 'לא מקליט כרגע'; return; }
   const where = f.startsWith('sd:') ? 'כרטיס SD' : 'זיכרון פנימי';
   const name = f.slice(3), m = name.match(/^(\d\d)(\d\d)(\d\d)/);
   $('recNowTxt').textContent = 'מקליט עכשיו · ' + where + (m ? ' · קובץ מ-' + m[1] + ':' + m[2] : '');
@@ -352,6 +357,12 @@ $('proxGo').onclick = async () => {
   hint(r._status === 200 ? 'הטלפון פעיל לנעילה ופתיחה' : (r.error || 'לא הצליח'));
   checkProx();
 };
+$('camsOn').addEventListener('change', async e => {
+  if (painting) return;
+  const r = await api('/api/recorder/cameras', {on: e.target.checked});
+  hint(r._status !== 200 ? (r.error || 'לא הצליח') : r.cameras === 'on' ? 'המצלמות מופעלות' : 'המצלמות נכבות. בנסיעה: רק אחרי מעבר ל-P');
+  poll(); setTimeout(poll, 5000);
+});
 $('mic').addEventListener('change', async e => { if (!painting) { await api('/api/recorder/audio', {on: e.target.checked}); poll(); } });
 document.querySelectorAll('[data-v]').forEach(el => el.addEventListener('change', async () => {
   if (painting) return;
@@ -1844,7 +1855,7 @@ loadRemote(); setInterval(loadRemote, 15000);
 async function loadParked() {
   try {
     const j = await (await fetch('/api/parked')).json();
-    painting = true; $('pHold').checked = j.hold !== false; $('pHoldNow').textContent = j.holdState || '—'; $('pWifi').checked = !!j.wifiKeepalive; $('pCell').checked = !!j.cellKeepalive; painting = false;
+    painting = true; $('pHold').checked = j.hold !== false; $('pHoldOff').hidden = j.hold !== false; $('pHoldNow').textContent = j.holdState || '—'; $('pWifi').checked = !!j.wifiKeepalive; $('pCell').checked = !!j.cellKeepalive; painting = false;
     $('pNow').textContent = [j.wifi, j.cell, j.probe].filter(Boolean).join(' · ') || '—';
   } catch (e) {}
 }

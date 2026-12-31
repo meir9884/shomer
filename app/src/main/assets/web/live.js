@@ -146,7 +146,7 @@ window.Live = (() => {
       snapT = setTimeout(snap, 1200);
     };
     img.onerror = () => {
-      status("המצלמות לא פעילות עכשיו");
+      status(window.shomerCamsOff ? "המצלמות כבויות בהגדרות של Shomer" : "המצלמות לא פעילות עכשיו");
       snapT = setTimeout(snap, 1500);
     };
     img.src = "/api/snapshot?t=" + Date.now();

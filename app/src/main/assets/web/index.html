@@ -564,6 +564,8 @@
       <div class="view-head"><button type="button" class="back" data-back aria-label="חזרה"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button><h2>הקלטה ואחסון</h2></div>
       <div id="rec" hidden>
       <div class="group">
+        <label class="row first"><span>מצלמות והקלטה</span><input type="checkbox" class="sw" id="camsOn"></label>
+        <p class="sec" id="camsNote">כיבוי מפסיק הקלטה, שידור חי, שמירה בחניה ותצוגות ברוורס של Shomer. מזגן, נעילה וחלונות ממשיכים לעבוד.</p>
         <p class="rec-now" id="recNow"><span class="rdot"></span><span id="recNowTxt">—</span></p>
         <button class="primary" id="saveClip" type="button">שמירת קליפ</button>
         <label class="row"><span>הקלטת קול מהתא</span><input type="checkbox" class="sw" id="mic"></label>
@@ -705,6 +707,7 @@
         <label class="row first"><span>Shomer נשאר ער (Sentry, קרבה, טלגרם, גישה מרחוק)</span><input type="checkbox" class="sw" id="pHold"></label>
         <p class="sec" id="pHoldNow">—</p>
         <p class="sec">כמו OverDrive: מחשב הרכב נשאר ער עם מסך כבוי. נעצר לבד כשהסוללה הגדולה יורדת לסף של Sentry או כשה-12V נמוך מדי.</p>
+        <p class="sec" id="pHoldOff" hidden>כבוי: Shomer לא מעיר את הרכב ולא מחזיר רשת בחניה. גישה מרחוק בחניה תעבוד רק אם אפליקציה אחרת מחזיקה את הרכב ער.</p>
       </div>
       <h3 class="glabel">רשת בחניה</h3>
       <div class="group">
