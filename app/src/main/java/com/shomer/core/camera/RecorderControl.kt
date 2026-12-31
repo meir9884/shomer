@@ -20,6 +20,12 @@ interface RecorderControl {
     fun setViews(reverse: Boolean?, signal: String?, sensors: Boolean?, guides: Boolean?)
     val guidesOn: Boolean
 
+    /** Size and place of the camera window on the car's screen; see [ViewWindow]. */
+    val viewWindow: ViewWindow get() = ViewWindow()
+    fun setViewWindow(size: String?, place: String?, x: Int?, y: Int?) {}
+    /** Shows the window for a few seconds while parked, to choose its size and place. False when it cannot. */
+    fun tryView(): Boolean = false
+
     /** (frames per second while driving, Mbps, segment seconds). */
     val quality: Triple<Int, Int, Int>
     fun setQuality(fps: Int?, mbps: Int?, segmentSeconds: Int?)

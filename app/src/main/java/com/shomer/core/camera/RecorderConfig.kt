@@ -46,6 +46,8 @@ data class RecorderConfig(
     val keepDays: Int = 0,
     /** When the card is full, spare saved clips and Sentry events (off by default: the oldest file goes, whatever it is). */
     val protectSaved: Boolean = false,
+    /** Size and place of the camera window; the overlay* pane below is its "full" size. */
+    val window: ViewWindow = ViewWindow(),
     val overlayX: Int = 820,
     val overlayY: Int = 84,
     val overlayW: Int = 1100,
@@ -73,6 +75,10 @@ data class RecorderConfig(
             appendLine("max_gb=$maxGb")
             appendLine("keep_days=$keepDays")
             appendLine("protect_saved=$protectSaved")
+            appendLine("view_size=${window.size}")
+            appendLine("view_place=${window.place}")
+            appendLine("view_x=${window.x}")
+            appendLine("view_y=${window.y}")
             appendLine("overlay_x=$overlayX")
             appendLine("overlay_y=$overlayY")
             appendLine("overlay_w=$overlayW")
@@ -108,6 +114,11 @@ data class RecorderConfig(
                 preSeconds = int("pre_seconds", d.preSeconds, 0, 15),
                 sentrySchedule = SentrySchedule.parse(p.getProperty("sentry_schedule")).format(),
                 eventSeconds = int("event_seconds", d.eventSeconds, 5, 120),
+                window = ViewWindow(
+                    size = p.getProperty("view_size")?.trim()?.takeIf { it in ViewWindow.SIZES } ?: d.window.size,
+                    place = p.getProperty("view_place")?.trim()?.takeIf { it in ViewWindow.PLACES } ?: d.window.place,
+                    x = int("view_x", 0, 0, 4000), y = int("view_y", 0, 0, 4000),
+                ),
                 overlayX = int("overlay_x", d.overlayX, 0, 4000),
                 overlayY = int("overlay_y", d.overlayY, 0, 4000),
                 overlayW = int("overlay_w", d.overlayW, 200, 4000),

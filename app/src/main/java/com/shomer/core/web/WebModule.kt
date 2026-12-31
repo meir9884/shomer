@@ -366,6 +366,13 @@ class WebModule : Module {
                         Response.json(JSONObject().put("frames", rec.panel(if (b.has("on")) b.optBoolean("on") else null, view)).toString())
                     }
                     "/api/recorder/reverse" -> { rec.setReverseView(jsonBody(r).optBoolean("on")); Response.json("{\"ok\":true}") }
+                    "/api/recorder/window" -> {
+                        val b = jsonBody(r)
+                        fun num(k: String) = if (b.has(k)) b.optInt(k) else null
+                        rec.setViewWindow(b.optString("size").ifEmpty { null }, b.optString("place").ifEmpty { null }, num("x"), num("y"))
+                        if (b.optBoolean("try") && !rec.tryView()) return Response.error(409, "אפשר לנסות רק כשהרכב דולק ב־P והמצלמות של Shomer פועלות")
+                        Response.json("{\"ok\":true}")
+                    }
                     "/api/recorder/views" -> {
                         val b = jsonBody(r)
                         rec.setViews(
@@ -774,6 +781,7 @@ class WebModule : Module {
             .put("modules", modules)
             .put("recorder", core.recorder?.let { JSONObject().put("cameras", it.cameras).put("audio", it.audioOn).put("reverseView", it.reverseViewOn)
                 .put("signalView", it.views.second).put("sensorView", it.views.third).put("guides", it.guidesOn)
+                .put("viewSize", it.viewWindow.size).put("viewPlace", it.viewWindow.place)
                 .put("sentry", it.sentryOn).put("sentryState", it.sentryState)
                 .put("sentryMinSoc", it.sentrySettings.first).put("sentryPre", it.sentrySettings.second).put("sentryPost", it.sentrySettings.third)
                 .put("sentrySchedule", it.sentryScheduleText)
@@ -896,7 +904,7 @@ class WebModule : Module {
         /** Not 8080: OverDrive is built around that port and both apps run in the same car. */
         const val PORT = 8090
         const val TUNNEL_PORT = 8081
-        const val VERSION = "0.41.0"
+        const val VERSION = "0.42.0"
         /** Matches zrok/relay/cloudflared (`http://127.0.0.1:8081`). Not [java.net.InetAddress.getLoopbackAddress]. */
         val TUNNEL_LOOPBACK: java.net.InetAddress = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         private const val TAG = "Web"

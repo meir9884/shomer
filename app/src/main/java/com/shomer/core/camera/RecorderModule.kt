@@ -496,11 +496,14 @@ class RecorderModule : Module, RecorderControl {
     private var viewShown: Want? = null
     private var viewAsked = false
     private var dismissed: String? = null
+    /** "Show me" from the settings page (P only) ends at this time. */
+    @Volatile private var tryUntil = 0L
 
     /** What the screen should show now, by priority: R, then the turn signal, then a near obstacle. */
     private fun wantedView(v: VehicleState): Want? {
         val c = config
         if (!v.power.on) return null
+        if (v.gear == Gear.P && android.os.SystemClock.elapsedRealtime() < tryUntil) return Want("try", Cam.REAR)
         if (v.reversing) return if (c.reverseView) Want("R", Cam.REAR) else null
         if (c.signalView != "off" && (v.turn == Turn.LEFT || v.turn == Turn.RIGHT)) {
             val cam = if (c.signalView == "rear") Cam.REAR else if (v.turn == Turn.LEFT) Cam.LEFT else Cam.RIGHT
@@ -535,9 +538,11 @@ class RecorderModule : Module, RecorderControl {
         if (viewAsked) return
         viewAsked = true
         val c = config
+        val (boxW, boxH) = c.window.box(c.overlayW, c.overlayH)
         ui.execute {
             val extras = Bundle().apply {
-                putInt("x", c.overlayX); putInt("y", c.overlayY); putInt("w", c.overlayW); putInt("h", c.overlayH)
+                putInt("x", c.overlayX); putInt("y", c.overlayY); putInt("w", boxW); putInt("h", boxH)
+                if (c.window.small) { putString("place", c.window.place); putInt("x", c.window.x); putInt("y", c.window.y) }
                 putString("label", label(target.cam))
             }
             val r = AppBridge.call("overlayShow", token, extras)
@@ -555,7 +560,7 @@ class RecorderModule : Module, RecorderControl {
                 try {
                     now.renderer.overlayCamera = still.cam
                     now.renderer.overlayMirror = still.cam == Cam.REAR
-                    now.renderer.attachOverlay(surface, c.overlayW, c.overlayH)
+                    now.renderer.attachOverlay(surface, boxW, boxH)
                     viewShown = still
                     Log.i(TAG, "camera view on: ${still.reason} → ${still.cam}")
                 } catch (t: Throwable) {
@@ -565,7 +570,7 @@ class RecorderModule : Module, RecorderControl {
         }
     }
 
-    private fun label(cam: Cam) = "Shomer · מצלמה ${cam.label} · תמונה מלאה"
+    private fun label(cam: Cam) = if (config.window.small) cam.label else "Shomer · מצלמה ${cam.label} · תמונה מלאה"
 
     private fun hideView() {
         val wasAsked = viewAsked || viewShown != null
@@ -618,6 +623,28 @@ class RecorderModule : Module, RecorderControl {
 
     override val views get() = Triple(config.reverseView, config.signalView, config.sensorView)
     override val guidesOn get() = config.guides
+
+    override val viewWindow get() = config.window
+
+    override fun setViewWindow(size: String?, place: String?, x: Int?, y: Int?) {
+        val old = config.window
+        val new = old.change(size, place, x, y)
+        if (new == old) return
+        config = config.copy(window = new).also { it.save(configFile) }
+        // A drag already moved the window. A new size or corner needs a new one.
+        if (new.size != old.size || new.place != "free") h?.post {
+            if (viewShown != null) { hideView(); updateView(core.vehicle.value) }
+        }
+    }
+
+    override fun tryView(): Boolean {
+        val v = core.vehicle.value
+        if (session == null || !v.power.on || v.gear != Gear.P) return false
+        tryUntil = android.os.SystemClock.elapsedRealtime() + TRY_MS
+        h?.post { if (dismissed == "try") dismissed = null; updateView(core.vehicle.value) }
+        h?.postDelayed({ updateView(core.vehicle.value) }, TRY_MS + 100)
+        return true
+    }
 
     // ---------- guide lines: steering read 10 times a second, only while the rear view is on screen ----------
 
@@ -1079,6 +1106,7 @@ class RecorderModule : Module, RecorderControl {
     }
 
     companion object {
+        private const val TRY_MS = 30_000L
         private const val PROBE_MS = 333L
         private const val ALERT_GAP_MS = 120_000L
         private const val IMPACT_ALERT_GAP_MS = 60_000L

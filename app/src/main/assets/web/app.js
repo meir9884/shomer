@@ -109,6 +109,7 @@ function render(s) {
     const val = {reverse: rec.reverseView, guides: rec.guides !== false, sensors: rec.sensorView !== false};
     document.querySelectorAll('[data-v]').forEach(el => { el.checked = !!val[el.dataset.v]; });
     document.querySelectorAll('#signal button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.s === (rec.signalView || 'side'))));
+    paintViewWindow(rec);
     painting = false;
   }
   const up = s.uptimeS, hh = Math.floor(up / 3600), mm = Math.floor(up % 3600 / 60);
@@ -368,6 +369,24 @@ document.querySelectorAll('[data-v]').forEach(el => el.addEventListener('change'
   if (painting) return;
   await api('/api/recorder/views', {[el.dataset.v]: el.checked}); poll();
 }));
+function paintViewWindow(rec) {
+  const size = rec.viewSize || 'full', place = rec.viewPlace || 'right', off = rec.cameras === 'off' || rec.cameras === 'closing';
+  document.querySelectorAll('#viewSize button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.z === size)));
+  document.querySelectorAll('#viewPlace button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.p === place)));
+  $('viewPlaceBox').hidden = size === 'full';
+  $('viewTry').disabled = off;
+  $('viewNote').textContent = off ? 'המצלמות של Shomer כבויות, ולכן החלון לא יופיע. הבחירה נשמרת לפעם הבאה שהן יודלקו.'
+    : size === 'full' ? 'החלון יושב בדיוק על תמונת המצלמה של BYD. הקשה כפולה סוגרת אותו עד הפעם הבאה.'
+    : (place === 'free' ? 'החלון במקום שאליו גררת אותו. ' : 'אפשר לגרור את החלון באצבע לכל מקום במסך. ') + 'הקשה כפולה סוגרת אותו עד הפעם הבאה.';
+}
+document.querySelectorAll('#viewSize button, #viewPlace button').forEach(b => b.addEventListener('click', async () => {
+  b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  await api('/api/recorder/window', b.dataset.z ? {size: b.dataset.z} : {place: b.dataset.p}); poll();
+}));
+$('viewTry').addEventListener('click', async () => {
+  const r = await api('/api/recorder/window', {try: true});
+  hint(r._status === 200 ? 'החלון מופיע במסך הרכב ל־30 שניות' : r.error || 'לא הצליח');
+});
 document.querySelectorAll('#signal button').forEach(b => b.addEventListener('click', async () => {
   document.querySelectorAll('#signal button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
   await api('/api/recorder/views', {signal: b.dataset.s}); poll();

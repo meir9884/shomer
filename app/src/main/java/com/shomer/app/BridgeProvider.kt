@@ -36,7 +36,7 @@ class BridgeProvider : ContentProvider() {
                 val latch = CountDownLatch(1)
                 var result: Bundle? = null
                 main.post {
-                    ReverseOverlay.show(ctx.applicationContext, e.getInt("x"), e.getInt("y"), e.getInt("w"), e.getInt("h")) { surface ->
+                    ReverseOverlay.show(ctx.applicationContext, e.getInt("x"), e.getInt("y"), e.getInt("w"), e.getInt("h"), e.getString("place")) { surface ->
                         e.getString("label")?.let { ReverseOverlay.label(it) }
                         result = Bundle().apply { putParcelable("surface", surface) }
                         latch.countDown()
