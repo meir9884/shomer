@@ -116,7 +116,11 @@ function render(s) {
   $('foot').textContent = 'Shomer ' + s.version + ' · פועל ' + (hh ? hh + ' שע׳ ' : '') + mm + ' דק׳';
 }
 
+let seenVersion = '';
 function paintHeader(s) {
+  // The car was updated while this page was open: load the new page, unless a clip is being watched.
+  if (seenVersion && s.version && s.version !== seenVersion && $('player').hidden) { location.reload(); return; }
+  seenVersion = seenVersion || s.version || '';
   const pill = $('linkPill');
   if (!pill) return;
   const parked = s.vehicle && !s.vehicle.on;
@@ -2161,8 +2165,10 @@ function paintOta(o) {
   if (banner) {
     banner.hidden = !o.newer;
     if (o.newer) {
-      if (el('otaBannerTitle')) el('otaBannerTitle').textContent = 'יש עדכון ' + (o.latestName || '');
-      if (el('otaBannerNote')) el('otaBannerNote').textContent = o.message || 'אפשר להתקין עכשיו מהטלפון';
+      el('otaBannerTitle').textContent = 'יש גרסה חדשה ' + (o.latestName || '');
+      el('otaBannerNote').textContent = busy || o.state === 'failed' ? o.message : 'עכשיו מותקנת ' + (o.currentName || '—');
+      el('otaBannerGo').disabled = busy;
+      el('otaBannerGo').textContent = !busy ? (o.state === 'failed' ? 'ניסיון נוסף' : 'עדכון') : o.state === 'downloading' ? (o.progress || 0) + '%' : 'מתקין…';
     }
   }
 }
@@ -2171,7 +2177,7 @@ function paintOta(o) {
   const api = ui.api, hint = ui.hint || (() => {});
   const go = document.getElementById('otaBannerGo');
   if (go) go.onclick = async () => {
-    if (!confirm('להוריד ולהתקין את העדכון עכשיו?')) return;
+    if (!confirm('לעדכן עכשיו? Shomer ייסגר לכדקה ויעלה לבד בגרסה החדשה.')) return;
     const r = await api('/api/ota/install', {});
     paintOta(r);
     hint(r.message || r.error || 'העדכון התחיל');

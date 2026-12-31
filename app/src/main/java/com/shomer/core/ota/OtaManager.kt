@@ -57,6 +57,7 @@ class OtaManager : Module {
     }
 
     fun snapshot(): JSONObject {
+        lookQuietly()
         val l = latest
         return JSONObject()
             .put("state", state)
@@ -88,6 +89,31 @@ class OtaManager : Module {
 
     fun saveConf(feed: String?, token: String?, clearToken: Boolean) {
         conf.apply(feed, token, clearToken)
+    }
+
+    @Volatile private var lookedAt = 0L
+    @Volatile private var lookFailed = false
+
+    /**
+     * Someone is looking at a dashboard (car, phone or computer): look for a new version at most once an hour, so the
+     * update button appears by itself. Nobody looking, no traffic. A failure changes nothing on the screen.
+     */
+    private fun lookQuietly() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (state !in QUIET_STATES || !OtaPolicy.lookDue(now, lookedAt, lookFailed) || !busy.compareAndSet(false, true)) return
+        lookedAt = now
+        try {
+            io.execute {
+                try {
+                    doCheck()
+                    lookFailed = false
+                    latest?.takeIf { OtaPolicy.newer(currentCode, it.versionCode) }?.let { set("idle", 0, "גרסה ${it.versionName} זמינה") }
+                } catch (t: Throwable) {
+                    lookFailed = true
+                    Log.w(TAG, "quiet check failed: ${OtaConf.redact(t.message ?: t.javaClass.simpleName, conf.token()).take(120)}")
+                } finally { busy.set(false) }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) { busy.set(false) }
     }
 
     fun check(source: String) {
@@ -349,6 +375,8 @@ class OtaManager : Module {
 
     companion object {
         private const val TAG = "Ota"
+        /** Not while a download or install is on its way, and a failure the user saw stays readable. */
+        private val QUIET_STATES = setOf("idle", "up_to_date")
         const val CURRENT_CODE = 32
     }
 }

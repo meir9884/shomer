@@ -39,6 +39,10 @@ object OtaPolicy {
         return Latest(name, code, sha, asset, o.optString("publishedAt"), o.optString("notes"))
     }
 
+    /** Hourly; ten minutes after a failed look. [lastMs] 0 = never looked in this run. */
+    fun lookDue(nowMs: Long, lastMs: Long, failed: Boolean) =
+        lastMs == 0L || nowMs - lastMs >= if (failed) 10 * 60_000L else 60 * 60_000L
+
     fun newer(currentCode: Int, latestCode: Int) = latestCode > currentCode
 
     fun sha256Hex(bytes: ByteArray): String =
